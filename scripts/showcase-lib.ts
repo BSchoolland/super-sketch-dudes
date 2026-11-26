@@ -1,0 +1,90 @@
+// What the showcase scripts (showcase-pick, showcase-stage, showcase-scout) share: the site's community characters, their
+// bundles (cached in $TMPDIR/ssd-showcase-bundles; a bundle's URL changes when it does) and what a bundle's header says.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { registerFighter } from "../shared/fighters/index";
+import { buildGenerated, type GeneratedBundle } from "../shared/gen/load";
+
+export const SITE = process.env.SSD_SITE ?? "https://supersketchdudes.com";
+
+export interface Listed { id: string; name: string; tagline: string; drawingUrl: string; bundleUrl: string; plays: number; saves: number }
+
+export async function community(): Promise<Listed[]> {
+  const res = await fetch(`${SITE}/api/characters/community`);
+  if (!res.ok) throw new Error(`community characters: HTTP ${res.status}`);
+  return (await res.json()).characters as Listed[];
+}
+
+/** The most played, saves counting triple. */
+export function mostPlayed(list: Listed[], n: number): Listed[] {
+  return [...list].sort((a, b) => b.plays + 3 * b.saves - (a.plays + 3 * a.saves)).slice(0, n);
+}
+
+/** Characters by id or by name (any case); every one must exist. */
+export function named(list: Listed[], wanted: string[]): Listed[] {
+  return wanted.map((w) => {
+    const hit = list.filter((c) => c.id === w || c.name.toLowerCase() === w.toLowerCase());
+    if (hit.length !== 1) throw new Error(`character ${w}: ${hit.length ? `${hit.length} have that name (${hit.map((c) => c.id).join(", ")}); use the id` : "not in COMMUNITY"}`);
+    return hit[0];
+  });
+}
+
+const cache = join(tmpdir(), "ssd-showcase-bundles");
+
+export async function bundleOf(c: Listed): Promise<GeneratedBundle> {
+  mkdirSync(cache, { recursive: true });
+  const file = join(cache, c.bundleUrl.replace(/[^a-z0-9.-]/gi, "_"));
+  if (!existsSync(file)) {
+    const r = await fetch(SITE + c.bundleUrl);
+    if (!r.ok) throw new Error(`${c.name} bundle: HTTP ${r.status}`);
+    writeFileSync(file, await r.text());
+  }
+  return JSON.parse(readFileSync(file, "utf8")) as GeneratedBundle;
+}
+
+/** Registers each character's fighter with the sim. */
+export async function load(list: Listed[]): Promise<void> {
+  for (const c of list) registerFighter(await buildGenerated(await bundleOf(c)));
+}
+
+/** The forge's header comment: everything above `export default`. */
+export function header(source: string): string {
+  const end = source.indexOf("export default");
+  return (end < 0 ? source : source.slice(0, end)).split("\n").map((l) => l.replace(/^\/\/\s?/, "")).join("\n");
+}
+
+const NAME = /^\s*([A-Z0-9][A-Z0-9'’!?&\- ]*[A-Z0-9!?']|[A-Z0-9])(?=[\s,.:;(]|s\b|$)/;
+const SMASHES = ["fsmash", "usmash", "dsmash"];
+
+/**
+ * The names the forge's header gives the smashes and specials, by move id: "SMASHES BOOM PUNCH (...), QUILL SPRING
+ * (...), BREAKDANCE (...)" is forward, up, down; "SPECIAL SPIN DASH: ...", "Side: ZOOM", "Down: TELEPORT" and
+ * "RECOVERY SPRING BALL" are the four specials. A move the header doesn't name in capitals is left out.
+ */
+export function moveNames(source: string): Record<string, string> {
+  const text = header(source);
+  const section = (label: string): string => {
+    const m = new RegExp(`(?:^|\\n)\\s*${label}\\s+([\\s\\S]*?)(?=\\n\\s*(?:NORMALS|SMASHES|SPECIAL|RECOVERY|THROWS|GRAB|BARS?|FORMS?)\\b|\\n\\s*\\n|$)`).exec(text);
+    return m ? m[1].replace(/\s+/g, " ").trim() : "";
+  };
+  const out: Record<string, string> = {};
+  const take = (id: string, s: string) => { const m = NAME.exec(s); if (m) out[id] = m[1].trim(); };
+  // the smashes are top-level comma-separated items: commas inside a parenthesis don't split them
+  let depth = 0, item = "", items: string[] = [];
+  for (const ch of section("SMASHES")) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) { items.push(item); item = ""; } else item += ch;
+  }
+  items.push(item);
+  items = items.filter((s) => s.trim());
+  items.slice(0, 3).forEach((s, i) => take(SMASHES[i], s));
+  const special = section("SPECIAL");
+  take("nspecial", special);
+  const side = /\bSide:\s*(.*)/.exec(special), down = /\bDown:\s*(.*)/.exec(special);
+  if (side) take("sspecial", side[1]);
+  if (down) take("dspecial", down[1]);
+  take("uspecial", section("RECOVERY"));
+  return out;
+}

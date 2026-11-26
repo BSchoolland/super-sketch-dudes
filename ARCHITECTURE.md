@@ -494,8 +494,12 @@ sqlite dependency to lean on; `server/eventlog.ts` reads it back, newest snapsho
   skips the menus; `&training=1` starts training mode; `?sheet=sable` opens the pose sheet.
 - `npm run check`: typecheck + lint-determinism + vitest.
 - `scripts/stagecheck.ts`: CPU matches per stage, with the share of KOs that were self-destructs.
-- `tsx scripts/showcase-pick.ts [fighters] [seeds] [stages] [tiers=5,showman]`: 1-stock CPU fights between the most played
-  community characters, scored for a promo clip; a summary per tier on the same matchups and seeds, the best fights as JSON.
+- `tsx scripts/showcase-pick.ts [--stage final,proving] [--fighters 16|<a>,<b>,...] [--seeds 2] [--tiers 5,showman]`: 1-stock CPU
+  fights scored for a promo clip, on the stage chosen first (layouts differ, so a clip's map is never swapped after);
+  `--fighters` is the most played N or exactly these (ids or names). A summary per tier on the same matchups and seeds,
+  the best fights as JSON. `tsx scripts/showcase-stage.ts <a> <b>` suggests the stage from the two characters' words and
+  drawings (its THEMES table, documented there). `showcase-lib.ts` is what they share, including `moveNames`: the
+  smash and special names the forge's header gives a fighter.
   A pick is recorded with `?quick=1&p1=cpu&p2=cpu&cpu=showman&stocks=1&seed=<seed>&stage=<stage>&f=<ids>`.
 - `scripts/deploy.sh`: build, rsync to personal-server as user `ssd` (`ssd-server` in ~/.ssh/config: /home/ssd/sketch-battle), its own pm2 `sketch-battle` on 3008.
   `.github/workflows/deploy.yml` runs it on every push to master, over SSH with the `DEPLOY_SSH_KEY` secret.

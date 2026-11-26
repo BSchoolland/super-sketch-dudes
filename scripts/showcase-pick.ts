@@ -1,21 +1,27 @@
-// Simulates 1-stock CPU fights between the most played community characters, headless at full speed, scores them for a
-// promo clip (a real KO by the opponent, close, hits both ways, lots of different moves, specials and smashes used) and
-// prints a summary per CPU tier plus the best fights as JSON. Every tier fights the same matchups on the same seeds.
-// Usage: tsx scripts/showcase-pick.ts [fighters=16] [seeds=2] [stages=final,proving] [tiers=5,showman] [site=https://supersketchdudes.com]
-// A tier is 1-5 or "showman". Bundles are cached in $TMPDIR/ssd-showcase-bundles (their URLs change when they do).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// Simulates 1-stock CPU fights headless at full speed, scores them for a promo clip (a real KO by the opponent, close,
+// hits both ways, lots of different moves, specials and smashes used) and prints a summary per CPU tier plus the best
+// fights as JSON. Every tier fights the same matchups on the same seeds.
+// Usage: tsx scripts/showcase-pick.ts [--stage final,proving] [--fighters 16 | --fighters <id or name>,<id or name>,...]
+//          [--seeds 2] [--tiers 5,showman] [--top 8]
+// --stage is the map the clip will be on (stages differ in layout, so it is chosen first; showcase-stage.ts suggests one).
+// --fighters is how many of the most played community characters, or exactly these. Fight k of a matchup has seed 1 + k * 7919.
+// A tier is 1-5 or "showman". The site is $SSD_SITE (default https://supersketchdudes.com).
+import { parseArgs } from "node:util";
 import { createMatch, step } from "../shared/sim";
 import { cpuInput } from "../shared/cpu";
 import { SHOWMAN_TIER } from "../shared/cpu-skill";
 import { showOf } from "../shared/cpu-show";
-import { registerFighter, roster } from "../shared/fighters/index";
-import { buildGenerated, type GeneratedBundle } from "../shared/gen/load";
+import { roster } from "../shared/fighters/index";
+import { stages } from "../shared/stages/index";
+import { community, load, mostPlayed, named } from "./showcase-lib";
 
-const NF = Number(process.argv[2] ?? 16), SEEDS = Number(process.argv[3] ?? 2), STAGES = (process.argv[4] ?? "final,proving").split(",");
-const TIERS = (process.argv[5] ?? "5,showman").split(",").map(tierOf);
-const SITE = process.argv[6] ?? "https://supersketchdudes.com";
+const { values: args } = parseArgs({ options: {
+  stage: { type: "string", default: "final,proving" }, fighters: { type: "string", default: "16" },
+  seeds: { type: "string", default: "2" }, tiers: { type: "string", default: "5,showman" }, top: { type: "string", default: "8" },
+} });
+const SEEDS = Number(args.seeds), STAGES = args.stage!.split(","), TOP = Number(args.top);
+const TIERS = args.tiers!.split(",").map(tierOf);
+for (const st of STAGES) if (!stages[st]) throw new Error(`stage ${st}: one of ${Object.keys(stages).join(", ")}`);
 const MAX_FRAMES = 60 * 90;
 /** A hit this big is one viewers should see land. */
 const HEAVY = 15;
@@ -28,23 +34,10 @@ function tierOf(arg: string): number {
 }
 const tierLabel = (t: number) => (t === SHOWMAN_TIER ? "showman" : `tier ${t}`);
 
-type Listed = { id: string; name: string; bundleUrl: string; plays: number; saves: number };
-const res = await fetch(`${SITE}/api/characters/community`);
-if (!res.ok) throw new Error(`community characters: HTTP ${res.status}`);
-const list = ((await res.json()).characters as Listed[]).sort((a, b) => b.plays + 3 * b.saves - (a.plays + 3 * a.saves)).slice(0, NF);
-const cache = join(tmpdir(), "ssd-showcase-bundles");
-mkdirSync(cache, { recursive: true });
-const names: Record<string, string> = {};
-for (const c of list) {
-  const file = join(cache, c.bundleUrl.replace(/[^a-z0-9.-]/gi, "_"));
-  if (!existsSync(file)) {
-    const r = await fetch(SITE + c.bundleUrl);
-    if (!r.ok) throw new Error(`${c.name} bundle: HTTP ${r.status}`);
-    writeFileSync(file, await r.text());
-  }
-  registerFighter(await buildGenerated(JSON.parse(readFileSync(file, "utf8")) as GeneratedBundle));
-  names[c.id] = c.name;
-}
+const all = await community();
+const list = /^\d+$/.test(args.fighters!) ? mostPlayed(all, Number(args.fighters)) : named(all, args.fighters!.split(","));
+await load(list);
+const names: Record<string, string> = Object.fromEntries(list.map((c) => [c.id, c.name]));
 
 interface Fight {
   score: number; stage: string; seed: number; ids: string[]; names: string[]; secs: number;
@@ -119,12 +112,12 @@ for (const tier of TIERS) {
   const t0 = Date.now(), results: Fight[] = [];
   let n = 0;
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) for (const stage of STAGES) for (let k = 0; k < SEEDS; k++) {
-    results.push(fight([list[i].id, list[j].id], stage, 1 + n * 7919, tier));
+    results.push(fight([list[i].id, list[j].id], stage, 1 + k * 7919, tier));
     n++;
   }
   console.error(`${tierLabel(tier)}: ${n} fights from ${list.length} fighters in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   sums[tierLabel(tier)] = summary(results);
-  tops[tierLabel(tier)] = [...results].sort((a, b) => b.score - a.score).slice(0, 8);
+  tops[tierLabel(tier)] = [...results].sort((a, b) => b.score - a.score).slice(0, TOP);
 }
 console.error(`\n${"".padEnd(34)}${Object.keys(sums).map((k) => k.padStart(10)).join("")}`);
 for (const row of Object.keys(Object.values(sums)[0])) console.error(`${row.padEnd(34)}${Object.values(sums).map((s) => s[row].padStart(10)).join("")}`);
