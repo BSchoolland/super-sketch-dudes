@@ -56,13 +56,19 @@ export function header(source: string): string {
 
 const NAME = /^\s*([A-Z0-9][A-Z0-9'’!?&\- ]*[A-Z0-9!?']|[A-Z0-9])(?=[\s,.:;(]|s\b|$)/;
 const SMASHES = ["fsmash", "usmash", "dsmash"];
+/** The move ids every fighter has; any other is one of the forge's own. */
+export const STANDARD = new Set(["jab1", "jab2", "jab3", "jabRapid", "jabFinish", "ftilt", "utilt", "dtilt", "dashAttack", ...SMASHES,
+  "nair", "fair", "bair", "uair", "dair", "grab", "dashGrab", "pummel", "fthrow", "bthrow", "uthrow", "dthrow",
+  "nspecial", "sspecial", "uspecial", "dspecial", "ledgeAttack", "getupAttack", "taunt"]);
 
 /**
  * The names the forge's header gives the smashes and specials, by move id: "SMASHES BOOM PUNCH (...), QUILL SPRING
  * (...), BREAKDANCE (...)" is forward, up, down; "SPECIAL SPIN DASH: ...", "Side: ZOOM", "Down: TELEPORT" and
- * "RECOVERY SPRING BALL" are the four specials. A move the header doesn't name in capitals is left out.
+ * "RECOVERY SPRING BALL" are the four specials. A move of the forge's own among `ids` (like "shrine") is named by
+ * the longest capitals in the header that hold its id as a word: "MALEVOLENT SHRINE". A move the header doesn't name in
+ * capitals is left out.
  */
-export function moveNames(source: string): Record<string, string> {
+export function moveNames(source: string, ids: string[]): Record<string, string> {
   const text = header(source);
   const section = (label: string): string => {
     const m = new RegExp(`(?:^|\\n)\\s*${label}\\s+([\\s\\S]*?)(?=\\n\\s*(?:NORMALS|SMASHES|SPECIAL|RECOVERY|THROWS|GRAB|BARS?|FORMS?)\\b|\\n\\s*\\n|$)`).exec(text);
@@ -100,5 +106,10 @@ export function moveNames(source: string): Record<string, string> {
   if (side) take("sspecial", side[1]);
   if (down) take("dspecial", down[1]);
   take("uspecial", section("RECOVERY"));
+  const WORD = "[A-Z][A-Z'’!?&-]*";
+  for (const id of ids.filter((x) => !STANDARD.has(x))) {
+    const names = text.match(new RegExp(`\\b(?:${WORD} )*${id.toUpperCase()}(?: ${WORD})*\\b`, "g")) ?? [];
+    if (names.length) out[id] = names.reduce((a, b) => (b.length > a.length ? b : a));
+  }
   return out;
 }
