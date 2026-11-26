@@ -70,16 +70,30 @@ export function moveNames(source: string): Record<string, string> {
   };
   const out: Record<string, string> = {};
   const take = (id: string, s: string) => { const m = NAME.exec(s); if (m) out[id] = m[1].trim(); };
-  // the smashes are top-level comma-separated items: commas inside a parenthesis don't split them
-  let depth = 0, item = "", items: string[] = [];
-  for (const ch of section("SMASHES")) {
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (ch === "," && depth === 0) { items.push(item); item = ""; } else item += ch;
-  }
-  items.push(item);
-  items = items.filter((s) => s.trim());
-  items.slice(0, 3).forEach((s, i) => take(SMASHES[i], s));
+  // the smashes are items: sentences when more than one sentence names one, else comma-separated (splits outside
+  // parentheses and quotes). An item may say which smash it is, "(usmash)"; the rest come forward, up, down.
+  const smashes = section("SMASHES");
+  const split = (at: (ch: string, next: string) => boolean): string[] => {
+    let depth = 0, quoted = false, item = "";
+    const out: string[] = [];
+    for (let i = 0; i < smashes.length; i++) {
+      const ch = smashes[i];
+      if (ch === "(") depth++;
+      if (ch === ")") depth--;
+      if (ch === '"') quoted = !quoted;
+      if (depth === 0 && !quoted && at(ch, smashes[i + 1] ?? " ")) { out.push(item); item = ""; } else item += ch;
+    }
+    return [...out, item].filter((x) => x.trim());
+  };
+  const sentences = split((ch, next) => ch === "." && next === " ");
+  const items = sentences.filter((x) => NAME.test(x)).length > 1 ? sentences : split((ch) => ch === ",");
+  const marked = items.map((x) => SMASHES.find((id) => new RegExp(`\\b${id}\\b`).test(x)));
+  const left = SMASHES.filter((id) => !marked.includes(id));
+  items.forEach((x, i) => {
+    if (!marked[i] && !NAME.test(x)) return;
+    const id = marked[i] ?? left.shift();
+    if (id) take(id, x);
+  });
   const special = section("SPECIAL");
   take("nspecial", special);
   const side = /\bSide:\s*(.*)/.exec(special), down = /\bDown:\s*(.*)/.exec(special);
