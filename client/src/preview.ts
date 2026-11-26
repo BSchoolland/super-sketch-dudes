@@ -1,4 +1,8 @@
 import type { VersusScreen } from "./screens/versus";
+import type { GameEvent } from "../../shared/types";
+import { drawClipOverlay, type ClipOverlay } from "./render/clipfx";
+import { renderSfx, type TimedEvent } from "./audio/offline";
+import { stageArtReady } from "./render/stageart";
 import { defOf, setAction, startMove } from "../../shared/fighter";
 import { stageOf } from "../../shared/sim";
 
@@ -7,24 +11,37 @@ import { stageOf } from "../../shared/sim";
  * move, step frames, ask where things are on screen. Only exists with ?quick=1&preview=1.
  */
 export interface PreviewApi {
+  /** Resolves once everything the match draws has loaded (a painted stage's art). */
+  ready(): Promise<void>;
   moves(slot: number): Record<string, { total: number; first: number | null; last: number | null; aerial: boolean }>;
   stage(): { floorY: number; cx: number };
   pose(slot: number, x: number, y: number, facing: 1 | -1, airborne: boolean): void;
   start(slot: number, move: string): void;
   step(n: number): void;
+  /** Every sim event since the last call, in order. */
+  events(): GameEvent[];
   boxes(on: boolean): void;
   /** Sets bars on a fighter (a gear, a charge), e.g. to film a form other than its first. */
   bars(slot: number, values: Record<string, number>): void;
-  /** Draws the view's rect (x, y, w, h) at `scale` into its own canvas and returns it as a JPEG data URL; dt 0 when it's a second look at the same frame. */
-  shot(x: number, y: number, w: number, h: number, scale: number, boxes: boolean, dt: number): string;
+  /**
+   * Draws the view's rect (x, y, w, h) at `scale` into its own canvas and returns it as a JPEG data URL; dt 0 when it's a
+   * second look at the same frame. `alpha` draws between the last two sim frames (0 the one before, 1 the latest; slow
+   * motion); `overlay` is a promo clip's effects over it.
+   */
+  shot(x: number, y: number, w: number, h: number, scale: number, boxes: boolean, dt: number, opts?: { alpha?: number; overlay?: ClipOverlay }): string;
+  /** The game's sound effects for these events on a clip's timeline, as a base64 WAV (audio/offline.ts). */
+  sfx(events: TimedEvent[], seconds: number): Promise<string>;
   fighter(slot: number): { x: number; y: number; sx: number; sy: number; action: string; frame: number; move: string | null; hookErr: string | null };
 }
 
 let shotCanvas: HTMLCanvasElement | undefined;
+const STEP = 1000 / 60;
 
 export function previewApi(v: VersusScreen): PreviewApi {
   const st = () => v.match.state;
+  let events: GameEvent[] = [];
   return {
+    ready: () => stageArtReady(stageOf(st())),
     moves(slot) {
       const def = defOf(st().fighters[slot]);
       const out: ReturnType<PreviewApi["moves"]> = {};
@@ -51,7 +68,8 @@ export function previewApi(v: VersusScreen): PreviewApi {
       v.renderer.snapshot(s); v.renderer.snapshot(s);
     },
     start(slot, move) { startMove(st(), st().fighters[slot], move); },
-    step(n) { v.debugStep(n); },
+    step(n) { events.push(...v.debugStep(n)); },
+    events() { const e = events; events = []; return e; },
     boxes(on) { v.renderer.showHitboxes = on; },
     bars(slot, values) {
       const f = st().fighters[slot];
@@ -60,16 +78,22 @@ export function previewApi(v: VersusScreen): PreviewApi {
         f.bars[k] = n;
       }
     },
-    shot(x, y, w, h, scale, boxes, dt) {
+    shot(x, y, w, h, scale, boxes, dt, opts = {}) {
       const c = shotCanvas ??= document.createElement("canvas");
       if (c.width !== Math.round(w * scale) || c.height !== Math.round(h * scale)) { c.width = Math.round(w * scale); c.height = Math.round(h * scale); }
       const ctx = c.getContext("2d")!;
       ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
-      const was = v.renderer.showHitboxes;
+      const was = v.renderer.showHitboxes, acc = v.acc;
       v.renderer.showHitboxes = boxes;
+      v.acc = (opts.alpha ?? 1) * STEP;
       v.draw(ctx, dt);
+      v.acc = acc;
       v.renderer.showHitboxes = was;
+      if (opts.overlay) drawClipOverlay(ctx, c.width, c.height, opts.overlay);
       return c.toDataURL("image/jpeg", 0.92);
+    },
+    sfx(timed, seconds) {
+      return renderSfx(st(), timed, seconds);
     },
     fighter(slot) {
       const f = st().fighters[slot];

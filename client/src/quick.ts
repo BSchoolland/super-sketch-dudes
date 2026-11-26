@@ -23,7 +23,8 @@ export async function loadFighters(ids: string[]): Promise<void> {
 
 /**
  * ?quick=1&p2=cpu&cpu=9&f=slugbert,woodstove&stage=rooftops&seed=3&boxes=1 skips the menus into a
- * match; &training=1 makes it training; cpu=showman is the CPU that fights for the camera (promo clips). No sign-in needed.
+ * match; &training=1 makes it training; cpu=showman is the CPU that fights for the camera (promo clips); &clean=1 draws only
+ * the fight (no HUD, markers, countdown or banners). The seed is the sim's, so &seed=<n> replays showcase-pick's fight n. No sign-in needed.
  */
 export async function quickMatch(params: URLSearchParams, exit: () => Screen): Promise<VersusScreen> {
   const ids = (params.get("f") ?? "slugbert,woodstove").split(",").filter(Boolean);
@@ -37,13 +38,13 @@ export async function quickMatch(params: URLSearchParams, exit: () => Screen): P
     : { device: null, cpu });
   const training = params.get("training") === "1";
   const make = (): VersusScreen => {
-    const cfg = { stage: params.get("stage") ?? "proving", players: ids.map((id, i) => ({ fighter: id, cpu: sources[i].cpu })), rules: { stocks: Number(params.get("stocks") ?? 3), time: 0 }, seed: (Math.random() * 0xffffffff) >>> 0 };
+    const cfg = { stage: params.get("stage") ?? "proving", players: ids.map((id, i) => ({ fighter: id, cpu: sources[i].cpu })), rules: { stocks: Number(params.get("stocks") ?? 3), time: 0 }, seed: params.get("seed") ? Number(params.get("seed")) : (Math.random() * 0xffffffff) >>> 0 };
     return new VersusScreen(cfg, sources.map((s) => ({ ...s })), exit, make, training);
   };
   const v = make();
   v.countdown = 0;
-  if (params.get("seed")) v.match.state.seed = Number(params.get("seed"));
   if (params.get("boxes") === "1") v.renderer.showHitboxes = true;
+  if (params.get("clean") === "1") v.clean = true;
   if (params.get("preview") === "1") { v.frozen = true; v.countdown = 0; v.preview = previewApi(v); }
   return v;
 }

@@ -39,8 +39,12 @@ export class Renderer {
   hudBand: { left: number; right: number } | null = null;
   /** The HUD drawn bigger than the view's own size (a phone's small screen), as the band allows. */
   hudScale = 1;
-  /** Backdrop, HUD and the slot markers over heads; the title screen's brawl draws fighters only. */
-  chrome = true;
+  /** The layers behind the stage; the title screen's brawl draws fighters only. */
+  backdrop = true;
+  /** The HUD and the slot markers over heads; off for the title screen's brawl and a clean clip of the fight. */
+  ui = true;
+  /** Bars marked `over`, above heads; off for a clean clip. */
+  headBars = true;
   names: string[];
   /** Each fighter's colour, by slot: its team's in a team battle. */
   colors: string[] = [];
@@ -140,8 +144,8 @@ export class Renderer {
 
     ctx.save();
     const art = stageArt(stage);
-    if (art) drawStageArt(ctx, art, state, stage, this.cam, this.chrome);
-    else if (this.chrome) drawBackdrop(ctx, stage, this.cam);
+    if (art) drawStageArt(ctx, art, state, stage, this.cam, this.backdrop);
+    else if (this.backdrop) drawBackdrop(ctx, stage, this.cam);
     ctx.save();
     this.cam.apply(ctx);
     if (!art) drawStage(ctx, state, stage);
@@ -180,7 +184,7 @@ export class Renderer {
     ctx.restore();
     this.afterWorld?.(ctx);
     this.fx.drawScreen(ctx, this.cam);
-    if (this.chrome) drawHud(ctx, state, this.hud, dt, this.names, this.hudBand, this.hudScale);
+    if (this.ui) drawHud(ctx, state, this.hud, dt, this.names, this.hudBand, this.hudScale);
     ctx.restore();
   }
 
@@ -288,19 +292,21 @@ export class Renderer {
       ctx.stroke();
       ctx.restore();
     }
-    // bars marked `over`, stacked above the head; a tripped one fills in paper like on the card
-    let row = 0;
-    for (const k in def.bars) {
-      const b = def.bars[k];
-      if (!b.over || (b.show && !b.show(f))) continue;
-      const y = pos.y - def.stats.height - 30 - row++ * 10;
-      ctx.save();
-      ctx.fillStyle = INK; ctx.fillRect(pos.x - 32, y, 64, 8);
-      ctx.fillStyle = f.tripped[k] ? PAPER : this.colors[f.slot] ?? "#fff";
-      ctx.fillRect(pos.x - 30, y + 2, 60 * Math.max(0, Math.min(1, f.bars[k] / b.max)), 4);
-      ctx.restore();
+    if (this.headBars) {
+      // bars marked `over`, stacked above the head; a tripped one fills in paper like on the card
+      let row = 0;
+      for (const k in def.bars) {
+        const b = def.bars[k];
+        if (!b.over || (b.show && !b.show(f))) continue;
+        const y = pos.y - def.stats.height - 30 - row++ * 10;
+        ctx.save();
+        ctx.fillStyle = INK; ctx.fillRect(pos.x - 32, y, 64, 8);
+        ctx.fillStyle = f.tripped[k] ? PAPER : this.colors[f.slot] ?? "#fff";
+        ctx.fillRect(pos.x - 30, y + 2, 60 * Math.max(0, Math.min(1, f.bars[k] / b.max)), 4);
+        ctx.restore();
+      }
     }
-    if (!this.chrome) return;
+    if (!this.ui) return;
     // slot marker above the head
     ctx.save();
     ctx.fillStyle = this.colors[f.slot] ?? "#fff";
