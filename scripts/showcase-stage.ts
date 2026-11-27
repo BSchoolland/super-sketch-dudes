@@ -69,7 +69,7 @@ export async function suggestStage(chars: Listed[]): Promise<{ stage: string; sc
 if (process.argv[1]?.endsWith("showcase-stage.ts")) {
   const [a, b] = process.argv.slice(2).filter((x) => !x.startsWith("--"));
   if (!a || !b) throw new Error("usage: tsx scripts/showcase-stage.ts <id or name> <id or name> [--json]");
-  const ranked = await suggestStage(named(await community(), [a, b]));
+  const ranked = await suggestStage(named(await community([a, b]), [a, b]));
   if (process.argv.includes("--json")) console.log(JSON.stringify(ranked));
   else for (const r of ranked.slice(0, 5)) console.log(`${r.stage.padEnd(11)} ${String(r.score).padStart(5)}  ${r.why.join(", ")}`);
 }

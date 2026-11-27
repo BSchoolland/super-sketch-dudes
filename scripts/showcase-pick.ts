@@ -34,7 +34,7 @@ function tierOf(arg: string): number {
 }
 const tierLabel = (t: number) => (t === SHOWMAN_TIER ? "showman" : `tier ${t}`);
 
-const all = await community();
+const all = await community(/^\d+$/.test(args.fighters!) ? [] : args.fighters!.split(","));
 const list = /^\d+$/.test(args.fighters!) ? mostPlayed(all, Number(args.fighters)) : named(all, args.fighters!.split(","));
 await load(list);
 const names: Record<string, string> = Object.fromEntries(list.map((c) => [c.id, c.name]));

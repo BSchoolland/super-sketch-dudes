@@ -6,7 +6,7 @@ import { showOf } from "../shared/cpu-show";
 import { roster } from "../shared/fighters/index";
 import { STANDARD, bundleOf, community, load, moveNames, named } from "./showcase-lib";
 
-const list = named(await community(), process.argv.slice(2));
+const list = named(await community(process.argv.slice(2)), process.argv.slice(2));
 await load(list);
 console.log(JSON.stringify(await Promise.all(list.map(async (c) => {
   const def = roster[c.id], names = moveNames((await bundleOf(c)).source, Object.keys(def.moves));

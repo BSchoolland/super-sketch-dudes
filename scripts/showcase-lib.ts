@@ -10,10 +10,18 @@ export const SITE = process.env.SSD_SITE ?? "https://supersketchdudes.com";
 
 export interface Listed { id: string; name: string; tagline: string; drawingUrl: string; bundleUrl: string; plays: number; saves: number }
 
-export async function community(): Promise<Listed[]> {
+/** The community characters, plus any of `ids` that aren't listed there but the site serves (the starters every library shows). */
+export async function community(ids: string[] = []): Promise<Listed[]> {
   const res = await fetch(`${SITE}/api/characters/community`);
   if (!res.ok) throw new Error(`community characters: HTTP ${res.status}`);
-  return (await res.json()).characters as Listed[];
+  const list = (await res.json()).characters as Listed[];
+  for (const id of ids.filter((x) => /^gen-/.test(x) && !list.some((c) => c.id === x))) {
+    const r = await fetch(`${SITE}/api/characters/${id}`);
+    if (!r.ok) continue;
+    const c = (await r.json()).character;
+    list.push({ id: c.id, name: c.name, tagline: c.tagline ?? "", drawingUrl: c.drawingUrl, bundleUrl: c.bundleUrl, plays: 0, saves: 0 });
+  }
+  return list;
 }
 
 /** The most played, saves counting triple. */
