@@ -1,6 +1,6 @@
 // Simulates 1-stock CPU fights headless at full speed, scores them for a promo clip (a real KO by the opponent, close,
 // hits both ways, lots of different moves, specials and smashes used) and prints a summary per CPU tier plus the best
-// fights as JSON. Every tier fights the same matchups on the same seeds.
+// fights as JSON (with the moves each fighter used). Every tier fights the same matchups on the same seeds.
 // Usage: tsx scripts/showcase-pick.ts [--stage final,proving] [--fighters 16 | --fighters <id or name>,<id or name>,...]
 //          [--seeds 2] [--tiers 5,showman] [--top 8]
 // --stage is the map the clip will be on (stages differ in layout, so it is chosen first; showcase-stage.ts suggests one).
@@ -41,7 +41,7 @@ const names: Record<string, string> = Object.fromEntries(list.map((c) => [c.id, 
 
 interface Fight {
   score: number; stage: string; seed: number; ids: string[]; names: string[]; secs: number;
-  real: boolean; selfKO: boolean; close: number; hits: number[]; moves: number[]; bigKinds: number[]; bigUses: number[]; bigLands: number[]; heavy: number; blocked: number; winner: number;
+  real: boolean; selfKO: boolean; close: number; hits: number[]; moves: number[]; used: string[][]; bigKinds: number[]; bigUses: number[]; bigLands: number[]; heavy: number; blocked: number; winner: number;
 }
 
 const isBig = (m: string) => /special|smash/i.test(m);
@@ -76,7 +76,7 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
   const score = real ? (variety * 3 + Math.min(...bigKinds.map((k) => k.size)) * 6 + Math.min(...bigLands) * 4 + Math.min(8, ...bigUses) + Math.min(...hits) * 0.3 + close * 10) * length : 0;
   return {
     score: +score.toFixed(1), stage, seed, ids, names: ids.map((x) => names[x]), secs: +secs.toFixed(1), real, selfKO: !!ko && !real,
-    close: +close.toFixed(2), hits, moves: moves.map((x) => x.size), bigKinds: bigKinds.map((k) => k.size), bigUses, bigLands, heavy, blocked, winner: s.winner,
+    close: +close.toFixed(2), hits, moves: moves.map((x) => x.size), used: moves.map((x) => [...x]), bigKinds: bigKinds.map((k) => k.size), bigUses, bigLands, heavy, blocked, winner: s.winner,
   };
 }
 
