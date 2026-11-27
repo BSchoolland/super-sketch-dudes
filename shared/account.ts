@@ -60,6 +60,8 @@ export interface LibraryEntry {
   public: boolean;
   /** In another player's library because they saved it, at this time; they can unsave it, not delete it. */
   saved?: number;
+  /** When this player starred it: favorites lead their library. */
+  favorite?: number;
   /** Its creator deleted it while others had it saved: gone from theirs and from COMMUNITY, kept for the savers. */
   deleted?: boolean;
   /** A moderator judge flagged it: kept out of COMMUNITY and the menu brawl, whatever `public` says, until Ben releases it. */
@@ -94,6 +96,13 @@ export interface ForgeStanding {
 }
 
 /** A character in COMMUNITY, as the caller sees it. */
+/** The library's order: favorites first, the last starred first; then the newest in, your own by when they were made and saved ones by when you saved them. */
+export function libraryOrder(a: LibraryEntry, b: LibraryEntry): number {
+  if ((a.favorite === undefined) !== (b.favorite === undefined)) return a.favorite === undefined ? 1 : -1;
+  if (a.favorite !== undefined && b.favorite !== undefined) return b.favorite - a.favorite;
+  return (b.saved ?? b.createdAt) - (a.saved ?? a.createdAt);
+}
+
 export interface CommunityCharacter extends Pick<LibraryEntry, "id" | "name" | "tagline" | "drawingUrl" | "createdAt"> {
   bundleUrl: string;
   creator: Pick<Player, "name">;

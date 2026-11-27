@@ -8,7 +8,7 @@ import { libraryChoices, myLibrary, practiceDummy, refreshDummy, refreshLibrary 
 import type { LibraryEntry } from "../../../shared/account";
 import { backRect, bg, grow, hover, label, small, title, type Screen, INK } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
-import { drawCharacterArt, drawCharacterCell, forgeWords, preloadArt, PRELOAD_ROWS, RED } from "./character";
+import { drawCharacterArt, drawCharacterCell, drawFavoriteStar, forgeWords, preloadArt, PRELOAD_ROWS, RED } from "./character";
 import { wrapped } from "./text";
 import { CharacterDetail, DEMO, moveRows, type MoveRow } from "./charcard";
 import { canShare, shareCharacter } from "../share";
@@ -26,8 +26,8 @@ const X0 = (VIEW_W - (COLS * ART + (COLS - 1) * GAP)) / 2;
 const PAD_TOP = 30;
 
 /**
- * CHARACTERS, MINE tab: the library as a grid (yours, the ones you saved, the starters); one of them big, with PRACTICE,
- * SHARE and DELETE, and on your own its sharing: listed in COMMUNITY.
+ * CHARACTERS, MINE tab: the library as a grid (yours, the ones you saved, the starters), favorites first and starred; one
+ * of them big, with PRACTICE, SHARE and DELETE, FAVORITE, and on your own its sharing: listed in COMMUNITY.
  */
 export class LibraryScreen implements Screen {
   t = 0;
@@ -47,7 +47,10 @@ export class LibraryScreen implements Screen {
   /** What SHARE last said ("link copied"), and when. */
   private shareNote: { text: string; at: number } | null = null;
 
-  constructor(private nav: Nav) {}
+  constructor(private nav: Nav, focus?: string) {
+    const i = focus ? this.entries.findIndex((e) => e.id === focus) : -1;
+    if (i >= 0) this.menu.focus = i;
+  }
 
   enter(): void {
     void refreshLibrary();
@@ -83,10 +86,12 @@ export class LibraryScreen implements Screen {
     b.push({ id: "back", x: 0, y, w, h: 110, text: "BACK", size: 44 });
     const x0 = (VIEW_W - (b.length * w + (b.length - 1) * gap)) / 2;
     b.forEach((btn, i) => { btn.x = x0 + i * (w + gap); });
-    // your own character's sharing sits under its preview: in COMMUNITY or not
-    if (ownReady(e) && this.detail && !playingAsGuest()) {
+    // under the preview: your own character's sharing (in COMMUNITY or not), then FAVORITE
+    if (this.detail) {
       const top = SHARING_Y + 30, h = small() ? 100 : 80, half = (DEMO.w - 20) / 2, size = small() ? 36 : 32;
-      b.push({ id: "public", x: DEMO.x, y: top, w: half, h, text: "SHARE WITH EVERYONE", size, checked: !!e.public });
+      const sharing = ownReady(e) && !playingAsGuest();
+      if (sharing) b.push({ id: "public", x: DEMO.x, y: top, w: half, h, text: "SHARE WITH EVERYONE", size, checked: !!e.public });
+      b.push({ id: "favorite", x: sharing ? DEMO.x + half + 20 : DEMO.x, y: top, w: half, h, text: "FAVORITE", size, checked: e.favorite !== undefined });
     }
     // the moves come after the row, so focus starts on it and the preview starts out standing still
     for (const r of this.rows(e)) b.push({ id: `m${r.i}`, x: r.x, y: r.y, w: r.w, h: r.h, text: "", custom: true });
@@ -149,12 +154,19 @@ export class LibraryScreen implements Screen {
     if (pressed === "copy") { sfx.menuConfirm(); this.copyDrawing(e); }
     if (pressed === "retry") this.retry(e);
     if (pressed === "public") this.flipPublic(e);
+    if (pressed === "favorite") this.flipFavorite(e);
     if (pressed === "share") this.share(e);
     if (pressed === "delete") {
       if (this.deleteArmed >= 0 && this.t - this.deleteArmed < 3) this.remove(e);
       else this.deleteArmed = this.t;
     }
-    if (pressed === "back" || m.back) { sfx.menuBack(); this.selected = null; }
+    if (pressed === "back" || m.back) {
+      sfx.menuBack();
+      this.selected = null;
+      // starring moves it in the order: the highlight goes where it went
+      const i = this.entries.findIndex((x) => x.id === e.id);
+      if (i >= 0) this.menu.focus = i;
+    }
     return null;
   }
 
@@ -173,6 +185,18 @@ export class LibraryScreen implements Screen {
       ({ character }) => { e.public = character.public; void refreshLibrary(); },
       (error: unknown) => {
         console.error(`public ${e.id} failed`, error);
+        this.problem = error instanceof Error ? error.message : String(error);
+      },
+    );
+  }
+
+  /** Stars it or takes the star off; the library comes back in its new order. */
+  private flipFavorite(e: LibraryEntry): void {
+    const on = e.favorite === undefined;
+    library.favorite(e.id, on).then(
+      () => { e.favorite = on ? Date.now() : undefined; void refreshLibrary(); },
+      (error: unknown) => {
+        console.error(`favorite ${e.id} failed`, error);
         this.problem = error instanceof Error ? error.message : String(error);
       },
     );
@@ -224,8 +248,11 @@ export class LibraryScreen implements Screen {
     const focus = this.menu.focus;
     this.scroll.draw(ctx, () => this.entries.forEach((e, i) => {
       const c = this.cell(i);
-      if (this.scroll.shows(c.y - PAD_TOP, ROW_H)) drawCharacterCell(ctx, e, c.x, this.scroll.at(c.y), ART, this.t + i * 0.2, i === focus);
-      else if (this.scroll.shows(c.y - PAD_TOP - PRELOAD_ROWS * ROW_H, (PRELOAD_ROWS + 1) * ROW_H)) preloadArt(e);
+      if (this.scroll.shows(c.y - PAD_TOP, ROW_H)) {
+        const y = this.scroll.at(c.y);
+        drawCharacterCell(ctx, e, c.x, y, ART, this.t + i * 0.2, i === focus);
+        if (e.favorite !== undefined) drawFavoriteStar(ctx, c.x + ART - 22, y + 22, 24);
+      } else if (this.scroll.shows(c.y - PAD_TOP - PRELOAD_ROWS * ROW_H, (PRELOAD_ROWS + 1) * ROW_H)) preloadArt(e);
     }));
     this.menu.draw(ctx, buttons);
   }

@@ -51,7 +51,7 @@ export class CommunityScreen implements Screen {
   private saving = false;
   /** What SHARE last said ("link copied"), and when. */
   private shareNote: { text: string; at: number } | null = null;
-  /** Where to go once a save lands: MINE, with it at the top. */
+  /** Where to go once a save lands: MINE, with it picked out. */
   private next: Screen | null = null;
   private scroll = new ScrollView({ x: X0, y: TOP, w: COLS * ART + (COLS - 1) * GAP, h: BOTTOM - TOP });
   /** The focus the scroll last followed: scrolling away from it leaves it be until it moves. */
@@ -230,7 +230,7 @@ export class CommunityScreen implements Screen {
         c.saved = saved;
         await refreshLibrary();
         this.saving = false;
-        if (saved) { sfx.menuConfirm(); tourSaved(c.id); this.next = this.nav.library(); }
+        if (saved) { sfx.menuConfirm(); tourSaved(c.id); this.next = this.nav.library(c.id); }
       },
       (error: unknown) => {
         console.error(`save ${c.id} failed`, error);

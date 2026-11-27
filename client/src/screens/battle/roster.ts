@@ -5,7 +5,7 @@ import { portraitLoad } from "../../gen";
 import { roster } from "../../../../shared/fighters/index";
 import { drawImageIn } from "../images";
 import { drawFighterPortrait } from "../portrait";
-import { PRELOAD_ROWS } from "../character";
+import { drawFavoriteStar, PRELOAD_ROWS } from "../character";
 import { ScrollView, type Rect } from "../scroll";
 import { grow, hover, label, small, INK } from "../ui";
 
@@ -26,8 +26,8 @@ export function gridLayout(): Grid {
 }
 
 /**
- * Every fighter that can be picked, in boxes across the top of the lobby with RANDOM first: your ready characters,
- * then the house's. More than fit scroll (wheel, finger, the keyboard's highlight). Read live, so a library that's
+ * Every fighter that can be picked, in boxes across the top of the lobby with RANDOM first: your ready characters
+ * (favorites first, starred), then the house's. More than fit scroll (wheel, finger, the keyboard's highlight). Read live, so a library that's
  * still loading fills in.
  */
 export class RosterGrid {
@@ -108,6 +108,7 @@ export class RosterGrid {
           return;
         }
         drawTile(ctx, tile, b.x, scroll.at(b.y), b.w, b.h, g.name);
+        if (tile?.entry?.favorite !== undefined) drawFavoriteStar(ctx, b.x + b.w - 4, scroll.at(b.y) + 4, Math.round(b.h * 0.14));
       });
       over();
     });

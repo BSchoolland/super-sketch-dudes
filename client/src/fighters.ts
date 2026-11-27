@@ -4,7 +4,7 @@ import { site } from "./base";
 import { fighterLoad, type FighterLoad } from "./gen";
 import { roster } from "../../shared/fighters/index";
 import { HOUSE_ROSTER, houseBundlePath, type HouseId } from "../../shared/house";
-import type { ForgeStanding, LibraryEntry } from "../../shared/account";
+import { libraryOrder, type ForgeStanding, type LibraryEntry } from "../../shared/account";
 import type { FighterDef } from "../../shared/types";
 
 /** A fighter someone can pick: one of the house roster, or a ready character from a library. */
@@ -42,8 +42,7 @@ export async function refreshLibrary(): Promise<void> {
   try {
     const { characters, forge } = await library.list();
     myLibrary.forge = forge;
-    // newest into the library first: your own by when they were made, saved ones by when you saved them
-    myLibrary.entries = [...characters].sort((a, b) => (b.saved ?? b.createdAt) - (a.saved ?? a.createdAt));
+    myLibrary.entries = [...characters].sort(libraryOrder);
     myLibrary.error = "";
   } catch (error) {
     console.error("library fetch failed", error);
