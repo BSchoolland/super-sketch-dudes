@@ -4,7 +4,7 @@ import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { sfx } from "../audio/audio";
 import { api } from "../account";
-import type { Actives, PlayerStats, Returned } from "../../../shared/stats";
+import type { Actives, MatchSpan, PlayerStats, Returned } from "../../../shared/stats";
 import { backButton, bg, button, clicked, goTo, hover, label, title, type Screen, INK } from "./ui";
 import { RED } from "./character";
 import { drawTabs, otherTabButton, type Tabs } from "./tabs";
@@ -18,8 +18,6 @@ const MARGIN = 110, GAP = 40;
 const TOP = { y: 175, h: 160 };
 const MID = { y: 390, h: 320 };
 const LOW = { y: 750, h: 200 };
-/** The matches timeline: a row per day, the day's 24 hours across. */
-const LINE = { x: 330, w: VIEW_W - 330 - 230, top: 240, rowH: 46 };
 const CHART_W = 1060;
 
 const pct = (v: number, of: number): string => (of ? `${Math.round((100 * v) / of)}%` : "–");
@@ -150,22 +148,30 @@ export class StatsScreen implements Screen {
     });
   }
 
-  /** This week's players: how many finished a drawing, played the CPU, played other people online. */
+  /** This week's players: who drew (opened the pad, finished), who played a match (online, or only the CPU). */
   private drawFunnel(ctx: CanvasRenderingContext2D, a: Actives): void {
     const x0 = MARGIN + CHART_W + 70, w = VIEW_W - MARGIN - x0;
     label(ctx, "This week, of the players", x0, MID.y, 30, INK, "left", 900);
-    const rows: [string, number][] = [["played", a.active], ["drew", a.drew], ["vs bots", a.bots], ["vs players", a.online]];
-    const barX = x0 + 150, barW = w - 150 - 160;
-    rows.forEach(([name, v], i) => {
-      const y = MID.y + 40 + i * 68;
-      label(ctx, name, x0, y + 32, 26, INK, "left", 800);
-      const bw = a.active ? (barW * v) / a.active : 0;
-      ctx.fillStyle = i === 0 ? "rgba(41,39,34,0.12)" : SIGNED;
-      ctx.fillRect(barX, y, bw, 44);
-      inkRect(ctx, barX, y, bw, 44, INK, 1.2);
-      label(ctx, i ? `${v} · ${pct(v, a.active)}` : String(v), barX + bw + 12, y + 32, 26, INK, "left", 900);
+    const barX = x0 + 120, barW = w - 120 - 70;
+    const len = (v: number): number => (a.active ? (barW * v) / a.active : 0);
+    const rows: { name: string; whole: number; solid: number; caption: string }[] = [
+      { name: "players", whole: a.active, solid: 0, caption: "" },
+      { name: "drew", whole: a.startedDrawing, solid: a.drew, caption: `${a.drew} finished a drawing · ${a.startedDrawing - a.drew} only started one` },
+      { name: "fought", whole: a.matched, solid: a.online, caption: `${a.online} played people online · ${a.bots} played bots` },
+    ];
+    rows.forEach((r, i) => {
+      const y = MID.y + 36 + i * 96;
+      label(ctx, r.name, x0, y + 32, 28, INK, "left", 800);
+      if (i === 0) { ctx.fillStyle = "rgba(41,39,34,0.12)"; ctx.fillRect(barX, y, len(r.whole), 44); }
+      else {
+        ctx.fillStyle = SIGNED;
+        ctx.fillRect(barX, y, len(r.solid), 44);
+        hatch(ctx, barX + len(r.solid), y, len(r.whole) - len(r.solid), 44);
+      }
+      inkRect(ctx, barX, y, len(r.whole), 44, INK, 1.2);
+      label(ctx, String(r.whole), barX + len(r.whole) + 12, y + 33, 28, INK, "left", 900);
+      if (r.caption) label(ctx, r.caption, barX, y + 72, 20, PENCIL, "left", 700, w - 120);
     });
-    label(ctx, "drew: sent a drawing to the forge · vs bots: a match against the CPU", x0, MID.y + MID.h - 16, 18, PENCIL, "left", 600, w);
   }
 
   /** New players in the last 30 days: who came back, guests against those who signed in. */
@@ -203,44 +209,54 @@ export class StatsScreen implements Screen {
     });
   }
 
-  /** The last 14 days, newest on top, by hour: how many online matches were going in each hour, darker for more. */
+  /** Today's online matches: a lane per group of people, each match a block from its start to its end, hatched when CPU players were in it. */
   private drawTimeline(ctx: CanvasRenderingContext2D, s: PlayerStats): void {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: s.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
-    const cellOf = (t: number): string => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: s.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const local = (t: number): { day: string; hour: number } => {
       const p = Object.fromEntries(parts.formatToParts(t).map((x) => [x.type, x.value]));
-      return `${p.year}-${p.month}-${p.day} ${Number(p.hour)}`;
+      return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) + Number(p.minute) / 60 };
     };
-    const going = new Map<string, number>(), started = new Map<string, number>();
-    for (const m of s.matches) {
-      const day = cellOf(m.t0).split(" ")[0];
-      started.set(day, (started.get(day) ?? 0) + 1);
-      // every hour the match was going in, sampled finer than a match is short
-      const cells = new Set<string>();
-      for (let t = m.t0; t <= m.t1; t += 60_000) cells.add(cellOf(t));
-      cells.add(cellOf(m.t1));
-      for (const c of cells) going.set(c, (going.get(c) ?? 0) + 1);
+    const today = s.matches.filter((m) => local(m.t0).day === s.today);
+    const lanes = new Map<string, MatchSpan[]>();
+    for (const m of today) {
+      const key = [...m.people].sort().join(", ");
+      lanes.set(key, [...(lanes.get(key) ?? []), m]);
     }
-    const max = Math.max(1, ...going.values());
-    const days = s.days.slice(-14).reverse();
-    const cw = LINE.w / 24, bottom = LINE.top + days.length * LINE.rowH;
-    for (let h = 0; h < 24; h += 3) label(ctx, h === 0 ? "midnight" : h === 12 ? "noon" : `${h % 12}${h < 12 ? "am" : "pm"}`, LINE.x + h * cw, LINE.top - 14, 20, PENCIL, "left", 700);
-    label(ctx, "matches", VIEW_W - MARGIN, LINE.top - 14, 20, PENCIL, "right", 700);
-    days.forEach((d, i) => {
-      const y = LINE.top + i * LINE.rowH;
-      const name = d.day === s.today ? "today" : new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-      label(ctx, name, LINE.x - 20, y + LINE.rowH / 2 + 8, 22, INK, "right", 700);
-      for (let h = 0; h < 24; h++) {
-        const x = LINE.x + h * cw, n = going.get(`${d.day} ${h}`) ?? 0;
-        ctx.fillStyle = n ? `rgba(41,39,34,${0.15 + (0.75 * n) / max})` : "rgba(41,39,34,0.04)";
-        ctx.fillRect(x + 2, y + 2, cw - 4, LINE.rowH - 4);
-        if (n) label(ctx, String(n), x + cw / 2, y + LINE.rowH / 2 + 8, 22, n / max > 0.45 ? "#f4efe4" : INK, "center", 800);
+    const people = new Set(today.flatMap((m) => m.people)).size;
+    title(ctx, today.length ? `${today.length} online match${today.length === 1 ? "" : "es"} today · ${people} people · ${lanes.size} group${lanes.size === 1 ? "" : "s"}` : "No online matches yet today", VIEW_W / 2, 230, 44);
+    if (!today.length) return;
+
+    // midnight to the end of this hour
+    const end = Math.min(24, Math.ceil(local(s.at).hour + 0.01));
+    const x0 = 560, w = VIEW_W - MARGIN - x0, xOf = (hour: number): number => x0 + (w * Math.min(end, hour)) / end;
+    const laneH = Math.min(90, 600 / lanes.size), top = 330, bottom = top + lanes.size * laneH;
+    const every = end > 12 ? 2 : 1;
+    for (let h = 0; h <= end; h += every) {
+      inkLine(ctx, xOf(h), top - 10, xOf(h), bottom, h % 6 ? "rgba(41,39,34,0.12)" : "rgba(41,39,34,0.3)", 1, h);
+      if (h < end) label(ctx, h === 0 ? "midnight" : h === 12 ? "noon" : `${h % 12}${h < 12 ? "am" : "pm"}`, xOf(h) + 4, top - 18, 20, PENCIL, "left", 700);
+    }
+    const nowX = xOf(local(s.at).hour);
+    inkLine(ctx, nowX, top - 10, nowX, bottom, RED, 2, 1);
+    label(ctx, "now", nowX, bottom + 26, 20, RED, "center", 800);
+    [...lanes].forEach(([names, list], i) => {
+      const y = top + i * laneH, mid = y + laneH / 2;
+      inkLine(ctx, x0, y + laneH, x0 + w, y + laneH, "rgba(41,39,34,0.15)", 1, i);
+      label(ctx, names, x0 - 24, mid - 2, 24, INK, "right", 800, x0 - MARGIN - 24);
+      label(ctx, `${list.length} match${list.length === 1 ? "" : "es"}`, x0 - 24, mid + 24, 20, PENCIL, "right", 700);
+      const bh = Math.min(44, laneH - 20);
+      for (const m of list) {
+        const a = xOf(local(m.t0).hour), b = Math.max(a + 5, xOf(local(m.t0).hour + (m.t1 - m.t0) / 36e5));
+        ctx.fillStyle = SIGNED;
+        ctx.fillRect(a, mid - bh / 2, b - a, bh);
+        if (m.bots) hatch(ctx, a, mid - bh / 2, b - a, bh / 2, PENCIL, 1);
+        inkRect(ctx, a, mid - bh / 2, b - a, bh, INK, 1);
       }
-      const total = started.get(d.day) ?? 0;
-      label(ctx, total ? String(total) : "", VIEW_W - MARGIN, y + LINE.rowH / 2 + 9, 26, INK, "right", 900);
     });
-    // noon, and the 3-hour marks, so an hour can be found at a glance
-    for (let h = 3; h < 24; h += 3) inkLine(ctx, LINE.x + h * cw, LINE.top - 4, LINE.x + h * cw, bottom, h === 12 ? "rgba(41,39,34,0.45)" : "rgba(41,39,34,0.18)", 1, h);
-    const shown = days.reduce((n, d) => n + (started.get(d.day) ?? 0), 0);
-    label(ctx, `${shown} online matches in 14 days · a number is how many matches were going in that hour`, LINE.x, bottom + 44, 22, INK, "left", 700);
+    const bots = today.filter((m) => m.bots).length;
+    if (bots) {
+      hatch(ctx, x0, bottom + 54, 22, 18, PENCIL, 1);
+      inkRect(ctx, x0, bottom + 54, 22, 18, INK, 1);
+      label(ctx, `with CPU players too (${bots} of ${today.length})`, x0 + 32, bottom + 70, 20, INK, "left", 600);
+    }
   }
 }

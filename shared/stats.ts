@@ -9,16 +9,20 @@ export interface Actives {
   accounts: number;
   /** Accounts that played as a guest first. */
   wasGuest: number;
+  /** Opened the draw pad. */
+  startedDrawing: number;
   /** Finished a drawing: sent it to the forge. */
   drew: number;
+  /** Played a match: against the CPU, online, or both. */
+  matched: number;
   /** Played a local match against the CPU (practice and map tests don't count). */
   bots: number;
   /** Played an online match with other people. */
   online: number;
 }
 
-/** A relay match: epoch ms, the people in it and the CPU players beside them. */
-export interface MatchSpan { t0: number; t1: number; people: number; bots: number }
+/** A relay match: epoch ms, the names of the people in it, and the CPU players beside them. */
+export interface MatchSpan { t0: number; t1: number; people: string[]; bots: number }
 
 /** Came back within days [from, to] of their first (to -1: ever): `back` of the `of` players whose span is over. */
 export interface Returned { back: number; of: number }
@@ -48,7 +52,7 @@ export interface PlayerStats {
   merged: number;
   /** Oldest first. The first week's holds everyone already playing when recording began. */
   cohorts: Cohort[];
-  /** Online matches with any player in them (not only staff), the last 14 days, oldest first. */
+  /** Online matches with any player in them (not only staff), since the start of yesterday (UTC), oldest first. */
   matches: MatchSpan[];
   /** New players first seen in the last 30 days, before today: how many came back on a later day, by whether they ever signed in. */
   returning: { guests: Returned; signedIn: Returned };

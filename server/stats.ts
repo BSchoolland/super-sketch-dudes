@@ -6,7 +6,6 @@ import { onlineSessions, playedLocal, screensOf } from "./funnel";
 
 /** The event kinds playerStats reads: page sessions, sign-ins (their `adopted`), forge jobs and matches. */
 export const STATS_KINDS: ReadonlySet<string> = new Set(["session", "request", "forge", "match"]);
-const TIMELINE_DAYS = 14;
 
 /** Whole days from a to b, both YYYY-MM-DD. */
 const between = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -22,8 +21,8 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
   const today = dayOf.format(now);
   const { humans, adopters, visitorOf } = visitors(events, 0, staff);
 
-  /** Per day, the players active on it, and those who sent a drawing to the forge, played the CPU, played online. */
-  const active = new Map<string, Set<string>>(), drew = new Map<string, Set<string>>(), bots = new Map<string, Set<string>>(), online = new Map<string, Set<string>>();
+  /** Per day, the players active on it, and those who opened the draw pad, sent a drawing to the forge, played the CPU, played online. */
+  const active = new Map<string, Set<string>>(), opened = new Map<string, Set<string>>(), drew = new Map<string, Set<string>>(), bots = new Map<string, Set<string>>(), online = new Map<string, Set<string>>();
   const inMatch = onlineSessions(events, 0);
   const mark = (m: Map<string, Set<string>>, t: number, key: string): void => {
     const d = dayOf.format(t);
@@ -34,7 +33,9 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
     if (!key.startsWith("p:")) continue;
     for (const s of sessions) {
       mark(active, s.t0, key);
-      if (playedLocal(screensOf(s))) mark(bots, s.t0, key);
+      const screens = screensOf(s);
+      if (screens.includes("CreateScreen")) mark(opened, s.t0, key);
+      if (playedLocal(screens)) mark(bots, s.t0, key);
       if (inMatch.has(s.trace)) mark(online, s.t0, key);
     }
     const played = [...new Set(sessions.map((s) => dayOf.format(s.t0)))].sort();
@@ -51,7 +52,8 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
   const actives = (ds: string[]): Actives => {
     const keys = [...on(active, ds)];
     const guests = keys.filter((k) => !players.get(k)!.signedIn).length;
-    return { active: keys.length, guests, accounts: keys.length - guests, wasGuest: keys.filter((k) => adopters.has(k)).length, drew: on(drew, ds).size, bots: on(bots, ds).size, online: on(online, ds).size };
+    return { active: keys.length, guests, accounts: keys.length - guests, wasGuest: keys.filter((k) => adopters.has(k)).length, startedDrawing: on(opened, ds).size, drew: on(drew, ds).size,
+      matched: new Set([...on(bots, ds), ...on(online, ds)]).size, bots: on(bots, ds).size, online: on(online, ds).size };
   };
   const last = (n: number): string[] => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1));
   const month = last(30);
@@ -73,12 +75,13 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
   const sessions = events.filter((e) => e.kind === "session");
   // a match counts when anyone in it is a player here: staff testing alone don't
   const playing = new Set(humans.filter((h) => h.key.startsWith("p:")).flatMap((h) => h.sessions.map((s) => s.trace)));
-  const since = Date.parse(`${addDays(today, -TIMELINE_DAYS)}T00:00:00Z`);
+  // from a day before today, whatever the zone: the screen keeps today's
+  const since = Date.parse(`${addDays(today, -1)}T00:00:00Z`);
   const matches = events.filter((e) => e.kind === "match" && e.source === "server" && e.t1 >= since).flatMap((e) => {
-    const members = e.business.members as { session?: string }[];
+    const members = e.business.members as { session?: string; name: string }[];
     if (!members.some((m) => m.session && playing.has(m.session))) return [];
     const fighters = (e.business.match as { config: { players: unknown[] } }).config.players.length;
-    return [{ t0: e.t0, t1: e.t1, people: members.length, bots: fighters - members.length }];
+    return [{ t0: e.t0, t1: e.t1, people: members.map((m) => m.name), bots: fighters - members.length }];
   });
   return {
     at: now,
