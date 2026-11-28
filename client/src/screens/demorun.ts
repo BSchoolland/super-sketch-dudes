@@ -36,6 +36,10 @@ const PAD_OUT = 260;
 const MIN_ARC = 160;
 /** The floor's edges (Proving Ground), less a margin for the pad. */
 const FLOOR_EDGE = 520;
+/** The longest a shot that misses the far dummy is followed: a slow crawler is met on its way, not as it fades. */
+const SHOT_WAIT = 60;
+/** A shot this near where it ends has got there. */
+const ARRIVED = 8;
 const STICK: Record<Dir, [number, number]> = { n: [0, 0], f: [100, 0], u: [0, -100], d: [0, 100] };
 /**
  * How a rep gets the fighter going: from the ground; a short hop (nair, fair); a full hop (uair, up
@@ -208,7 +212,7 @@ export class DemoRun {
 
   /**
    * Where the dummy goes, from the move played with the dummy away: where its first shot meets that
-   * dummy or, missing it, where it ends over the floor; with no shot, where it first strikes; a step
+   * dummy or, missing it, where it gets to over the floor (in SHOT_WAIT at most); with no shot, where it first strikes; a step
    * away if it never does. A hitbox lands on the dummy's near side, a shot on its middle. Standing
    * there if that's on the floor (or it was the far dummy standing that got hit) and clear of where
    * the fighter starts; otherwise thrown in an arc off a spring further out, to meet the strike.
@@ -237,7 +241,10 @@ export class DemoRun {
    */
   get strike(): Strike | null {
     const { path = [], landed = null } = this.shot ?? {};
-    const shot = landed ?? [...path].reverse().find((p) => Math.abs(p.x) <= FLOOR_EDGE) ?? path[0] ?? null;
+    const soon = path.filter((p) => p.frame - path[0].frame <= SHOT_WAIT);
+    const end = [...soon].reverse().find((p) => Math.abs(p.x) <= FLOOR_EDGE) ?? path[0];
+    // the frame it got there: a trap that sits still is met when it first can hurt, not as it fades
+    const shot = landed ?? (end ? path.find((p) => Math.hypot(p.x - end.x, p.y - end.y) < ARRIVED)! : null);
     if (!shot || !this.melee) return shot ?? this.melee;
     const reach = (s: Strike) => Math.hypot(s.x - YOU_X, s.y);
     return reach(shot) >= reach(this.melee) ? shot : this.melee;

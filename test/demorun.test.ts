@@ -54,6 +54,16 @@ describe("move demo showings", () => {
     expect(run.setup.launch).toBeNull();
   });
 
+  it("meet a shot that sits or crawls when it first can hurt, not as it fades", () => {
+    for (const [id, dir] of [["slugbert", "d"], ["wizard", "d"]] as const) {
+      const m = demoMoves(roster[id]).find((x) => x.kind === "special" && x.dirs.includes(dir))!;
+      const run = new DemoRun(id, "woodstove", m, { dir, bar: null, tap: false });
+      let hit = false;
+      while (!run.done && !hit) hit = run.tick().some((e) => e.t === "hit" && e.attacker === 0 && e.victim === 1);
+      expect(run.frame, `${id} special:${dir}`).toBeLessThan(120);
+    }
+  });
+
   it("are just the directions when no bar or tap changes what happens", () => {
     // lampjack's HEAT only makes it glow, and its charge never reaches a hit
     for (const m of demoMoves(roster.lampjack)) {
