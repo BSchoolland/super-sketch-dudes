@@ -43,10 +43,10 @@ const STICK: Record<Dir, [number, number]> = { n: [0, 0], f: [100, 0], u: [0, -1
  */
 type Approach = "ground" | "shortHop" | "fullHop" | "overhead";
 /**
- * The first thing the move hits with: when (frames into the showing), where (a hitbox's far end, a
- * shot's middle), whether it's a shot, and where the fighter was.
+ * Where the move hits: when (frames into the showing), where (a hitbox's far end, a shot's middle),
+ * whether it's a shot, where the fighter was, and whether it met the far-off dummy standing there.
  */
-interface Strike { frame: number; x: number; y: number; shot: boolean; youX: number }
+interface Strike { frame: number; x: number; y: number; shot: boolean; youX: number; standing: boolean }
 /**
  * Where the dummy is to be hit. It stands at `dummyX`; for a strike up in the air, or where the
  * fighter is, a spring pad under it there throws it on `launch.frame` in an arc (`rise` at its top)
@@ -152,8 +152,10 @@ export class DemoRun {
   private hold = 0;
   /** The dummy is in its throw, carried across until it's hit. */
   private flying = false;
-  /** Unseen, the dummy out of the way: the first strike, once there's been one. */
-  private strike: Strike | null = null;
+  /** Unseen, the dummy out of the way: the move's first hitbox strike. */
+  private melee: Strike | null = null;
+  /** Unseen: the first shot the move fires, followed frame by frame until it hits the dummy (`landed`) or dies. */
+  private shot: { id: number; path: Strike[]; landed: Strike | null } | null = null;
 
   constructor(private fighter: string, private dummy: string | null, readonly move: DemoMove | null, readonly rep: Rep | null, private unseen = false) {
     const players = [{ fighter, cpu: 0 }, ...(dummy ? [{ fighter: dummy, cpu: 0 }] : [])];
@@ -205,14 +207,15 @@ export class DemoRun {
   }
 
   /**
-   * Where the dummy goes: where the move first strikes when played with the dummy away, or a step
-   * away if it never does; a hitbox lands on its near side, a shot on its middle. Standing there if
-   * that's on the floor and clear of where the fighter starts; otherwise thrown in an arc off a
-   * spring further out, to meet the strike.
+   * Where the dummy goes, from the move played with the dummy away: where its first shot meets that
+   * dummy or, missing it, where it ends over the floor; with no shot, where it first strikes; a step
+   * away if it never does. A hitbox lands on the dummy's near side, a shot on its middle. Standing
+   * there if that's on the floor (or it was the far dummy standing that got hit) and clear of where
+   * the fighter starts; otherwise thrown in an arc off a spring further out, to meet the strike.
    */
   private place(): Setup {
     const ghost = new DemoRun(this.fighter, this.dummy, this.move, this.rep, true);
-    while (!ghost.done && !ghost.strike && this.move) ghost.tick();
+    while (this.move && !ghost.done && !ghost.resolved) ghost.tick();
     const s = ghost.strike;
     const you = roster[this.fighter].stats, them = roster[this.dummy ?? this.fighter].stats;
     const clear = (you.width + them.width) / 2;
@@ -220,7 +223,7 @@ export class DemoRun {
     const side = Math.sign(s.x - s.youX) || 1;
     const x = s.shot ? s.x : s.x + side * them.width * 0.3;
     const rise = Math.min(MAX_RISE, Math.max(0, -(s.y + them.height / 2)));
-    if (rise < STANDING_REACH && Math.abs(x - YOU_X) >= clear) return { youX: YOU_X, dummyX: x, launch: null };
+    if ((s.standing || rise < STANDING_REACH) && Math.abs(x - YOU_X) >= clear) return { youX: YOU_X, dummyX: x, launch: null };
     // the pad out past the strike, away from the fighter (and on the floor, and clear of the fighter)
     let padX = Math.max(-FLOOR_EDGE, Math.min(FLOOR_EDGE, x + side * PAD_OUT));
     if (Math.abs(padX - YOU_X) < clear + PAD_OUT / 2) padX = YOU_X - side * (clear + PAD_OUT);
@@ -228,24 +231,61 @@ export class DemoRun {
     return { youX: YOU_X, dummyX: padX, launch: { frame: Math.max(0, s.frame - arc.frames), frames: arc.frames, dx: x - padX, vy: arc.vy, rise: arc.top } };
   }
 
-  /** Notes the move's first strike, once it's pressed (a jump that goes off isn't the aerial): an active hitbox of its, or a live shot of its, that hurts or grabs. */
+  /**
+   * Unseen: where the dummy is to be hit; of the shot and the hitbox, whichever ends further from where
+   * the fighter started, so a move that fires shows its reach and a trap it leaves behind doesn't.
+   */
+  get strike(): Strike | null {
+    const { path = [], landed = null } = this.shot ?? {};
+    const shot = landed ?? [...path].reverse().find((p) => Math.abs(p.x) <= FLOOR_EDGE) ?? path[0] ?? null;
+    if (!shot || !this.melee) return shot ?? this.melee;
+    const reach = (s: Strike) => Math.hypot(s.x - YOU_X, s.y);
+    return reach(shot) >= reach(this.melee) ? shot : this.melee;
+  }
+
+  /** Unseen: nothing left to learn; the shot has ended, or with none, the move struck and is over. */
+  get resolved(): boolean {
+    if (this.shot) return !!this.shot.landed;
+    const you = this.state.fighters[0];
+    return !!this.melee && you.action !== "attack" && !this.state.projectiles.some((p) => p.owner === 0 && !p.dead);
+  }
+
+  /**
+   * Once the move's pressed (a jump that goes off isn't the aerial): notes its first active hitbox
+   * that hurts or grabs, picks up its first live shot that does, and follows that shot to its end.
+   */
   private noteStrike(): void {
     const you = this.state.fighters[0];
-    let best: { damage: number; x: number; y: number; shot: boolean } | null = null;
-    const mv = you.action === "attack" ? currentMove(you) : null;
-    // a hitbox's far end from the fighter's middle: where something standing clear of it gets hit
-    const midY = you.y - roster[this.fighter].stats.height / 2;
-    const far = (x1: number, y1: number, x2: number, y2: number) => (Math.hypot(x1 - you.x, y1 - midY) >= Math.hypot(x2 - you.x, y2 - midY) ? { x: x1, y: y1 } : { x: x2, y: y2 });
-    if (mv) for (const hb of mv.hitboxes) {
-      if (you.frame < hb.frames[0] || you.frame > hb.frames[1] || !(hb.damage > 0 || hb.grab)) continue;
-      const c = hitboxWorld(you, hb);
-      if (!best || hb.damage > best.damage) best = { damage: hb.damage, ...far(c.x1, c.y1, c.x2, c.y2), shot: false };
+    const at = (x: number, y: number, shot: boolean, standing = false): Strike => ({ frame: this._frame, x, y, shot, youX: you.x, standing });
+    const harmful = (hb: { damage: number; grab?: boolean }) => hb.damage > 0 || !!hb.grab;
+    if (!this.melee && you.action === "attack") {
+      let best: { damage: number; x: number; y: number } | null = null;
+      // a hitbox's far end from the fighter's middle: where something standing clear of it gets hit
+      const midY = you.y - roster[this.fighter].stats.height / 2;
+      const far = (x1: number, y1: number, x2: number, y2: number) => (Math.hypot(x1 - you.x, y1 - midY) >= Math.hypot(x2 - you.x, y2 - midY) ? { x: x1, y: y1 } : { x: x2, y: y2 });
+      for (const hb of currentMove(you)?.hitboxes ?? []) {
+        if (you.frame < hb.frames[0] || you.frame > hb.frames[1] || !harmful(hb)) continue;
+        const c = hitboxWorld(you, hb);
+        if (!best || hb.damage > best.damage) best = { damage: hb.damage, ...far(c.x1, c.y1, c.x2, c.y2) };
+      }
+      if (best) this.melee = at(best.x, best.y, false);
     }
-    for (const p of this.state.projectiles) {
-      if (p.dead || p.owner !== 0 || p.age < p.hb.frames[0] || p.age > p.hb.frames[1] || !(p.hb.damage > 0 || p.hb.grab)) continue;
-      if (!best || p.hb.damage > best.damage) best = { damage: p.hb.damage, x: p.x, y: p.y, shot: true };
+    if (!this.shot) {
+      let best: { damage: number; id: number } | null = null;
+      for (const p of this.state.projectiles) {
+        if (p.dead || p.owner !== 0 || p.age < p.hb.frames[0] || p.age > p.hb.frames[1] || !harmful(p.hb)) continue;
+        if (!best || p.hb.damage > best.damage) best = { damage: p.hb.damage, id: p.id };
+      }
+      if (best) this.shot = { id: best.id, path: [], landed: null };
     }
-    if (best) this.strike = { frame: this._frame, x: best.x, y: best.y, shot: best.shot, youX: you.x };
+    if (this.shot && !this.shot.landed) {
+      const p = this.state.projectiles.find((q) => q.id === this.shot!.id);
+      if (p) this.shot.path.push(at(p.x, p.y, true));
+      if (this.state.events.some((e) => e.t === "hit" && e.attacker === 0 && e.victim === 1)) {
+        const last = this.shot.path[this.shot.path.length - 1];
+        this.shot.landed = { ...last, standing: true };
+      } else if (!p || p.dead) this.shot.landed = this.strike;
+    }
   }
 
   /** One frame of the showing; the events it raised. */
@@ -292,7 +332,7 @@ export class DemoRun {
     if (this.state.events.some((e) => e.t === "hit" && e.victim === 1)) this.flying = false;
     this.state.ended = false;
     this._frame++;
-    if (this.unseen && this.pressed && !this.strike) this.noteStrike();
+    if (this.unseen && this.pressed && !this.resolved) this.noteStrike();
     return this.state.events;
   }
 }

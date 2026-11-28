@@ -48,6 +48,12 @@ describe("move demo showings", () => {
     expect(sprung).toBeGreaterThan(0);
   });
 
+  it("put the dummy out where a shot reaches, not where it's fired from", () => {
+    const run = new DemoRun("wizard", "woodstove", move("wizard", "SPECIAL"), { dir: "n", bar: null, tap: false });
+    expect(run.setup.dummyX - run.setup.youX).toBeGreaterThan(400);
+    expect(run.setup.launch).toBeNull();
+  });
+
   it("are just the directions when no bar or tap changes what happens", () => {
     // lampjack's HEAT only makes it glow, and its charge never reaches a hit
     for (const m of demoMoves(roster.lampjack)) {
