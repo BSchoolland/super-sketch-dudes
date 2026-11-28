@@ -93,7 +93,7 @@ export class StatsScreen implements Screen {
         this.drawReturns(ctx, s);
         this.drawCohorts(ctx, s);
       } else {
-        label(ctx, `as of ${at} · ${zone} time · online matches with at least one player in them (not staff alone)`, VIEW_W / 2, 152, 22, PENCIL, "center", 600);
+        label(ctx, `as of ${at} · ${zone} time · matches with at least one player in them (staff on their own don't count)`, VIEW_W / 2, 152, 22, PENCIL, "center", 600);
         this.drawTimeline(ctx, s);
       }
     } else {
@@ -209,21 +209,27 @@ export class StatsScreen implements Screen {
     });
   }
 
-  /** Today's online matches: a lane per group of people, each match a block from its start to its end, hatched when CPU players were in it. */
+  /**
+   * Today's matches: a lane per group of people online (solid blocks, top half hatched when CPU players were in it), then
+   * a lane per person playing locally (hatched blocks), each block from the match's start to its end.
+   */
   private drawTimeline(ctx: CanvasRenderingContext2D, s: PlayerStats): void {
     const parts = new Intl.DateTimeFormat("en-CA", { timeZone: s.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const local = (t: number): { day: string; hour: number } => {
       const p = Object.fromEntries(parts.formatToParts(t).map((x) => [x.type, x.value]));
       return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) + Number(p.minute) / 60 };
     };
-    const today = s.matches.filter((m) => local(m.t0).day === s.today);
-    const lanes = new Map<string, MatchSpan[]>();
+    const today = s.matches.filter((m) => local(m.t0).day === s.today).sort((a, b) => Number(b.online) - Number(a.online) || a.t0 - b.t0);
+    const lanes = new Map<string, { online: boolean; list: MatchSpan[] }>();
     for (const m of today) {
-      const key = [...m.people].sort().join(", ");
-      lanes.set(key, [...(lanes.get(key) ?? []), m]);
+      const key = `${m.online ? "online" : "local"} ${[...m.people].sort().join(", ")}`;
+      const lane = lanes.get(key) ?? { online: m.online, list: [] };
+      lane.list.push(m);
+      lanes.set(key, lane);
     }
-    const people = new Set(today.flatMap((m) => m.people)).size;
-    title(ctx, today.length ? `${today.length} online match${today.length === 1 ? "" : "es"} today · ${people} people · ${lanes.size} group${lanes.size === 1 ? "" : "s"}` : "No online matches yet today", VIEW_W / 2, 230, 44);
+    const online = today.filter((m) => m.online).length, people = new Set(today.flatMap((m) => m.people)).size;
+    const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : word.endsWith("h") ? "es" : "s"}`;
+    title(ctx, today.length ? `${plural(online, "online match")} · ${plural(today.length - online, "match")} vs bots · ${plural(people, "player")}` : "No matches yet today", VIEW_W / 2, 230, 44);
     if (!today.length) return;
 
     // midnight to the end of this hour
@@ -238,25 +244,31 @@ export class StatsScreen implements Screen {
     const nowX = xOf(local(s.at).hour);
     inkLine(ctx, nowX, top - 10, nowX, bottom, RED, 2, 1);
     label(ctx, "now", nowX, bottom + 26, 20, RED, "center", 800);
-    [...lanes].forEach(([names, list], i) => {
+    const big = laneH >= 60, nameSize = big ? 24 : Math.max(16, laneH * 0.42);
+    [...lanes.values()].forEach(({ online: net, list }, i) => {
       const y = top + i * laneH, mid = y + laneH / 2;
       inkLine(ctx, x0, y + laneH, x0 + w, y + laneH, "rgba(41,39,34,0.15)", 1, i);
-      label(ctx, names, x0 - 24, mid - 2, 24, INK, "right", 800, x0 - MARGIN - 24);
-      label(ctx, `${list.length} match${list.length === 1 ? "" : "es"}`, x0 - 24, mid + 24, 20, PENCIL, "right", 700);
-      const bh = Math.min(44, laneH - 20);
+      const names = `${list[0].people.join(", ")}${net ? "" : " vs bots"}`;
+      label(ctx, big ? names : `${names} · ${list.length}`, x0 - 24, big ? mid - 2 : mid + nameSize * 0.36, nameSize, INK, "right", 800, x0 - MARGIN - 24);
+      if (big) label(ctx, plural(list.length, "match"), x0 - 24, mid + 24, 20, PENCIL, "right", 700);
+      const bh = Math.min(44, laneH - 12);
       for (const m of list) {
         const a = xOf(local(m.t0).hour), b = Math.max(a + 5, xOf(local(m.t0).hour + (m.t1 - m.t0) / 36e5));
-        ctx.fillStyle = SIGNED;
-        ctx.fillRect(a, mid - bh / 2, b - a, bh);
-        if (m.bots) hatch(ctx, a, mid - bh / 2, b - a, bh / 2, PENCIL, 1);
+        if (net) {
+          ctx.fillStyle = SIGNED;
+          ctx.fillRect(a, mid - bh / 2, b - a, bh);
+          if (m.bots) hatch(ctx, a, mid - bh / 2, b - a, bh / 2, PENCIL, 1);
+        } else hatch(ctx, a, mid - bh / 2, b - a, bh);
         inkRect(ctx, a, mid - bh / 2, b - a, bh, INK, 1);
       }
     });
-    const bots = today.filter((m) => m.bots).length;
-    if (bots) {
-      hatch(ctx, x0, bottom + 54, 22, 18, PENCIL, 1);
-      inkRect(ctx, x0, bottom + 54, 22, 18, INK, 1);
-      label(ctx, `with CPU players too (${bots} of ${today.length})`, x0 + 32, bottom + 70, 20, INK, "left", 600);
-    }
+    const key = (x: number, fill: (x: number, y: number) => void, text: string): void => {
+      fill(x, bottom + 54);
+      inkRect(ctx, x, bottom + 54, 22, 18, INK, 1);
+      label(ctx, text, x + 32, bottom + 70, 20, INK, "left", 600);
+    };
+    key(x0, (x, y) => { ctx.fillStyle = SIGNED; ctx.fillRect(x, y, 22, 18); }, "online, people only");
+    key(x0 + 260, (x, y) => { ctx.fillStyle = SIGNED; ctx.fillRect(x, y, 22, 18); hatch(ctx, x, y, 22, 9, PENCIL, 1); }, "online, with bots");
+    key(x0 + 520, (x, y) => hatch(ctx, x, y, 22, 18), "on their own vs bots (or a friend at the keyboard)");
   }
 }

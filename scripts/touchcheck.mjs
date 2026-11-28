@@ -8,12 +8,14 @@
 //   5. A tablet's match, and the settings page's touch view on the phone.
 //   6. A desktop with no touchscreen never shows the controls.
 //   7. The phone's page sessions say they played on touch.
+//   8. The facts (server/facts.ts) hold the VS BOTS win as a local match and QUICK MATCH as an online one.
 // Usage: node scripts/touchcheck.mjs [--shots <dir>]   (screenshots default to /tmp/ssd-touch-shots)
 import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { startFakeDiscord } from "./fake-discord.mjs";
 import { signIn } from "./menu-nav.mjs";
 import { viewToCss } from "./lib/view.mjs";
@@ -496,6 +498,16 @@ try {
   if (touchOf("Ann") < 1) fail("Ann's Activity session records no touch match");
   if (touchOf("Kit") || touchOf("Bob")) fail("a keyboard player's session says touch");
   console.log(`  Tess played ${touchOf("Tess")} matches on touch, Ann ${touchOf("Ann")}; Kit and Bob none`);
+
+  console.log("8. the facts: VS BOTS recorded as a local match, QUICK MATCH as an online one");
+  const facts = new DatabaseSync(path.join(data, "facts.db"), { readOnly: true });
+  const won = facts.prepare("SELECT m.id, m.winner, m.exit, m.stage, s.name, s.cpu, s.kos FROM matches m JOIN match_slots s ON s.match_id = m.id AND s.slot = 0 WHERE m.kind = 'local' AND m.origin = 'play' AND m.winner = 0").all();
+  if (!won.some((m) => m.name === "Tess" && m.cpu === 0 && m.kos >= 1 && m.stage === "proving" && m.exit === "done")) fail(`no local match Tess won by a KO, on proving, left by MENU: ${JSON.stringify(won)}`);
+  const bot = facts.prepare("SELECT stocks, cpu FROM match_slots WHERE match_id = ? AND slot = 1").get(won.find((m) => m.name === "Tess").id);
+  if (!(bot.cpu > 0) || bot.stocks !== 0) fail(`the bot in Tess's won match: ${JSON.stringify(bot)}`);
+  const online = facts.prepare("SELECT COUNT(*) n FROM matches m WHERE m.kind = 'online' AND (SELECT COUNT(*) FROM match_slots s WHERE s.match_id = m.id AND s.cpu = 0 AND s.session IS NOT NULL) >= 2").get().n;
+  if (!online) fail("no online match with both people's page sessions");
+  console.log(`  Tess's win over the bot is a local match (${won.length} won), and ${online} online matches have both page sessions`);
 
   if (errors.length) fail(`page errors:\n${errors.join("\n")}`);
   console.log(`PASS touchcheck (screenshots in ${shots})`);

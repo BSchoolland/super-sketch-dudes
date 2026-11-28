@@ -1,4 +1,4 @@
-import { matchTrace, type Issue, type WideEvent } from "../../../shared/wide";
+import { matchResult, matchTrace, type Issue, type WideEvent } from "../../../shared/wide";
 import type { MatchConfig } from "../../../shared/sim";
 import { roster } from "../../../shared/fighters/index";
 import type { RollbackSession } from "../net/rollback";
@@ -251,7 +251,7 @@ export class MatchTelemetry {
     if (this.waitMs > 0) this.endWait();
     if (this.renderer) this.renderer.afterWorld = null;
     const st = this.session?.state;
-    if (st?.ended) this.event.set("result", { winner: st.winner, stocks: st.fighters.map((f) => f.stocks) });
+    if (st?.ended) this.event.set("result", matchResult(st));
     if (this.link) this.event.set("paths", this.link.pathStats()).set("relayLink", this.link.relayLink());
     this.summarize(exit);
     finishEvent(this.event, exit);

@@ -26,15 +26,16 @@ const NOT_A_MATCH_FROM = new Set(["LibraryScreen", "MapEditorScreen"]);
 
 export const screensOf = (s: StoredEvent): string[] => ((s.business.screens as [string, number][] | undefined) ?? []).map(([name]) => name);
 
-/** A local match that wasn't practice: what came before it, past the loading screen and rematches. */
-export function playedLocal(screens: string[]): boolean {
-  return screens.some((name, i) => {
-    if (name !== "VersusScreen") return false;
-    let j = i - 1;
-    while (j >= 0 && (screens[j] === "LoadingScreen" || screens[j] === "VersusScreen")) j--;
-    return j >= 0 && !NOT_A_MATCH_FROM.has(screens[j]);
-  });
+/** Whether screen `i` is a local match that wasn't practice: by what came before it, past the loading screen and rematches. */
+export function isLocalMatch(screens: string[], i: number): boolean {
+  if (screens[i] !== "VersusScreen") return false;
+  let j = i - 1;
+  while (j >= 0 && (screens[j] === "LoadingScreen" || screens[j] === "VersusScreen")) j--;
+  return j >= 0 && !NOT_A_MATCH_FROM.has(screens[j]);
 }
+
+/** A local match that wasn't practice anywhere in the session. */
+export const playedLocal = (screens: string[]): boolean => screens.some((_, i) => isLocalMatch(screens, i));
 
 /** The page sessions that were in a relay match (either side's record), since `since`. */
 export function onlineSessions(events: StoredEvent[], since: number): Set<string> {

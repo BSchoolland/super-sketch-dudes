@@ -18,6 +18,7 @@ import { roster } from "../../../shared/fighters/index";
 import { currentMove } from "../../../shared/fighter";
 import { knockback } from "../../../shared/hits";
 import { DEFAULT_TIER } from "../../../shared/cpu-skill";
+import type { LocalMatchRecord } from "../telemetry/localmatch";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -47,6 +48,8 @@ export class VersusScreen implements Screen {
   /** REMATCH / MENU on the result screen; a mode that moves on by itself turns them off. */
   endButtons = true;
   private touchNoted = false;
+  /** A local match's record (localmatch.ts): told when it ends. */
+  record: LocalMatchRecord | null = null;
   /** This match shows the touch controls (keyboard 1 plays in it and is on the touchscreen). */
   protected touchView = false;
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
@@ -87,6 +90,7 @@ export class VersusScreen implements Screen {
       return null;
     }
     if (st.ended) {
+      this.record?.ended(st);
       this.endedFor += dt;
       if (this.endedFor > 1.2 && (m.confirm || m.start)) { return this.onRematch(); }
       if (this.endedFor > 1.2 && m.back) { return this.onExit(); }

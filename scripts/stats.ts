@@ -1,8 +1,8 @@
-// Who's playing: actives, drawing and retention (server/stats.ts); see USAGE. Bundled to dist/stats.mjs: the server runs it for the STATS screen.
+// Who's playing: actives, drawing and retention (server/stats.ts), from the facts (server/facts.ts); see USAGE. Bundled to dist/stats.mjs.
 import fs from "node:fs";
 import path from "node:path";
-import { readEvents } from "../server/eventlog";
-import { playerStats, STATS_KINDS } from "../server/stats";
+import { FactStore, FACTS_FILE } from "../server/facts";
+import { playerStats } from "../server/stats";
 import { SPANS, type Actives, type Returned } from "../shared/stats";
 import { cliArgs, dataDir } from "./lib/cli";
 
@@ -19,7 +19,7 @@ if (!Number.isInteger(days) || days < 1 || days > 30) throw new Error(`--days wa
 const timeZone = value("--tz") ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 const data = dataDir(value("--data"), import.meta.url);
 const staff = new Set<string>(JSON.parse(fs.readFileSync(path.join(data, "staff.json"), "utf8")));
-const s = playerStats(readEvents(data, STATS_KINDS), Date.now(), timeZone, staff);
+const s = playerStats(new FactStore(path.join(data, FACTS_FILE)), Date.now(), timeZone, staff);
 
 if (flag("--json")) {
   process.stdout.write(JSON.stringify(s));
@@ -38,6 +38,7 @@ if (flag("--json")) {
   console.log(`${"week of".padEnd(10)}  ${"new".padStart(5)}  ${"signed in".padStart(9)}  ${SPANS.map((p) => p.id.padStart(14)).join("  ")}`);
   for (const c of s.cohorts) console.log(`${c.week.padEnd(10)}  ${String(c.players).padStart(5)}  ${String(c.signedIn).padStart(9)}  ${SPANS.map((p) => back(c.returned[p.id])).join("  ")}`);
   console.log(`(${SPANS.map((p) => `${p.id}: ${p.name}`).join(", ")}; the first week holds everyone already playing when recording began)`);
-  console.log(`\nOnline matches with players in them since yesterday: ${s.matches.length} (${s.matches.filter((m) => m.bots).length} with CPU players too)`);
+  console.log(`\nMatches with players in them since yesterday: ${s.matches.filter((m) => m.online).length} online, ${s.matches.filter((m) => !m.online).length} local`);
+  console.log(`Facts last rebuilt from the logs: ${s.facts.backfilledAt ?? "never"}`);
   console.log(`New players in the last 30 days who ever came back: guests ${back(s.returning.guests).trim()}, signed in ${back(s.returning.signedIn).trim()}`);
 }

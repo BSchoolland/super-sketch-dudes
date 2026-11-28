@@ -75,7 +75,7 @@ export function menus(): Nav {
       const you = mine[0] ?? house[0];
       const rival = house.find((h) => h.id !== you.id) ?? house[0];
       const players: LocalPlayer[] = [{ fighter: you, source: { device: "kb1", cpu: 0 } }, { fighter: rival, source: { device: null, cpu: settings.cpuTier } }];
-      return localMatch(players, { stage: doc.id, stocks: 3, time: 0, map: doc }, back);
+      return localMatch(players, { stage: doc.id, stocks: 3, time: 0, map: doc }, back, false, "maptest");
     },
   };
 

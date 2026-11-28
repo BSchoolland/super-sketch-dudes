@@ -1,59 +1,83 @@
 import { isGuest } from "../shared/account";
-import { SPANS, type Actives, type Cohort, type PlayerStats, type Returned, type SpanId } from "../shared/stats";
-import type { StoredEvent } from "./eventlog";
-import { visitors } from "./visitors";
-import { onlineSessions, playedLocal, screensOf } from "./funnel";
-
-/** The event kinds playerStats reads: page sessions, sign-ins (their `adopted`), forge jobs and matches. */
-export const STATS_KINDS: ReadonlySet<string> = new Set(["session", "request", "forge", "match"]);
+import { SPANS, type Actives, type Cohort, type MatchSpan, type PlayerStats, type Returned, type SpanId } from "../shared/stats";
+import type { FactStore } from "./facts";
+import { groupVisitors, type SessionWho } from "./visitors";
 
 /** Whole days from a to b, both YYYY-MM-DD. */
 const between = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const addDays = (d: string, n: number): string => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const mondayOf = (d: string): string => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
 
+interface SessionRow { trace: string; t0: number; player_id: string | null; tab: string | null; ua: string; screens: string }
+interface MatchRow { id: string; kind: "online" | "local"; origin: string | null; t0: number; t1: number; session: string | null }
+interface SlotRow { match_id: string; name: string | null; session: string | null; cpu: number }
+
+const who = (s: SessionRow): SessionWho => ({ trace: s.trace, t0: s.t0, playerId: s.player_id, tab: s.tab, ua: s.ua });
+
 /**
- * Active players per day, who drew and played, whether new players come back, and when online matches were. A player is a visitor (visitors.ts)
- * with a player id: page loads that never got a guest or an account don't count, nor do bots and `staff`.
+ * Active players per day, who drew and played, whether new players come back, and the latest matches, from the facts.
+ * A player is a visitor (visitors.ts) with a player id: page loads that never got a guest or an account don't count,
+ * nor do bots and `staff`.
  */
-export function playerStats(events: StoredEvent[], now: number, timeZone: string, staff: Set<string>): PlayerStats {
+export function playerStats(store: FactStore, now: number, timeZone: string, staff: Set<string>): PlayerStats {
+  const db = store.db;
   const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
   const today = dayOf.format(now);
-  const { humans, adopters, visitorOf } = visitors(events, 0, staff);
+  const sessions = db.prepare("SELECT trace, t0, player_id, tab, ua, screens FROM sessions ORDER BY t0").all() as unknown as SessionRow[];
+  const accountOf = new Map((db.prepare("SELECT guest, player FROM adoptions").all() as { guest: string; player: string }[]).map((a) => [a.guest, a.player]));
+  const { humans, adopters, visitorOf } = groupVisitors(sessions, who, accountOf, staff);
 
-  /** Per day, the players active on it, and those who opened the draw pad, sent a drawing to the forge, played the CPU, played online. */
+  /** Per day, the players active on it, those who opened the draw pad, sent a drawing to the forge, played locally, played online. */
   const active = new Map<string, Set<string>>(), opened = new Map<string, Set<string>>(), drew = new Map<string, Set<string>>(), bots = new Map<string, Set<string>>(), online = new Map<string, Set<string>>();
-  const inMatch = onlineSessions(events, 0);
   const mark = (m: Map<string, Set<string>>, t: number, key: string): void => {
     const d = dayOf.format(t);
     m.set(d, (m.get(d) ?? new Set()).add(key));
   };
   const players = new Map<string, { first: string; later: number[]; signedIn: boolean; ids: number }>();
-  for (const { key, sessions } of humans) {
+  /** The player behind each page session trace. */
+  const playerOfTrace = new Map<string, string>();
+  for (const { key, sessions: list } of humans) {
     if (!key.startsWith("p:")) continue;
-    for (const s of sessions) {
+    for (const s of list) {
+      playerOfTrace.set(s.trace, key);
       mark(active, s.t0, key);
-      const screens = screensOf(s);
-      if (screens.includes("CreateScreen")) mark(opened, s.t0, key);
-      if (playedLocal(screens)) mark(bots, s.t0, key);
-      if (inMatch.has(s.trace)) mark(online, s.t0, key);
+      if (s.screens.includes('"CreateScreen"')) mark(opened, s.t0, key);
     }
-    const played = [...new Set(sessions.map((s) => dayOf.format(s.t0)))].sort();
-    const ids = new Set(sessions.flatMap((s) => (s.client!.player ? [s.client!.player.id] : [])));
+    const played = [...new Set(list.map((s) => dayOf.format(s.t0)))].sort();
+    const ids = new Set(list.flatMap((s) => (s.player_id ? [s.player_id] : [])));
     players.set(key, { first: played[0], later: played.slice(1).map((d) => between(played[0], d)), signedIn: !isGuest(key.slice(2)), ids: ids.size });
   }
-  for (const e of events) {
-    if (e.kind !== "forge") continue;
-    const key = visitorOf((e.business.job as { owner: string }).owner);
-    if (players.has(key)) mark(drew, e.t0, key);
+  for (const f of db.prepare("SELECT owner, t0 FROM forges").all() as { owner: string; t0: number }[]) {
+    const key = visitorOf(f.owner);
+    if (players.has(key)) mark(drew, f.t0, key);
+  }
+
+  const matches = db.prepare("SELECT id, kind, origin, t0, t1, session FROM matches WHERE origin IS NULL OR origin != 'maptest' ORDER BY t0").all() as unknown as MatchRow[];
+  const slotsOf = new Map<string, SlotRow[]>();
+  for (const s of db.prepare("SELECT match_id, name, session, cpu FROM match_slots").all() as unknown as SlotRow[]) slotsOf.set(s.match_id, [...(slotsOf.get(s.match_id) ?? []), s]);
+  // the start of yesterday in UTC is before the start of today anywhere
+  const recentFrom = Date.parse(`${addDays(today, -1)}T00:00:00Z`);
+  const recent: MatchSpan[] = [];
+  for (const m of matches) {
+    const slots = slotsOf.get(m.id) ?? [];
+    const people = slots.filter((s) => !s.cpu);
+    const keys = new Set((m.kind === "online" ? people.map((s) => s.session) : [m.session]).flatMap((t) => (t && playerOfTrace.has(t) ? [playerOfTrace.get(t)!] : [])));
+    for (const key of keys) mark(m.kind === "online" ? online : bots, m.t0, key);
+    // a match counts when anyone in it is a player here: staff testing alone don't
+    if (keys.size && m.t1 >= recentFrom) {
+      recent.push({ t0: m.t0, t1: m.t1, online: m.kind === "online", people: people.map((s) => s.name ?? "?"), bots: m.origin === "screens" ? null : slots.length - people.length });
+    }
   }
 
   const on = (m: Map<string, Set<string>>, ds: string[]): Set<string> => new Set(ds.flatMap((d) => [...(m.get(d) ?? [])]));
   const actives = (ds: string[]): Actives => {
     const keys = [...on(active, ds)];
     const guests = keys.filter((k) => !players.get(k)!.signedIn).length;
-    return { active: keys.length, guests, accounts: keys.length - guests, wasGuest: keys.filter((k) => adopters.has(k)).length, startedDrawing: on(opened, ds).size, drew: on(drew, ds).size,
-      matched: new Set([...on(bots, ds), ...on(online, ds)]).size, bots: on(bots, ds).size, online: on(online, ds).size };
+    return {
+      active: keys.length, guests, accounts: keys.length - guests, wasGuest: keys.filter((k) => adopters.has(k)).length,
+      startedDrawing: on(opened, ds).size, drew: on(drew, ds).size,
+      matched: new Set([...on(bots, ds), ...on(online, ds)]).size, bots: on(bots, ds).size, online: on(online, ds).size,
+    };
   };
   const last = (n: number): string[] => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1));
   const month = last(30);
@@ -72,28 +96,18 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
   }));
   const fresh = [...players.values()].filter((p) => p.first >= month[0] && p.first < today);
 
-  const sessions = events.filter((e) => e.kind === "session");
-  // a match counts when anyone in it is a player here: staff testing alone don't
-  const playing = new Set(humans.filter((h) => h.key.startsWith("p:")).flatMap((h) => h.sessions.map((s) => s.trace)));
-  // from a day before today, whatever the zone: the screen keeps today's
-  const since = Date.parse(`${addDays(today, -1)}T00:00:00Z`);
-  const matches = events.filter((e) => e.kind === "match" && e.source === "server" && e.t1 >= since).flatMap((e) => {
-    const members = e.business.members as { session?: string; name: string }[];
-    if (!members.some((m) => m.session && playing.has(m.session))) return [];
-    const fighters = (e.business.match as { config: { players: unknown[] } }).config.players.length;
-    return [{ t0: e.t0, t1: e.t1, people: members.map((m) => m.name), bots: fighters - members.length }];
-  });
   return {
     at: now,
     timeZone,
-    firstDay: sessions.length ? dayOf.format(sessions.reduce((t, s) => Math.min(t, s.t0), Infinity)) : today,
+    firstDay: sessions.length ? dayOf.format(sessions[0].t0) : today,
     today,
     days: month.map((day) => ({ day, ...actives([day]) })),
     week: actives(last(7)),
     month: actives(month),
     merged: [...players.entries()].filter(([key, p]) => p.ids > 1 && on(active, month).has(key)).length,
     cohorts,
-    matches,
+    matches: recent,
     returning: { guests: returned(fresh.filter((p) => !p.signedIn), 1, -1), signedIn: returned(fresh.filter((p) => p.signedIn), 1, -1) },
+    facts: { backfilledAt: store.meta("backfilledAt"), refused: store.errors.n, lastRefused: store.errors.last },
   };
 }
