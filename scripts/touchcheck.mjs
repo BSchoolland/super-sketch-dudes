@@ -521,6 +521,7 @@ try {
   const checked = execFileSync("npx", ["tsx", "scripts/replay-check.ts", "--data", data, localReplay.trace, onlineReplay.trace], { encoding: "utf8" });
   if (!/2 of 2 replays end exactly as played/.test(checked)) fail(`replay-check:\n${checked}`);
   console.log(`  ${replays.length} replays kept; ${checked.trim().split("\n").slice(0, 2).join(" / ")}`);
+  facts.close();
 
   if (errors.length) fail(`page errors:\n${errors.join("\n")}`);
   console.log(`PASS touchcheck (screenshots in ${shots})`);
@@ -533,5 +534,6 @@ try {
   await browser?.close();
   fake.close();
   for (const { child } of children) process.kill(-child.pid);
-  fs.rmSync(data, { recursive: true, force: true });
+  // the killed server can still be closing its facts database as this runs
+  fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

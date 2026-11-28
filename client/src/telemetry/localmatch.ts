@@ -2,7 +2,7 @@ import { matchResult } from "../../../shared/wide";
 import type { MatchConfig } from "../../../shared/sim";
 import type { State } from "../../../shared/types";
 import type { WideEvent } from "../../../shared/wide";
-import { clientEvent, finishEvent, randomHex } from "./events";
+import { clientEvent, finishEvent, randomHex, soon } from "./events";
 import { hashState } from "../../../shared/sim";
 import type { InputRecorder } from "../../../shared/replay";
 import { uploadReplay } from "./replay";
@@ -27,6 +27,8 @@ export class LocalMatchRecord {
     this.event = clientEvent("localmatch", `l-${randomHex(12)}`)
       .set("match", { seed: cfg.seed, stage: cfg.stage, rules: cfg.rules ?? null, origin, map: cfg.map?.id ?? null })
       .set("slots", cfg.players.map((p, slot) => ({ slot, fighter: p.fighter, cpu: p.cpu ?? 0, team: p.team ?? null, name: names[slot] })));
+    // the server takes a replay only for a match it knows: it hears of this one now, not at the next 10 s flush
+    soon();
   }
 
   /** The match is over: how it ended and its replay, kept even if the tab closes on the result screen. */

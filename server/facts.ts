@@ -173,6 +173,14 @@ export class FactStore {
     return n;
   }
 
+  hasMatch(id: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM matches WHERE id = ?").get(id);
+  }
+  /** What every kept replay takes, gzipped. */
+  replayBytes(): number {
+    return (this.db.prepare("SELECT COALESCE(SUM(bytes), 0) n FROM replays").get() as { n: number }).n;
+  }
+
   /** The replay kept of a match, if any. */
   replay(trace: string): { frames: number; bytes: number } | null {
     return (this.db.prepare("SELECT frames, bytes FROM replays WHERE trace = ?").get(trace) as { frames: number; bytes: number } | undefined) ?? null;

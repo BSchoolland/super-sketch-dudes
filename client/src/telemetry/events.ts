@@ -87,7 +87,8 @@ function flush(beacon = false): void {
   if (dirty.length) send(dirty.map(snap), beacon);
 }
 let soonTimer = 0;
-function soon(): void {
+/** Sends what changed within a second, not at the next flush. */
+export function soon(): void {
   if (!soonTimer) soonTimer = window.setTimeout(() => { soonTimer = 0; flush(); }, 1000);
 }
 
