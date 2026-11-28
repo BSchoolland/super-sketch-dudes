@@ -6,7 +6,7 @@ import { Renderer } from "../render/render";
 import { grow, keysInHand, label } from "./ui";
 import { drawKeyIcons, type KeyIcon } from "./keyicons";
 import { bindingsOf, keyName } from "../input/bindings";
-import { DemoRun, demoMoves, holds, showings, type DemoMove, type Dir, type Rep } from "./demorun";
+import { DemoRun, demoMoves, holds, restScene, showings, stage, staged, type DemoMove, type Dir, type Rep, type Showing } from "./demorun";
 
 const STEP = 1000 / 60;
 /** Milliseconds a frame may spend working out showings. */
@@ -16,7 +16,8 @@ const ARROW: Record<Dir, string> = { n: "●", f: "▶", u: "▲", d: "▼" };
 /**
  * A little match playing in a box, the real sim and renderer with no HUD. Given a move it shows it
  * over and over, each showing from a fresh start: every direction, and once they're worked out (a few
- * milliseconds a frame, the move on screen first), the taps and full bars that change what it does.
+ * milliseconds a frame, the showing on screen first, the two standing there until it is), the taps and
+ * full bars that change what it does.
  */
 export class MoveDemo {
   private run!: DemoRun;
@@ -25,10 +26,12 @@ export class MoveDemo {
   private reps: Rep[] = [];
   private rep = 0;
   private acc = 0;
-  private showingsOf = new Map<string, Rep[]>();
+  private showingsOf = new Map<string, Showing[]>();
   /** Moves whose showings are still to be worked out, the next first, and the one being worked on. */
   private queue: DemoMove[];
-  private work: { move: DemoMove; job: Generator<void, Rep[]> } | null = null;
+  private work: { move: DemoMove; job: Generator<void, Showing[]> } | null = null;
+  /** The showing due on screen, being worked out first. */
+  private due: { rep: Rep; job: Generator<void, Showing> } | null = null;
 
   constructor(private fighter: string, private dummy: string | null) {
     this.queue = demoMoves(roster[fighter]);
@@ -38,13 +41,17 @@ export class MoveDemo {
   /** The labels of the bars that change what this move does (none until that's been worked out). */
   barsFor(move: DemoMove): string[] {
     const bars = roster[this.fighter].bars ?? {};
-    return [...new Set((this.showingsOf.get(move.name) ?? []).flatMap((r) => (r.bar ? [bars[r.bar].label] : [])))];
+    return [...new Set((this.showingsOf.get(move.name) ?? []).flatMap(({ rep }) => (rep.bar ? [bars[rep.bar].label] : [])))];
   }
 
   /** Works out showings for up to WORK_MS; a finished move on screen takes its showings from its next one. */
   private pump(): void {
     const until = performance.now() + WORK_MS;
     while (performance.now() < until) {
+      if (this.due) {
+        if (this.due.job.next().done) { this.due = null; this.start(); }
+        continue;
+      }
       if (!this.work) {
         const move = this.queue.shift();
         if (!move) return;
@@ -55,9 +62,9 @@ export class MoveDemo {
       this.showingsOf.set(this.work.move.name, r.value);
       if (this.work.move.name === this.move?.name) {
         // carry on from the showing on screen, wherever it falls among them all
-        const now = this.run.rep!;
-        this.reps = r.value;
-        this.rep = Math.max(0, r.value.findIndex((q) => q.dir === now.dir && q.bar === now.bar && q.tap === now.tap));
+        const now = this.cur!;
+        this.reps = r.value.map((s) => s.rep);
+        this.rep = Math.max(0, this.reps.findIndex((q) => q.dir === now.dir && q.bar === now.bar && q.tap === now.tap));
       }
       this.work = null;
     }
@@ -68,33 +75,41 @@ export class MoveDemo {
   }
 
   private start(): void {
-    const run = this.run = new DemoRun(this.fighter, this.dummy, this.move, this.cur);
-    const setup = run.setup;
+    const cur = this.cur, move = this.move;
+    const showing = move && cur ? staged(this.fighter, this.dummy, move, cur) : null;
+    this.due = move && cur && !showing ? { rep: cur, job: stage(this.fighter, this.dummy, move, cur) } : null;
+    const run = this.run = showing
+      ? new DemoRun(this.fighter, this.dummy, move, cur, showing.scene, showing.hitAt)
+      : new DemoRun(this.fighter, this.dummy, null, null, restScene(this.fighter, this.dummy), null);
+    const scene = run.scene, launch = scene.kind === "spring" ? scene.launch : null;
     this.renderer = new Renderer(run.state, []);
     this.renderer.chrome = false;
-    if (setup.launch) this.renderer.afterWorld = (ctx) => this.drawSpring(ctx);
+    if (launch) this.renderer.afterWorld = (ctx) => this.drawSpring(ctx);
     // centred on the pair (and the top of the dummy's flight), wide and tall enough for all of it
-    let top = Math.min(-330, -(setup.launch?.rise ?? 0) - (roster[this.dummy ?? this.fighter].stats.height + 120));
+    let top = Math.min(-330, -(launch?.rise ?? 0) - (roster[this.dummy ?? this.fighter].stats.height + 120));
     // a recovery from a jump climbs a long way: keep the top of it in frame (within reason)
     if (run.jumps && run.dir === "u") {
       const def = roster[this.fighter];
       const climb = (def.stats.fullHop * def.stats.fullHop) / (2 * def.stats.gravity) + (profileOf(def).specials.uspecial?.airRise ?? 0);
       top = Math.max(-820, Math.min(top, -climb - def.stats.height - 40));
     }
-    const zoom = Math.min(VIEW_W / Math.max(760, Math.abs(setup.dummyX - setup.youX) + 520), VIEW_H / (80 - top));
-    this.renderer.cam.pinned = { x: (setup.youX + setup.dummyX) / 2, y: (top + 80) / 2, zoom };
+    const [left, right] = run.span;
+    const zoom = Math.min(VIEW_W / Math.max(760, right - left + 520), VIEW_H / (80 - top));
+    this.renderer.cam.pinned = { x: (left + right) / 2, y: (top + 80) / 2, zoom };
   }
 
   /** The spring pad under the dummy, leaning the way it throws: wound down until it does, then bouncing out and settling. */
   private drawSpring(ctx: CanvasRenderingContext2D): void {
-    const { dummyX, launch } = this.run.setup;
-    const t = this.run.frame - launch!.frame;
+    const scene = this.run.scene;
+    if (scene.kind !== "spring") throw new Error(`a spring drawn for a ${scene.kind} scene`);
+    const { x: dummyX, launch } = scene;
+    const t = this.run.frame - launch.frame;
     const h = t < 0 ? 10 : 34 + 16 * Math.exp(-t / 10) * Math.cos(t / 2.2);
     const w = 70, coils = 5;
     ctx.save();
     this.renderer.cam.apply(ctx);
     ctx.translate(dummyX, 0);
-    ctx.rotate(Math.atan2(launch!.dx / launch!.frames, launch!.vy) * 0.6);
+    ctx.rotate(Math.atan2(launch.dx / launch.frames, launch.vy) * 0.6);
     ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.lineJoin = "round"; ctx.lineCap = "round";
     ctx.beginPath();
     for (let i = 0; i <= coils * 2; i++) ctx.lineTo(i === 0 || i === coils * 2 ? 0 : i % 2 ? w / 2 - 8 : -w / 2 + 8, -(i / (coils * 2)) * h);
@@ -109,7 +124,7 @@ export class MoveDemo {
   play(move: DemoMove | null): void {
     if (move === this.move || (move && this.move && move.name === this.move.name)) return;
     this.move = move;
-    this.reps = move ? this.showingsOf.get(move.name) ?? move.dirs.map((dir) => ({ dir, bar: null, tap: false })) : [];
+    this.reps = move ? this.showingsOf.get(move.name)?.map((s) => s.rep) ?? move.dirs.map((dir) => ({ dir, bar: null, tap: false })) : [];
     this.rep = 0;
     this.start();
     // the move on screen is worked out next

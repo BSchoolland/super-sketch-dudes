@@ -1,8 +1,8 @@
 import { createMatch, step } from "../../../shared/sim";
 import { B, EMPTY_INPUT, cloneInput, type InputFrame } from "../../../shared/input";
-import type { FighterDef, GameEvent, State } from "../../../shared/types";
+import type { FighterDef, GameEvent, Move, State } from "../../../shared/types";
 import { roster } from "../../../shared/fighters/index";
-import { currentMove, setAction } from "../../../shared/fighter";
+import { currentMove, setAction, startMove } from "../../../shared/fighter";
 import { hitboxWorld } from "../../../shared/hits";
 import { profileOf } from "../../../shared/cpu-profile";
 import { C } from "../../../shared/config";
@@ -17,13 +17,32 @@ export interface DemoMove { name: string; kind: Kind; dirs: Dir[] }
  */
 export interface Rep { dir: Dir; bar: string | null; tap: boolean }
 
-const PRESS_AT = 42, AFTER = 110, MAX_FRAMES = 480;
+/** A spring pad's throw: on `frame`, up at `vy`, carried `dx` across in `frames`, `rise` at its top. */
+export interface Launch { frame: number; frames: number; dx: number; vy: number; rise: number }
+/**
+ * What the dummy does in a showing. It starts at `x`, and: stands there; is thrown off a spring pad
+ * there to meet a strike up in the air; walks in from there on `at` (into a trap); or, on `at`, does
+ * its own `move` (into a counter or a reflector).
+ */
+export type Scene =
+  | { kind: "stand"; x: number }
+  | { kind: "spring"; x: number; launch: Launch }
+  | { kind: "walk"; x: number; at: number }
+  | { kind: "attack"; x: number; move: string; at: number };
+/** A showing worked out: the rep, what the dummy does, and the frame it's first hit (null: nothing found that hits it). */
+export interface Showing { rep: Rep; scene: Scene; hitAt: number | null }
+
+const PRESS_AT = 42, MAX_FRAMES = 480;
+/** How long after the move a hit may still come (a shot on its way) for a scene to count. */
+const HIT_BY = 90;
+/** How long a showing runs on after its hit (the dummy's flight), and after the move with no hit. */
+const AFTER_HIT = 75, AFTER_MOVE = 30;
 /** How long a demo holds a special that charges or keeps going while held. */
 const HOLD_FRAMES = 100;
 /** How long a demo holds attack for a smash: past the keyboard's tilt, into a little charge. */
 const SMASH_FRAMES = C.SMASH_HOLD + 16;
 /** Where the fighter starts, facing right. */
-const YOU_X = -200;
+export const YOU_X = -200;
 /** Where the dummy waits while the move is played unseen: far off, but there for anything that aims. */
 const AWAY_X = 480;
 /** A strike this little above the floor is met by the dummy standing; higher, it's sprung up to meet it. */
@@ -36,10 +55,16 @@ const PAD_OUT = 260;
 const MIN_ARC = 160;
 /** The floor's edges (Proving Ground), less a margin for the pad. */
 const FLOOR_EDGE = 520;
-/** The longest a shot that misses the far dummy is followed: a slow crawler is met on its way, not as it fades. */
-const SHOT_WAIT = 60;
-/** A shot this near where it ends has got there. */
-const ARRIVED = 8;
+/** How far out from a trap the dummy starts its walk into it. */
+const WALK_IN = 150;
+/** Stick for the dummy's walk: past walking, short of a run. */
+const WALK_STICK = 60;
+/** Candidate spots closer than this are one spot. */
+const BUCKET = 16;
+/** The most spots tried for a showing before falling back to the dummy attacking. */
+const MAX_TRIES = 12;
+/** The dummy's moves tried against a counter or reflector, the most readable first. */
+const DUMMY_MOVES = ["dashAttack", "ftilt", "jab1", "jab", "fsmash", "nspecial", "sspecial"];
 const STICK: Record<Dir, [number, number]> = { n: [0, 0], f: [100, 0], u: [0, -100], d: [0, 100] };
 /**
  * How a rep gets the fighter going: from the ground; a short hop (nair, fair); a full hop (uair, up
@@ -47,20 +72,11 @@ const STICK: Record<Dir, [number, number]> = { n: [0, 0], f: [100, 0], u: [0, -1
  */
 type Approach = "ground" | "shortHop" | "fullHop" | "overhead";
 /**
- * Where the move hits: when (frames into the showing), where (a hitbox's far end, a shot's middle),
- * whether it's a shot, where the fighter was, and whether it met the far-off dummy standing there.
+ * Something of the move's that hurts, on one frame of the showing played unseen: where (a hitbox's far
+ * end, a shot's middle), whether it's a shot and one sitting still, and where the fighter was. `armed`
+ * false: a shot sitting still that doesn't hurt yet (a mine that goes off when someone comes near).
  */
-interface Strike { frame: number; x: number; y: number; shot: boolean; youX: number; standing: boolean }
-/**
- * Where the dummy is to be hit. It stands at `dummyX`; for a strike up in the air, or where the
- * fighter is, a spring pad under it there throws it on `launch.frame` in an arc (`rise` at its top)
- * that carries it `dx` across in `frames`, meeting the strike where and when it comes.
- */
-export interface Setup {
-  youX: number;
-  dummyX: number;
-  launch: { frame: number; frames: number; dx: number; vy: number; rise: number } | null;
-}
+interface Strike { frame: number; x: number; y: number; shot: boolean; still: boolean; armed: boolean; youX: number }
 
 const MOVE_ID: Record<Kind, Partial<Record<Dir, string>>> = {
   attack: { n: "jab", f: "ftilt", u: "utilt", d: "dtilt" },
@@ -71,6 +87,7 @@ const MOVE_ID: Record<Kind, Partial<Record<Dir, string>>> = {
 const buttonOf = (kind: Kind): number => (kind === "special" ? B.SPECIAL : B.ATTACK);
 const DIRS: Dir[] = ["n", "f", "u", "d"];
 const SPECIAL_NAME: Record<Dir, string> = { n: "SPECIAL", f: "SIDE+SPECIAL", u: "UP+SPECIAL", d: "DOWN+SPECIAL" };
+const harmful = (hb: { damage: number; grab?: boolean }): boolean => hb.damage > 0 || !!hb.grab;
 
 /** Every move the fighter actually has, as detail-screen buttons: its tilts, its smashes, its aerials, each special. */
 export function demoMoves(def: FighterDef): DemoMove[] {
@@ -89,38 +106,146 @@ export function holds(fighter: string, move: DemoMove, dir: Dir): boolean {
   return move.kind === "special" && !!profileOf(roster[fighter]).specials[id as keyof ReturnType<typeof profileOf>["specials"]]?.held;
 }
 
+/** Worked-out showings, per fighter def (a re-forged fighter is a new def), by dummy, move and rep. */
+const cache = new WeakMap<FighterDef, Map<string, Showing>>();
+const cacheKey = (dummy: string | null, move: DemoMove, rep: Rep): string => `${dummy}|${move.kind}|${rep.dir}|${rep.bar}|${rep.tap}`;
+
+/** The showing of `rep`, if it's been worked out. */
+export function staged(fighter: string, dummy: string | null, move: DemoMove, rep: Rep): Showing | undefined {
+  return cache.get(roster[fighter])?.get(cacheKey(dummy, move, rep));
+}
+
 /**
- * Every showing of `move` worth watching: each direction pressed plainly, and before or after it the
- * variations that make it do something else (another move, other shots, clearly more hurt): a tap of a
- * special that's normally held, and the move with each of the fighter's bars full. Works it out by
- * playing them all, unseen, yielding after every frame so it can be spread over a few.
+ * Works out what the dummy does for one showing, yielding after every frame simulated: the move is
+ * played unseen with the dummy far off, every spot something of it hurts is a candidate (the
+ * furthest from the fighter first, so a shot shows its reach), and each is played for real until one
+ * hits. A trap is walked into; a counter, or a move nothing else hits, is met by the dummy attacking.
  */
-export function* showings(fighter: string, dummy: string | null, move: DemoMove): Generator<void, Rep[]> {
-  const bars = roster[fighter].bars ?? {};
-  const reps: Rep[] = [];
-  for (const dir of move.dirs) {
-    const plain: Rep = { dir, bar: null, tap: false };
-    const base = yield* rehearse(fighter, dummy, move, plain);
-    const tap: Rep = { ...plain, tap: true };
-    if (holds(fighter, move, dir) && differs(base, yield* rehearse(fighter, dummy, move, tap))) reps.push(tap);
-    reps.push(plain);
-    for (const k in bars) {
-      if ((bars[k].start ?? 0) >= bars[k].max) continue;
-      const full: Rep = { ...plain, bar: k };
-      const o = yield* rehearse(fighter, dummy, move, full);
-      if (o.barShown && differs(base, o)) reps.push(full);
+export function* stage(fighter: string, dummy: string | null, move: DemoMove, rep: Rep): Generator<void, Showing> {
+  const known = staged(fighter, dummy, move, rep);
+  if (known) return known;
+  const found = yield* search(fighter, dummy, move, rep);
+  const def = roster[fighter];
+  if (!cache.has(def)) cache.set(def, new Map());
+  cache.get(def)!.set(cacheKey(dummy, move, rep), found);
+  return found;
+}
+
+/** The dummy standing a step away: before a showing's worked out, and for a move nothing hits it with. */
+export function restScene(fighter: string, dummy: string | null): Scene {
+  return { kind: "stand", x: YOU_X + (roster[fighter].stats.width + roster[dummy ?? fighter].stats.width) / 2 + 60 };
+}
+
+function* search(fighter: string, dummy: string | null, move: DemoMove, rep: Rep): Generator<void, Showing> {
+  const idle = restScene(fighter, dummy);
+  if (!dummy) return { rep, scene: idle, hitAt: null };
+  const ghost = new DemoRun(fighter, dummy, move, rep, { kind: "stand", x: AWAY_X }, null, true);
+  while (!ghost.done) { ghost.tick(); yield; }
+  const tryScene = function* (scene: Scene): Generator<void, number | null> {
+    const run = new DemoRun(fighter, dummy, move, rep, scene, null, true);
+    while (!run.done && run.hitAt === null) { run.tick(); yield; }
+    return run.hitAt;
+  };
+  const mv = ghost.moveId ? roster[fighter].moves[ghost.moveId] : undefined;
+  const scenes = [...(mv?.counter ? [] : placements(fighter, dummy, ghost.strikes).slice(0, MAX_TRIES)), ...(ghost.moveAt === null ? [] : attacks(fighter, dummy, ghost.moveAt, mv, ghost.strikes.length > 0))];
+  for (const scene of scenes) {
+    const hitAt = yield* tryScene(scene);
+    if (hitAt !== null) return { rep, scene, hitAt };
+  }
+  return { rep, scene: idle, hitAt: null };
+}
+
+/** Where the dummy can be put to meet each strike: walked into a trap, standing in its way, or sprung up to it; best first. */
+function placements(fighter: string, dummy: string, strikes: Strike[]): Scene[] {
+  const them = roster[dummy].stats, clear = (roster[fighter].stats.width + them.width) / 2;
+  const seen = new Map<string, { scene: Scene; order: number }>();
+  const add = (key: string, scene: Scene, order: number) => { if (!seen.has(key)) seen.set(key, { scene, order }); };
+  for (const s of strikes) {
+    const side = Math.sign(s.x - s.youX) || 1;
+    const x = s.shot ? s.x : s.x + side * them.width * 0.3;
+    const rise = Math.min(MAX_RISE, Math.max(0, -(s.y + them.height / 2)));
+    const reach = Math.hypot(x - YOU_X, rise);
+    const bx = Math.round(x / BUCKET);
+    if (s.still && rise < STANDING_REACH) {
+      const from = x + (x >= YOU_X ? 1 : -1) * WALK_IN;
+      if (Math.abs(from) <= FLOOR_EDGE) add(`walk:${bx}`, { kind: "walk", x: from, at: s.frame }, (s.armed ? 2e6 : 0) + reach);
+    }
+    if (!s.armed) continue;
+    if (rise < STANDING_REACH && Math.abs(x - YOU_X) >= clear && Math.abs(x) <= FLOOR_EDGE) { add(`stand:${bx}`, { kind: "stand", x }, 1e6 + reach); continue; }
+    // the pad out past the strike, away from the fighter (and on the floor, and clear of the fighter)
+    let padX = Math.max(-FLOOR_EDGE, Math.min(FLOOR_EDGE, x + side * PAD_OUT));
+    if (Math.abs(padX - YOU_X) < clear + PAD_OUT / 2) padX = YOU_X - side * (clear + PAD_OUT);
+    const arc = springArc(dummy, rise);
+    if (s.frame < arc.frames) continue;
+    add(`spring:${bx}:${Math.round(rise / BUCKET)}`, { kind: "spring", x: padX, launch: { frame: s.frame - arc.frames, frames: arc.frames, dx: x - padX, vy: arc.vy, rise: arc.top } }, reach);
+  }
+  return [...seen.values()].sort((a, b) => b.order - a.order).map((c) => c.scene);
+}
+
+/**
+ * The dummy doing one of its own moves into the fighter's, timed to land in the counter window (or
+ * the move's active frames), from a few distances. `hurts`: the move strikes at all; one that neither
+ * strikes, counters nor reflects (a buff, a stance) gets none.
+ */
+function attacks(fighter: string, dummy: string, moveAt: number, mv: Move | undefined, hurts: boolean): Scene[] {
+  if (!mv || (!mv.counter && !mv.reflect && !hurts)) return [];
+  const active = mv.hitboxes.filter(harmful);
+  const [w0, w1] = mv.counter?.frames ?? (active.length ? [Math.min(...active.map((h) => h.frames[0])), Math.max(...active.map((h) => h.frames[1]))] : [0, mv.total]);
+  const them = roster[dummy], clear = (roster[fighter].stats.width + them.stats.width) / 2;
+  const out: Scene[] = [];
+  for (const id of DUMMY_MOVES) {
+    const dm = them.moves[id];
+    if (!dm) continue;
+    const hb = dm.hitboxes.filter(harmful);
+    const lands = hb.length ? Math.min(...hb.map((h) => h.frames[0])) : 15;
+    for (let gap = clear + 10; gap <= clear + 190; gap += 30) {
+      for (const off of [0, -6, 6, -14, -24]) {
+        const at = moveAt + Math.round((w0 + w1) / 2) - lands + off;
+        if (at >= 0) out.push({ kind: "attack", x: YOU_X + gap, move: id, at });
+      }
     }
   }
-  return reps;
+  return out;
+}
+
+/**
+ * Every showing of `move` worth watching, worked out: each direction pressed plainly, and before or
+ * after it the variations that make it do something else (another move, other shots, clearly more
+ * hurt): a tap of a special that's normally held, and the move with each of the fighter's bars full.
+ * Yields after every frame simulated, so it can be spread over a few.
+ */
+export function* showings(fighter: string, dummy: string | null, move: DemoMove): Generator<void, Showing[]> {
+  const bars = roster[fighter].bars ?? {};
+  const out: Showing[] = [];
+  for (const dir of move.dirs) {
+    const plain = yield* stage(fighter, dummy, move, { dir, bar: null, tap: false });
+    const tap = holds(fighter, move, dir);
+    const full = Object.keys(bars).filter((k) => (bars[k].start ?? 0) < bars[k].max);
+    if (!tap && !full.length) { out.push(plain); continue; }
+    const base = yield* rehearse(fighter, dummy, move, plain);
+    const worth = function* (rep: Rep): Generator<void, Showing | null> {
+      const other = yield* stage(fighter, dummy, move, rep);
+      const o = yield* rehearse(fighter, dummy, move, other);
+      return o.barShown && differs(base, o) ? other : null;
+    };
+    const tapped = tap ? yield* worth({ dir, bar: null, tap: true }) : null;
+    if (tapped) out.push(tapped);
+    out.push(plain);
+    for (const k of full) {
+      const filled = yield* worth({ dir, bar: k, tap: false });
+      if (filled) out.push(filled);
+    }
+  }
+  return out;
 }
 
 /** What a showing came to: the moves it went through, its hits on the dummy, what it fired. */
 interface Outcome { moves: string; shots: string; hits: number; damage: number; kb: number; barShown: boolean }
 
-/** Plays one showing of `move` out, unseen. */
-function* rehearse(fighter: string, dummy: string | null, move: DemoMove, rep: Rep): Generator<void, Outcome> {
-  const run = new DemoRun(fighter, dummy, move, rep);
-  const bar = rep.bar ? roster[fighter].bars![rep.bar] : null;
+/** Plays one showing out, unseen. */
+function* rehearse(fighter: string, dummy: string | null, move: DemoMove, showing: Showing): Generator<void, Outcome> {
+  const run = new DemoRun(fighter, dummy, move, showing.rep, showing.scene, showing.hitAt);
+  const bar = showing.rep.bar ? roster[fighter].bars![showing.rep.bar] : null;
   const moves: string[] = [], shots: string[] = [];
   let hits = 0, damage = 0, kb = 0, barShown = !bar?.show;
   while (!run.done) {
@@ -141,14 +266,14 @@ function differs(a: Outcome, b: Outcome): boolean {
 }
 
 /**
- * One showing of a move as a little match: the fighter against the practice dummy (who never
- * moves on its own), the real sim, from a fresh start until the move has played out and the fighter
- * settled. The showing is played once unseen first, the dummy out of the way, to find where the move
- * strikes; the dummy is put there. With no move, the two of them just stand there.
+ * One showing of a move as a little match: the fighter against the practice dummy (who does only
+ * what its scene says), the real sim, from a fresh start until the move has played out, the dummy's
+ * been hit and had a moment to fly, and the fighter's settled. With no move, the two just stand there.
+ * `due`: the frame the dummy's hit comes, when it's known, to wait for it. `unseen`: worked out, not
+ * watched; it notes every strike, and doesn't wait on the fighter settling.
  */
 export class DemoRun {
   readonly state: State;
-  readonly setup: Setup;
   private inputs: InputFrame[];
   private _frame = 0;
   private pressed = false;
@@ -156,20 +281,24 @@ export class DemoRun {
   private hold = 0;
   /** The dummy is in its throw, carried across until it's hit. */
   private flying = false;
-  /** Unseen, the dummy out of the way: the move's first hitbox strike. */
-  private melee: Strike | null = null;
-  /** Unseen: the first shot the move fires, followed frame by frame until it hits the dummy (`landed`) or dies. */
-  private shot: { id: number; path: Strike[]; landed: Strike | null } | null = null;
+  /** The frame the fighter's move started, and the frame it ended (back out of its attack). */
+  moveAt: number | null = null;
+  private moveEnd: number | null = null;
+  /** The move the fighter started (a full bar can make it another). */
+  moveId: string | null = null;
+  /** The frame the dummy was first hit by the fighter. */
+  hitAt: number | null = null;
+  /** Unseen: everything of the move's that hurt, frame by frame. */
+  readonly strikes: Strike[] = [];
 
-  constructor(private fighter: string, private dummy: string | null, readonly move: DemoMove | null, readonly rep: Rep | null, private unseen = false) {
+  constructor(private fighter: string, private dummy: string | null, readonly move: DemoMove | null, readonly rep: Rep | null, readonly scene: Scene, private due: number | null, private unseen = false) {
     const players = [{ fighter, cpu: 0 }, ...(dummy ? [{ fighter: dummy, cpu: 0 }] : [])];
     this.state = createMatch({ stage: "proving", players, rules: { stocks: 99, time: 0 }, seed: 1 });
     const [you, them] = this.state.fighters;
     you.x = YOU_X; you.facing = 1;
     if (rep?.bar) you.bars[rep.bar] = roster[fighter].bars![rep.bar].max;
     this.inputs = this.state.fighters.map(() => cloneInput(EMPTY_INPUT));
-    this.setup = unseen ? { youX: YOU_X, dummyX: AWAY_X, launch: null } : this.place();
-    if (them) { them.x = this.setup.dummyX; them.facing = -1; them.percent = 40; }
+    if (them) { them.x = scene.x; them.facing = scene.x >= YOU_X ? -1 : 1; them.percent = 40; }
   }
 
   /** Frames into the showing. */
@@ -197,101 +326,42 @@ export class DemoRun {
     return !!this.move && holds(this.fighter, this.move, this.dir) && !this.rep?.tap;
   }
 
-  /** The move has played out and the fighter settled (or it ran too long). Never, with no move. */
+  /** The move has played out, any hit has had its moment, and (watched) the fighter's settled. Never, with no move. */
   get done(): boolean {
     if (!this.move) return false;
+    if (this._frame > MAX_FRAMES) return true;
+    if (this.moveEnd === null) return false;
+    if (this.unseen) return this._frame > this.moveEnd + HIT_BY;
     const you = this.state.fighters[0];
-    const settled = you.grounded && (you.action === "idle" || you.action === "walk") && !this.state.projectiles.length;
-    const total = (this.moveId && roster[this.fighter].moves[this.moveId]?.total) || 40;
-    return (this.pressed && this._frame > PRESS_AT + total + AFTER && settled) || this._frame > MAX_FRAMES;
+    const settled = you.grounded && (you.action === "idle" || you.action === "walk");
+    const hit = this.hitAt ?? this.due;
+    return settled && this._frame >= Math.max(this.moveEnd + AFTER_MOVE, hit === null ? 0 : hit + AFTER_HIT);
   }
 
-  private get moveId(): string | null {
-    return this.move ? MOVE_ID[this.move.kind][this.dir] ?? null : null;
+  /** The leftmost and rightmost the dummy goes (for the camera). */
+  get span(): [number, number] {
+    const s = this.scene, to = s.kind === "spring" ? s.x + s.launch.dx : s.kind === "walk" ? YOU_X : s.x;
+    return [Math.min(YOU_X, s.x, to), Math.max(YOU_X, s.x, to)];
   }
 
-  /**
-   * Where the dummy goes, from the move played with the dummy away: where its first shot meets that
-   * dummy or, missing it, where it gets to over the floor (in SHOT_WAIT at most); with no shot, where it first strikes; a step
-   * away if it never does. A hitbox lands on the dummy's near side, a shot on its middle. Standing
-   * there if that's on the floor (or it was the far dummy standing that got hit) and clear of where
-   * the fighter starts; otherwise thrown in an arc off a spring further out, to meet the strike.
-   */
-  private place(): Setup {
-    const ghost = new DemoRun(this.fighter, this.dummy, this.move, this.rep, true);
-    while (this.move && !ghost.done && !ghost.resolved) ghost.tick();
-    const s = ghost.strike;
-    const you = roster[this.fighter].stats, them = roster[this.dummy ?? this.fighter].stats;
-    const clear = (you.width + them.width) / 2;
-    if (!s || !this.dummy) return { youX: YOU_X, dummyX: YOU_X + clear + 60, launch: null };
-    const side = Math.sign(s.x - s.youX) || 1;
-    const x = s.shot ? s.x : s.x + side * them.width * 0.3;
-    const rise = Math.min(MAX_RISE, Math.max(0, -(s.y + them.height / 2)));
-    if ((s.standing || rise < STANDING_REACH) && Math.abs(x - YOU_X) >= clear) return { youX: YOU_X, dummyX: x, launch: null };
-    // the pad out past the strike, away from the fighter (and on the floor, and clear of the fighter)
-    let padX = Math.max(-FLOOR_EDGE, Math.min(FLOOR_EDGE, x + side * PAD_OUT));
-    if (Math.abs(padX - YOU_X) < clear + PAD_OUT / 2) padX = YOU_X - side * (clear + PAD_OUT);
-    const arc = springArc(this.dummy, rise);
-    return { youX: YOU_X, dummyX: padX, launch: { frame: Math.max(0, s.frame - arc.frames), frames: arc.frames, dx: x - padX, vy: arc.vy, rise: arc.top } };
-  }
-
-  /**
-   * Unseen: where the dummy is to be hit; of the shot and the hitbox, whichever ends further from where
-   * the fighter started, so a move that fires shows its reach and a trap it leaves behind doesn't.
-   */
-  get strike(): Strike | null {
-    const { path = [], landed = null } = this.shot ?? {};
-    const soon = path.filter((p) => p.frame - path[0].frame <= SHOT_WAIT);
-    const end = [...soon].reverse().find((p) => Math.abs(p.x) <= FLOOR_EDGE) ?? path[0];
-    // the frame it got there: a trap that sits still is met when it first can hurt, not as it fades
-    const shot = landed ?? (end ? path.find((p) => Math.hypot(p.x - end.x, p.y - end.y) < ARRIVED)! : null);
-    if (!shot || !this.melee) return shot ?? this.melee;
-    const reach = (s: Strike) => Math.hypot(s.x - YOU_X, s.y);
-    return reach(shot) >= reach(this.melee) ? shot : this.melee;
-  }
-
-  /** Unseen: nothing left to learn; the shot has ended, or with none, the move struck and is over. */
-  get resolved(): boolean {
-    if (this.shot) return !!this.shot.landed;
+  /** Notes what of the fighter's hurts this frame: its active hitboxes' far ends, and its live shots. */
+  private noteStrikes(): void {
     const you = this.state.fighters[0];
-    return !!this.melee && you.action !== "attack" && !this.state.projectiles.some((p) => p.owner === 0 && !p.dead);
-  }
-
-  /**
-   * Once the move's pressed (a jump that goes off isn't the aerial): notes its first active hitbox
-   * that hurts or grabs, picks up its first live shot that does, and follows that shot to its end.
-   */
-  private noteStrike(): void {
-    const you = this.state.fighters[0];
-    const at = (x: number, y: number, shot: boolean, standing = false): Strike => ({ frame: this._frame, x, y, shot, youX: you.x, standing });
-    const harmful = (hb: { damage: number; grab?: boolean }) => hb.damage > 0 || !!hb.grab;
-    if (!this.melee && you.action === "attack") {
-      let best: { damage: number; x: number; y: number } | null = null;
-      // a hitbox's far end from the fighter's middle: where something standing clear of it gets hit
-      const midY = you.y - roster[this.fighter].stats.height / 2;
-      const far = (x1: number, y1: number, x2: number, y2: number) => (Math.hypot(x1 - you.x, y1 - midY) >= Math.hypot(x2 - you.x, y2 - midY) ? { x: x1, y: y1 } : { x: x2, y: y2 });
-      for (const hb of currentMove(you)?.hitboxes ?? []) {
-        if (you.frame < hb.frames[0] || you.frame > hb.frames[1] || !harmful(hb)) continue;
-        const c = hitboxWorld(you, hb);
-        if (!best || hb.damage > best.damage) best = { damage: hb.damage, ...far(c.x1, c.y1, c.x2, c.y2) };
-      }
-      if (best) this.melee = at(best.x, best.y, false);
+    const at = (x: number, y: number, shot: boolean, still = false, armed = true) => this.strikes.push({ frame: this._frame, x, y, shot, still, armed, youX: you.x });
+    const mv = you.action === "attack" ? currentMove(you) : null;
+    // a hitbox's far end from the fighter's middle: where something standing clear of it gets hit
+    const midY = you.y - roster[this.fighter].stats.height / 2;
+    for (const hb of mv?.hitboxes ?? []) {
+      if (you.frame < hb.frames[0] || you.frame > hb.frames[1] || !harmful(hb)) continue;
+      const c = hitboxWorld(you, hb);
+      if (Math.hypot(c.x1 - you.x, c.y1 - midY) >= Math.hypot(c.x2 - you.x, c.y2 - midY)) at(c.x1, c.y1, false);
+      else at(c.x2, c.y2, false);
     }
-    if (!this.shot) {
-      let best: { damage: number; id: number } | null = null;
-      for (const p of this.state.projectiles) {
-        if (p.dead || p.owner !== 0 || p.age < p.hb.frames[0] || p.age > p.hb.frames[1] || !harmful(p.hb)) continue;
-        if (!best || p.hb.damage > best.damage) best = { damage: p.hb.damage, id: p.id };
-      }
-      if (best) this.shot = { id: best.id, path: [], landed: null };
-    }
-    if (this.shot && !this.shot.landed) {
-      const p = this.state.projectiles.find((q) => q.id === this.shot!.id);
-      if (p) this.shot.path.push(at(p.x, p.y, true));
-      if (this.state.events.some((e) => e.t === "hit" && e.attacker === 0 && e.victim === 1)) {
-        const last = this.shot.path[this.shot.path.length - 1];
-        this.shot.landed = { ...last, standing: true };
-      } else if (!p || p.dead) this.shot.landed = this.strike;
+    for (const p of this.state.projectiles) {
+      if (p.dead || p.owner !== 0) continue;
+      const still = Math.hypot(p.vx, p.vy) < 0.5;
+      if (p.age >= p.hb.frames[0] && p.age <= p.hb.frames[1] && harmful(p.hb)) at(p.x, p.y, true, still);
+      else if (still) at(p.x, p.y, true, true, false);
     }
   }
 
@@ -326,21 +396,33 @@ export class DemoRun {
         if (this._frame > jumpAt + 3 && !you.grounded && you.vy >= 0) press();
       }
     }
-    const launch = this.setup.launch;
-    if (them && launch) {
-      const t = this._frame - launch.frame;
-      if (t === 0) { them.grounded = false; them.platform = -1; setAction(them, "air"); them.vy = -launch.vy; this.flying = true; }
-      // carried across at an even pace (the sim would drag it to a stop) until it meets the strike or is hit
-      if (this.flying && t >= 0 && t <= launch.frames) { them.x = this.setup.dummyX + (launch.dx * t) / launch.frames; them.vx = 0; }
-    }
     this.inputs[0] = input;
+    if (them) this.inputs[1] = this.dummyInput(them);
     this.state.events.length = 0;
     step(this.state, this.inputs);
-    if (this.state.events.some((e) => e.t === "hit" && e.victim === 1)) this.flying = false;
+    for (const e of this.state.events) {
+      if (e.t === "move" && e.slot === 0 && this.pressed && this.moveAt === null) { this.moveAt = this._frame; this.moveId = e.move; }
+      if (e.t === "hit" && e.attacker === 0 && e.victim === 1 && this.hitAt === null) { this.hitAt = this._frame; this.flying = false; }
+    }
+    if (this.moveAt !== null && this.moveEnd === null && you.action !== "attack") this.moveEnd = this._frame;
     this.state.ended = false;
     this._frame++;
-    if (this.unseen && this.pressed && !this.resolved) this.noteStrike();
+    if (this.unseen && this.pressed && (this.moveEnd === null || this._frame <= this.moveEnd + HIT_BY)) this.noteStrikes();
     return this.state.events;
+  }
+
+  /** The dummy's part this frame: thrown and carried, walking in, or starting its move. */
+  private dummyInput(them: State["fighters"][number]): InputFrame {
+    const input = cloneInput(EMPTY_INPUT), s = this.scene, t = this._frame;
+    if (s.kind === "spring") {
+      const l = s.launch;
+      if (t === l.frame) { them.grounded = false; them.platform = -1; setAction(them, "air"); them.vy = -l.vy; this.flying = true; }
+      // carried across at an even pace (the sim would drag it to a stop) until it meets the strike or is hit
+      if (this.flying && t >= l.frame && t <= l.frame + l.frames) { them.x = s.x + (l.dx * (t - l.frame)) / l.frames; them.vx = 0; }
+    }
+    if (s.kind === "walk" && t >= s.at && this.hitAt === null) input.x = (s.x >= YOU_X ? -1 : 1) * WALK_STICK;
+    if (s.kind === "attack" && t === s.at) startMove(this.state, them, s.move, { facing: s.x >= YOU_X ? -1 : 1 });
+    return input;
   }
 }
 

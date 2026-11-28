@@ -17,7 +17,8 @@
     "funnel": "tsx scripts/funnel.ts",
     "stats": "tsx scripts/stats.ts",
     "journey": "tsx scripts/journey.ts",
-    "forge-budget": "tsx scripts/forge-budget.ts"
+    "forge-budget": "tsx scripts/forge-budget.ts",
+    "demo-survey": "tsx scripts/demo-survey.ts"
   },
   "keywords": [],
   "author": "",
