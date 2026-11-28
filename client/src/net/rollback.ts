@@ -3,6 +3,7 @@ import { B, EMPTY_INPUT, cloneInput, inputEquals, type InputFrame } from "../../
 import { cloneState, createMatch, hashState, step, type MatchConfig } from "../../../shared/sim";
 import type { GameEvent, State } from "../../../shared/types";
 import type { Transport, Unsubscribe } from "./transport";
+import { InputRecorder } from "../../../shared/replay";
 
 export interface DesyncInfo {
   frame: number;
@@ -91,6 +92,10 @@ export class RollbackSession {
   private humanSlots: number[];
   private cpuLevels: number[];
   private realInputs: Map<number, InputFrame>[];
+  /** Every settled frame's inputs, CPU players' too, for the match's replay; null when this session took over mid-match. */
+  private recorder: InputRecorder | null;
+  /** Why this match has no replay, when recording broke: said on the match's wide event, never taking the match down. */
+  replayLost: string | null = null;
   /** Per slot, the frame through which every input is in hand: sent to the others as acknowledgements. */
   private held: number[];
   /** Per slot, the frame through which its inputs are final: the relay delivered them (or decided them away). */
@@ -151,6 +156,7 @@ export class RollbackSession {
     for (const slot of this.humanSlots) if (slot !== this.localSlot) this.peerAcks.set(slot, this.inputDelay);
     this.confirmedThrough = this.inputDelay;
     this.snapshots.set(0, cloneState(this.state));
+    this.recorder = options.resume ? null : new InputRecorder(options.config.players.length);
     if (options.resume) this.resume(options.resume);
     this.unsubscribers = [
       this.transport.onInputs((slot, frame, inputs, ahead, acks, final) => this.receiveInputs(slot, frame, inputs, ahead, acks, final)),
@@ -600,9 +606,44 @@ export class RollbackSession {
     }
   }
 
+  /** Records the inputs of every frame through `through`, which no rollback can reach any more. */
+  private recordSettled(through: number): void {
+    const r = this.recorder;
+    if (!r) return;
+    while (r.frames < through) {
+      const used = this.usedInputs.get(r.frames + 1);
+      if (!used) {
+        this.replayLost = `frame ${r.frames + 1}'s inputs were gone before they were recorded`;
+        console.error(`replay: ${this.replayLost}`);
+        this.recorder = null;
+        return;
+      }
+      r.add(used);
+    }
+  }
+
+  /**
+   * The inputs of every frame no rollback can change now, and the state's hash after the last of them: what a replay of
+   * this match plays (null when this session took over mid-match, without the frames before).
+   */
+  settledReplay(): { recorder: InputRecorder; hash: number } | null {
+    if (!this.recorder) return null;
+    const through = Math.min(this.finalThrough(), this.state.frame, (this.pendingRollback ?? Infinity) - 1);
+    this.recordSettled(through);
+    if (!this.recorder) return null;
+    const snapshot = this.snapshots.get(this.recorder.frames);
+    if (!snapshot) {
+      this.replayLost = `no snapshot at frame ${this.recorder.frames} to hash`;
+      console.error(`replay: ${this.replayLost}`);
+      return null;
+    }
+    return { recorder: this.recorder, hash: hashState(snapshot) };
+  }
+
   private pruneHistory(): void {
     // snapshots go back to the last final frame: a fill can overrule provisional inputs anywhere after it
     const oldest = Math.min(this.keepFrom ?? Infinity, this.state.frame - this.maxRollback, this.finalThrough());
+    this.recordSettled(oldest);
     for (const frame of this.snapshots.keys()) if (frame < oldest) this.snapshots.delete(frame);
     for (const frame of this.usedInputs.keys()) if (frame < oldest + 1) this.usedInputs.delete(frame);
     // our own inputs stay until every remote has them, as far back as a rollback can reach, and long enough back for a handoff's resends

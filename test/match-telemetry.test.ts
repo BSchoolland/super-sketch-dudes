@@ -20,7 +20,7 @@ function telemetry() {
     localSlot: 0, inputDelay: 2, bundles: [],
   });
   let missing: number[] = [];
-  const session = { state: { frame: 0, ended: false }, confirmedThrough: 0, frameLead: () => 0, waitingOn: () => missing };
+  const session = { state: { frame: 0, ended: false }, confirmedThrough: 0, frameLead: () => 0, waitingOn: () => missing, settledReplay: () => null, replayLost: null };
   (t as unknown as { session: RollbackSession }).session = session as unknown as RollbackSession;
   let now = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => now);

@@ -25,7 +25,7 @@ export interface Actives {
  * A match: epoch ms, online or local, the names of the people in it, and the CPU players beside them (null: a local
  * match from an older build, known only by when it was).
  */
-export interface MatchSpan { t0: number; t1: number; online: boolean; people: string[]; bots: number | null }
+export interface MatchSpan { id: string; t0: number; t1: number; online: boolean; people: string[]; bots: number | null; replay: boolean }
 
 /** Came back within days [from, to] of their first (to -1: ever): `back` of the `of` players whose span is over. */
 export interface Returned { back: number; of: number }

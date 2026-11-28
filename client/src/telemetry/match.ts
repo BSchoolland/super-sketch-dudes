@@ -9,6 +9,7 @@ import { PAPER } from "../render/paper";
 import { cellImages } from "../render/sprite";
 import { drawHealth } from "../render/health";
 import { clientEvent, finishEvent, sessionList, view } from "./events";
+import { uploadReplay } from "./replay";
 
 export interface MatchStart {
   room: { code: string; trace: string | null };
@@ -65,6 +66,9 @@ export class MatchTelemetry {
   private probeCtx: CanvasRenderingContext2D | null = null;
   private base = { sprites: 0, loading: 0, failed: 0 };
   private finished = false;
+  /** When this client saw the match end, and the frames of the replay it last sent. */
+  private endedAt = 0;
+  private replayFrames = 0;
 
   constructor(private start: MatchStart) {
     const { room, config, members, localSlot, bundles } = start;
@@ -144,6 +148,9 @@ export class MatchTelemetry {
     this.secondAt = now;
     if (this.link) this.event.set("paths", this.link.pathStats()).set("relayLink", this.link.relayLink());
     this.summarize(s.state.ended ? "ended" : "playing");
+    // the replay goes up once the end has settled, not only when they leave the result screen (a closed tab never does)
+    if (s.state.ended && !this.endedAt) this.endedAt = now;
+    if (this.endedAt && !this.replayFrames && now - this.endedAt > 2000) this.sendReplay();
     if (rtt > 0) this.rttSum = sample(this.net.rtt, this.rttSum, rtt);
     if (relayRtt > 0) this.relayRttSum = sample(this.net.relayRtt, this.relayRttSum, relayRtt);
   }
@@ -252,9 +259,24 @@ export class MatchTelemetry {
     if (this.renderer) this.renderer.afterWorld = null;
     const st = this.session?.state;
     if (st?.ended) this.event.set("result", matchResult(st));
+    this.sendReplay();
     if (this.link) this.event.set("paths", this.link.pathStats()).set("relayLink", this.link.relayLink());
     this.summarize(exit);
     finishEvent(this.event, exit);
+  }
+
+  /** Every player sends the match's settled inputs (again, when more have settled since); the server keeps the longest copy. */
+  private sendReplay(): void {
+    const s = this.session;
+    if (!s) return;
+    const settled = s.settledReplay();
+    if (s.replayLost) this.issue("warn", "replay", `no replay: ${s.replayLost}`);
+    if (!settled || settled.recorder.frames <= this.replayFrames) return;
+    this.replayFrames = settled.recorder.frames;
+    const { config, members, bundles } = this.start;
+    const names = config.players.map((_, slot) => members.find((m) => m.slot === slot)?.name ?? null);
+    uploadReplay(settled.recorder.replay({ trace: this.trace, build: __BUILD__, config, bundles, names, hash: settled.hash }));
+    this.event.set("replay", { frames: settled.recorder.frames, hash: settled.hash });
   }
 
   private summarize(state: string): void {

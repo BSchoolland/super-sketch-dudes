@@ -9,6 +9,7 @@
 //   6. A desktop with no touchscreen never shows the controls.
 //   7. The phone's page sessions say they played on touch.
 //   8. The facts (server/facts.ts) hold the VS BOTS win as a local match and QUICK MATCH as an online one.
+//   9. Both matches' replays were kept, and re-simulated headless they end exactly as they were played.
 // Usage: node scripts/touchcheck.mjs [--shots <dir>]   (screenshots default to /tmp/ssd-touch-shots)
 import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
@@ -400,6 +401,10 @@ try {
   if (await phone.evaluate(() => !!window.sketchbattle.touch.layout && window.sketchbattle.screen.match.sources[window.sketchbattle.screen.session.localSlot].device !== "kb1")) fail("the phone isn't playing as keyboard 1");
   await hashesAgree([phone, desk], "quick match");
   if (await desk.evaluate(() => window.sketchbattle.touch.shown || window.sketchbattle.touch.live)) fail("the desktop shows touch controls");
+  // the desktop quits mid-match (pause, QUIT TO MENU): leaving sends the replay of what's settled (checked in 9)
+  await desk.evaluate(() => { const s = window.sketchbattle.screen; s.match.paused = true; s.pauseSel = 1; });
+  await sleep(150); await desk.keyboard.press("Enter");
+  await desk.waitForFunction(() => window.sketchbattle.screen.constructor.name !== "NetVersusScreen", null, { timeout: 10000 });
 
   console.log("4. the Discord Activity on the phone");
   const call = (as) => `${base}?activity=stub&instance=touch&as=${as}`;
@@ -508,6 +513,14 @@ try {
   const online = facts.prepare("SELECT COUNT(*) n FROM matches m WHERE m.kind = 'online' AND (SELECT COUNT(*) FROM match_slots s WHERE s.match_id = m.id AND s.cpu = 0 AND s.session IS NOT NULL) >= 2").get().n;
   if (!online) fail("no online match with both people's page sessions");
   console.log(`  Tess's win over the bot is a local match (${won.length} won), and ${online} online matches have both page sessions`);
+
+  console.log("9. replays: the VS BOTS win and an online match were sent, and play back exactly as they were played");
+  const replays = facts.prepare("SELECT r.trace, m.kind FROM replays r JOIN matches m ON m.id = r.trace").all();
+  const localReplay = replays.find((r) => r.trace === won.find((m) => m.name === "Tess").id), onlineReplay = replays.find((r) => r.kind === "online");
+  if (!localReplay || !onlineReplay) fail(`replays kept: ${JSON.stringify(replays)}`);
+  const checked = execFileSync("npx", ["tsx", "scripts/replay-check.ts", "--data", data, localReplay.trace, onlineReplay.trace], { encoding: "utf8" });
+  if (!/2 of 2 replays end exactly as played/.test(checked)) fail(`replay-check:\n${checked}`);
+  console.log(`  ${replays.length} replays kept; ${checked.trim().split("\n").slice(0, 2).join(" / ")}`);
 
   if (errors.length) fail(`page errors:\n${errors.join("\n")}`);
   console.log(`PASS touchcheck (screenshots in ${shots})`);

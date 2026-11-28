@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync as Database, StatementSync } from "node:sqlite";
 import type { MatchResult, WideEventRecord } from "../shared/wide";
+import type { Replay } from "../shared/replay";
 import type { VisitSource } from "../shared/source";
 import { isLocalMatch } from "./funnel";
 
@@ -44,6 +45,8 @@ CREATE TABLE IF NOT EXISTS match_slots (
   PRIMARY KEY (match_id, slot)
 );
 CREATE INDEX IF NOT EXISTS match_slots_session ON match_slots(session);
+-- the replay kept of a match (replays/<trace>.json.gz): the longest one its players sent
+CREATE TABLE IF NOT EXISTS replays (trace TEXT PRIMARY KEY, frames INTEGER NOT NULL, bytes INTEGER NOT NULL, build TEXT NOT NULL, hash INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -168,6 +171,15 @@ export class FactStore {
     }
     this.db.exec("COMMIT");
     return n;
+  }
+
+  /** The replay kept of a match, if any. */
+  replay(trace: string): { frames: number; bytes: number } | null {
+    return (this.db.prepare("SELECT frames, bytes FROM replays WHERE trace = ?").get(trace) as { frames: number; bytes: number } | undefined) ?? null;
+  }
+  keepReplay(r: Replay, bytes: number): void {
+    this.db.prepare("INSERT INTO replays VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(trace) DO UPDATE SET frames = excluded.frames, bytes = excluded.bytes, build = excluded.build, hash = excluded.hash, at = excluded.at")
+      .run(r.trace, r.frames, bytes, r.build, r.hash, Date.now());
   }
 
   setMeta(key: string, value: string): void { this.put.meta.run(key, value); }

@@ -2,6 +2,7 @@ import express from "express";
 import { attachSchool } from "./school";
 import { attachFeedback } from "./feedback";
 import { attachStats } from "./stats-api";
+import { attachReplays } from "./replays";
 import { FEEDBACK_ADMIN } from "../shared/feedback";
 import fs from "node:fs";
 import path from "node:path";
@@ -106,6 +107,7 @@ attachSchool(api);
 // on a DEV_LOGIN server, ?dev=ben reads and answers feedback
 attachFeedback(api, { dataDir: DATA_DIR, admins: [FEEDBACK_ADMIN, ...(process.env.DEV_LOGIN === "1" ? ["dev-ben"] : [])] });
 attachStats(api);
+attachReplays(api, DATA_DIR);
 // the one-line log that builds from before wide events still post to
 const LOG = path.join(DATA_DIR, "client-log.jsonl");
 const LOG_MAX = 8 * 1024 * 1024;

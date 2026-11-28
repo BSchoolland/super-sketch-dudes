@@ -8,6 +8,9 @@ import type { Actives, MatchSpan, PlayerStats, Returned } from "../../../shared/
 import { backButton, bg, button, clicked, goTo, hover, label, title, type Screen, INK } from "./ui";
 import { RED } from "./character";
 import { drawTabs, otherTabButton, type Tabs } from "./tabs";
+import { LoadingScreen } from "./loading";
+import { ReplayScreen } from "./replay";
+import type { Replay } from "../../../shared/replay";
 
 type StatsTab = "players" | "matches";
 const TABS: Tabs<StatsTab> = { left: { id: "players", text: "PLAYERS" }, right: { id: "matches", text: "MATCHES" } };
@@ -49,6 +52,8 @@ export class StatsScreen implements Screen {
   private error = "";
   private loading = false;
   private tab: StatsTab = "players";
+  /** A replay that wouldn't load, said under the timeline. */
+  private notice = "";
 
   constructor(private onBack: () => Screen) {}
 
@@ -69,6 +74,15 @@ export class StatsScreen implements Screen {
     if (m.back) { sfx.menuBack(); return this.onBack(); }
     if (m.left || m.right) { sfx.menuMove(); this.switchTab(); }
     return null;
+  }
+
+  /** Fetches a match's replay and plays it, back to this screen after. */
+  private watch(id: string): void {
+    sfx.menuConfirm();
+    api<Replay>(`/replays/${id}`).then(
+      (replay) => goTo(new LoadingScreen(replay.bundles, () => new ReplayScreen(replay, () => this), () => this)),
+      (error: Error) => { console.error("replay failed", error); this.notice = `Couldn't load that replay: ${error.message}`; },
+    );
   }
 
   private switchTab(): void {
@@ -95,6 +109,7 @@ export class StatsScreen implements Screen {
       } else {
         label(ctx, `as of ${at} · ${zone} time · matches with at least one player in them (staff on their own don't count)`, VIEW_W / 2, 152, 22, PENCIL, "center", 600);
         this.drawTimeline(ctx, s);
+        if (this.notice) label(ctx, this.notice, VIEW_W / 2, VIEW_H - 140, 24, RED, "center", 800, VIEW_W - 600);
       }
     } else {
       label(ctx, this.error ? `Couldn't load the stats: ${this.error}` : "Counting players…", VIEW_W / 2, VIEW_H / 2, 34, this.error ? RED : PENCIL, "center", 700, VIEW_W - 300);
@@ -259,7 +274,11 @@ export class StatsScreen implements Screen {
           ctx.fillRect(a, mid - bh / 2, b - a, bh);
           if (m.bots) hatch(ctx, a, mid - bh / 2, b - a, bh / 2, PENCIL, 1);
         } else hatch(ctx, a, mid - bh / 2, b - a, bh);
-        inkRect(ctx, a, mid - bh / 2, b - a, bh, INK, 1);
+        // a match with a replay is watched by clicking it
+        const over = m.replay && hover(a - 2, mid - bh / 2 - 4, b - a + 4, bh + 8);
+        inkRect(ctx, a, mid - bh / 2, b - a, bh, m.replay ? RED : INK, over ? 3 : m.replay ? 1.6 : 1);
+        if (over) document.body.style.cursor = "pointer";
+        if (m.replay && clicked(a - 2, mid - bh / 2 - 4, b - a + 4, bh + 8)) this.watch(m.id);
       }
     });
     const key = (x: number, fill: (x: number, y: number) => void, text: string): void => {
@@ -270,5 +289,6 @@ export class StatsScreen implements Screen {
     key(x0, (x, y) => { ctx.fillStyle = SIGNED; ctx.fillRect(x, y, 22, 18); }, "online, people only");
     key(x0 + 260, (x, y) => { ctx.fillStyle = SIGNED; ctx.fillRect(x, y, 22, 18); hatch(ctx, x, y, 22, 9, PENCIL, 1); }, "online, with bots");
     key(x0 + 520, (x, y) => hatch(ctx, x, y, 22, 18), "on their own vs bots (or a friend at the keyboard)");
+    label(ctx, "red outline: click to watch the replay", x0, bottom + 104, 20, RED, "left", 700);
   }
 }

@@ -105,6 +105,6 @@ describe("facts", () => {
     const s = playerStats(store, T0 + 7_200_000, "UTC", new Set());
     const today = s.days[s.days.length - 1];
     expect(today).toMatchObject({ active: 1, guests: 0, accounts: 1, wasGuest: 1, startedDrawing: 1, drew: 1, bots: 1, online: 0, matched: 1 });
-    expect(s.matches).toEqual([{ t0: T0 + 3_800_000, t1: T0 + 3_860_000, online: false, people: ["Tess"], bots: 1 }]);
+    expect(s.matches).toEqual([{ id: "l-play", t0: T0 + 3_800_000, t1: T0 + 3_860_000, online: false, people: ["Tess"], bots: 1, replay: false }]);
   });
 });

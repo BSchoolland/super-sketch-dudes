@@ -6,6 +6,7 @@ import { LoadingScreen } from "./loading";
 import { VersusScreen } from "./versus";
 import { LocalMatchRecord, type LocalOrigin } from "../telemetry/localmatch";
 import { account } from "../account";
+import { LocalMatch } from "../match";
 
 /** `team`: their side, when the match is a team battle. */
 export interface LocalPlayer { fighter: FighterChoice; source: SlotSource; team?: number }
@@ -19,9 +20,10 @@ export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () =
   const names = players.map((p, i) => (p.source.cpu ? null : people++ === 0 ? (account.player?.name ?? "P1") : `P${i + 1}`));
   const make = (): Screen => {
     const cfg = { stage: setup.stage, players: players.map((p) => ({ fighter: p.fighter.id, cpu: p.source.cpu, team: p.team })), rules: { stocks: setup.stocks, time: setup.time, teams }, seed: (Math.random() * 0xffffffff) >>> 0, ...(setup.map ? { map: setup.map } : {}) };
-    const record = new LocalMatchRecord(cfg, names, origin);
-    const leave = (next: () => Screen) => (): Screen => { record.finish(v.match.state, v.match.state.ended ? "done" : "quit"); return next(); };
-    const v: VersusScreen = new VersusScreen(cfg, players.map((p) => ({ ...p.source })), leave(exit), leave(make));
+    const driver = new LocalMatch(cfg, players.map((p) => ({ ...p.source })));
+    const record = new LocalMatchRecord(cfg, names, players.map((p) => p.fighter.bundleUrl), driver.recorder, origin);
+    const leave = (next: () => Screen) => (): Screen => { record.finish(driver.state, driver.state.ended ? "done" : "quit"); return next(); };
+    const v: VersusScreen = new VersusScreen(cfg, driver.sources, leave(exit), leave(make), false, driver);
     v.record = record;
     return v;
   };

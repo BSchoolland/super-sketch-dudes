@@ -58,6 +58,7 @@ export function playerStats(store: FactStore, now: number, timeZone: string, sta
   // the start of yesterday in UTC is before the start of today anywhere
   const recentFrom = Date.parse(`${addDays(today, -1)}T00:00:00Z`);
   const recent: MatchSpan[] = [];
+  const replays = new Set((db.prepare("SELECT trace FROM replays").all() as { trace: string }[]).map((r) => r.trace));
   for (const m of matches) {
     const slots = slotsOf.get(m.id) ?? [];
     const people = slots.filter((s) => !s.cpu);
@@ -65,7 +66,7 @@ export function playerStats(store: FactStore, now: number, timeZone: string, sta
     for (const key of keys) mark(m.kind === "online" ? online : bots, m.t0, key);
     // a match counts when anyone in it is a player here: staff testing alone don't
     if (keys.size && m.t1 >= recentFrom) {
-      recent.push({ t0: m.t0, t1: m.t1, online: m.kind === "online", people: people.map((s) => s.name ?? "?"), bots: m.origin === "screens" ? null : slots.length - people.length });
+      recent.push({ id: m.id, t0: m.t0, t1: m.t1, online: m.kind === "online", people: people.map((s) => s.name ?? "?"), bots: m.origin === "screens" ? null : slots.length - people.length, replay: replays.has(m.id) });
     }
   }
 

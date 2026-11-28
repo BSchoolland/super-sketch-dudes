@@ -1,4 +1,5 @@
 import { createMatch, step, cloneState, type MatchConfig } from "../../shared/sim";
+import { InputRecorder } from "../../shared/replay";
 import { cpuInput } from "../../shared/cpu";
 import { profileOf } from "../../shared/cpu-profile";
 import { showOf } from "../../shared/cpu-show";
@@ -32,8 +33,11 @@ export class LocalMatch implements MatchDriver {
   pauseEdge = false;
   events: GameEvent[] = [];
   lastInputs: InputFrame[];
+  /** Every stepped frame's inputs, for the match's replay. */
+  readonly recorder: InputRecorder;
   constructor(cfg: MatchConfig, sources: SlotSource[]) {
     this.state = createMatch(cfg);
+    this.recorder = new InputRecorder(cfg.players.length);
     this.sources = sources;
     // the CPU probes each fighter's specials on first use; do it now rather than in the first frame
     sources.forEach((s, i) => {
@@ -57,6 +61,7 @@ export class LocalMatch implements MatchDriver {
     this.lastInputs = inputs;
     if (pausePressed && !this.state.ended) this.paused = !this.paused;
     if (this.paused) return false;
+    this.recorder.add(inputs);
     step(this.state, inputs);
     this.events.push(...this.state.events);
     this.state.events.length = 0;
