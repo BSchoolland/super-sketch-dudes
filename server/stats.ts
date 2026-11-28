@@ -2,9 +2,11 @@ import { isGuest } from "../shared/account";
 import { SPANS, type Actives, type Cohort, type PlayerStats, type Returned, type SpanId } from "../shared/stats";
 import type { StoredEvent } from "./eventlog";
 import { visitors } from "./visitors";
+import { onlineSessions, playedLocal, screensOf } from "./funnel";
 
-/** The event kinds playerStats reads: page sessions, sign-ins (their `adopted`) and forge jobs. */
-export const STATS_KINDS: ReadonlySet<string> = new Set(["session", "request", "forge"]);
+/** The event kinds playerStats reads: page sessions, sign-ins (their `adopted`), forge jobs and matches. */
+export const STATS_KINDS: ReadonlySet<string> = new Set(["session", "request", "forge", "match"]);
+const TIMELINE_DAYS = 14;
 
 /** Whole days from a to b, both YYYY-MM-DD. */
 const between = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -12,7 +14,7 @@ const addDays = (d: string, n: number): string => new Date(Date.parse(`${d}T12:0
 const mondayOf = (d: string): string => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
 
 /**
- * Active players per day, drawing and forging, and whether new players come back. A player is a visitor (visitors.ts)
+ * Active players per day, who drew and played, whether new players come back, and when online matches were. A player is a visitor (visitors.ts)
  * with a player id: page loads that never got a guest or an account don't count, nor do bots and `staff`.
  */
 export function playerStats(events: StoredEvent[], now: number, timeZone: string, staff: Set<string>): PlayerStats {
@@ -20,8 +22,9 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
   const today = dayOf.format(now);
   const { humans, adopters, visitorOf } = visitors(events, 0, staff);
 
-  /** Per day, the players active on it, those who opened the draw pad, and those who sent a forge job. */
-  const active = new Map<string, Set<string>>(), drew = new Map<string, Set<string>>(), forged = new Map<string, Set<string>>();
+  /** Per day, the players active on it, and those who sent a drawing to the forge, played the CPU, played online. */
+  const active = new Map<string, Set<string>>(), drew = new Map<string, Set<string>>(), bots = new Map<string, Set<string>>(), online = new Map<string, Set<string>>();
+  const inMatch = onlineSessions(events, 0);
   const mark = (m: Map<string, Set<string>>, t: number, key: string): void => {
     const d = dayOf.format(t);
     m.set(d, (m.get(d) ?? new Set()).add(key));
@@ -31,7 +34,8 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
     if (!key.startsWith("p:")) continue;
     for (const s of sessions) {
       mark(active, s.t0, key);
-      if (((s.business.screens as [string, number][] | undefined) ?? []).some(([name]) => name === "CreateScreen")) mark(drew, s.t0, key);
+      if (playedLocal(screensOf(s))) mark(bots, s.t0, key);
+      if (inMatch.has(s.trace)) mark(online, s.t0, key);
     }
     const played = [...new Set(sessions.map((s) => dayOf.format(s.t0)))].sort();
     const ids = new Set(sessions.flatMap((s) => (s.client!.player ? [s.client!.player.id] : [])));
@@ -40,14 +44,14 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
   for (const e of events) {
     if (e.kind !== "forge") continue;
     const key = visitorOf((e.business.job as { owner: string }).owner);
-    if (players.has(key)) mark(forged, e.t0, key);
+    if (players.has(key)) mark(drew, e.t0, key);
   }
 
   const on = (m: Map<string, Set<string>>, ds: string[]): Set<string> => new Set(ds.flatMap((d) => [...(m.get(d) ?? [])]));
   const actives = (ds: string[]): Actives => {
     const keys = [...on(active, ds)];
     const guests = keys.filter((k) => !players.get(k)!.signedIn).length;
-    return { active: keys.length, guests, accounts: keys.length - guests, wasGuest: keys.filter((k) => adopters.has(k)).length, drew: on(drew, ds).size, forged: on(forged, ds).size };
+    return { active: keys.length, guests, accounts: keys.length - guests, wasGuest: keys.filter((k) => adopters.has(k)).length, drew: on(drew, ds).size, bots: on(bots, ds).size, online: on(online, ds).size };
   };
   const last = (n: number): string[] => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1));
   const month = last(30);
@@ -67,6 +71,15 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
   const fresh = [...players.values()].filter((p) => p.first >= month[0] && p.first < today);
 
   const sessions = events.filter((e) => e.kind === "session");
+  // a match counts when anyone in it is a player here: staff testing alone don't
+  const playing = new Set(humans.filter((h) => h.key.startsWith("p:")).flatMap((h) => h.sessions.map((s) => s.trace)));
+  const since = Date.parse(`${addDays(today, -TIMELINE_DAYS)}T00:00:00Z`);
+  const matches = events.filter((e) => e.kind === "match" && e.source === "server" && e.t1 >= since).flatMap((e) => {
+    const members = e.business.members as { session?: string }[];
+    if (!members.some((m) => m.session && playing.has(m.session))) return [];
+    const fighters = (e.business.match as { config: { players: unknown[] } }).config.players.length;
+    return [{ t0: e.t0, t1: e.t1, people: members.length, bots: fighters - members.length }];
+  });
   return {
     at: now,
     timeZone,
@@ -77,6 +90,7 @@ export function playerStats(events: StoredEvent[], now: number, timeZone: string
     month: actives(month),
     merged: [...players.entries()].filter(([key, p]) => p.ids > 1 && on(active, month).has(key)).length,
     cohorts,
+    matches,
     returning: { guests: returned(fresh.filter((p) => !p.signedIn), 1, -1), signedIn: returned(fresh.filter((p) => p.signedIn), 1, -1) },
   };
 }
