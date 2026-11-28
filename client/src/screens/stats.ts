@@ -4,7 +4,7 @@ import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { sfx } from "../audio/audio";
 import { api } from "../account";
-import type { Actives, MatchSpan, PlayerStats, Returned } from "../../../shared/stats";
+import type { Actives, PlayerStats, Returned } from "../../../shared/stats";
 import { backButton, bg, button, clicked, goTo, hover, label, title, type Screen, INK } from "./ui";
 import { RED } from "./character";
 import { drawTabs, otherTabButton, type Tabs } from "./tabs";
@@ -20,7 +20,6 @@ const MID = { y: 390, h: 320 };
 const LOW = { y: 750, h: 200 };
 /** The matches timeline: a row per day, the day's 24 hours across. */
 const LINE = { x: 330, w: VIEW_W - 330 - 230, top: 240, rowH: 46 };
-const MAX_FIGHTERS = 6;
 const CHART_W = 1060;
 
 const pct = (v: number, of: number): string => (of ? `${Math.round((100 * v) / of)}%` : "–");
@@ -204,51 +203,44 @@ export class StatsScreen implements Screen {
     });
   }
 
-  /** The last 14 days, newest on top: each online match from its start to its end, its people solid and its CPU players hatched above. */
+  /** The last 14 days, newest on top, by hour: how many online matches were going in each hour, darker for more. */
   private drawTimeline(ctx: CanvasRenderingContext2D, s: PlayerStats): void {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: s.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-    const local = (t: number): { day: string; hour: number } => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: s.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+    const cellOf = (t: number): string => {
       const p = Object.fromEntries(parts.formatToParts(t).map((x) => [x.type, x.value]));
-      return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) + Number(p.minute) / 60 };
+      return `${p.year}-${p.month}-${p.day} ${Number(p.hour)}`;
     };
-    const days = s.days.slice(-14).reverse();
-    const byDay = new Map<string, MatchSpan[]>();
+    const going = new Map<string, number>(), started = new Map<string, number>();
     for (const m of s.matches) {
-      const d = local(m.t0).day;
-      byDay.set(d, [...(byDay.get(d) ?? []), m]);
+      const day = cellOf(m.t0).split(" ")[0];
+      started.set(day, (started.get(day) ?? 0) + 1);
+      // every hour the match was going in, sampled finer than a match is short
+      const cells = new Set<string>();
+      for (let t = m.t0; t <= m.t1; t += 60_000) cells.add(cellOf(t));
+      cells.add(cellOf(m.t1));
+      for (const c of cells) going.set(c, (going.get(c) ?? 0) + 1);
     }
-    const xOf = (hour: number): number => LINE.x + (LINE.w * Math.min(24, hour)) / 24;
-    const bottom = LINE.top + days.length * LINE.rowH;
-    for (let h = 0; h <= 24; h += 3) {
-      inkLine(ctx, xOf(h), LINE.top - 8, xOf(h), bottom, h % 12 ? "rgba(41,39,34,0.12)" : "rgba(41,39,34,0.3)", 1, h);
-      if (h < 24) label(ctx, h === 0 ? "midnight" : h === 12 ? "noon" : `${h % 12}${h < 12 ? "am" : "pm"}`, xOf(h), LINE.top - 18, 20, PENCIL, "center", 700);
-    }
-    label(ctx, "matches", VIEW_W - MARGIN, LINE.top - 18, 20, PENCIL, "right", 700);
-    const unit = (LINE.rowH - 10) / MAX_FIGHTERS;
+    const max = Math.max(1, ...going.values());
+    const days = s.days.slice(-14).reverse();
+    const cw = LINE.w / 24, bottom = LINE.top + days.length * LINE.rowH;
+    for (let h = 0; h < 24; h += 3) label(ctx, h === 0 ? "midnight" : h === 12 ? "noon" : `${h % 12}${h < 12 ? "am" : "pm"}`, LINE.x + h * cw, LINE.top - 14, 20, PENCIL, "left", 700);
+    label(ctx, "matches", VIEW_W - MARGIN, LINE.top - 14, 20, PENCIL, "right", 700);
     days.forEach((d, i) => {
-      const y = LINE.top + i * LINE.rowH, base = y + LINE.rowH - 4;
-      inkLine(ctx, LINE.x, base, LINE.x + LINE.w, base, "rgba(41,39,34,0.25)", 1, i);
+      const y = LINE.top + i * LINE.rowH;
       const name = d.day === s.today ? "today" : new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-      label(ctx, name, LINE.x - 20, base - 10, 22, INK, "right", 700);
-      const list = byDay.get(d.day) ?? [];
-      for (const m of list) {
-        const start = local(m.t0), x = xOf(start.hour), w = Math.max(4, xOf(start.hour + (m.t1 - m.t0) / 36e5) - x);
-        const ph = unit * m.people, bh = unit * Math.min(m.bots, MAX_FIGHTERS - m.people);
-        ctx.fillStyle = SIGNED;
-        ctx.fillRect(x, base - ph, w, ph);
-        if (bh) hatch(ctx, x, base - ph - bh, w, bh);
-        inkRect(ctx, x, base - ph - bh, w, ph + bh, INK, 0.8);
+      label(ctx, name, LINE.x - 20, y + LINE.rowH / 2 + 8, 22, INK, "right", 700);
+      for (let h = 0; h < 24; h++) {
+        const x = LINE.x + h * cw, n = going.get(`${d.day} ${h}`) ?? 0;
+        ctx.fillStyle = n ? `rgba(41,39,34,${0.15 + (0.75 * n) / max})` : "rgba(41,39,34,0.04)";
+        ctx.fillRect(x + 2, y + 2, cw - 4, LINE.rowH - 4);
+        if (n) label(ctx, String(n), x + cw / 2, y + LINE.rowH / 2 + 8, 22, n / max > 0.45 ? "#f4efe4" : INK, "center", 800);
       }
-      label(ctx, list.length ? String(list.length) : "", VIEW_W - MARGIN, base - 10, 24, INK, "right", 800);
+      const total = started.get(d.day) ?? 0;
+      label(ctx, total ? String(total) : "", VIEW_W - MARGIN, y + LINE.rowH / 2 + 9, 26, INK, "right", 900);
     });
-    const shown = days.flatMap((d) => byDay.get(d.day) ?? []);
-    const people = shown.reduce((n, m) => n + m.people, 0);
-    label(ctx, `${shown.length} matches · ${shown.length ? (people / shown.length).toFixed(1) : 0} people per match on average · taller = more fighters`, LINE.x, bottom + 44, 22, INK, "left", 700);
-    ctx.fillStyle = SIGNED;
-    ctx.fillRect(VIEW_W - MARGIN - 330, bottom + 28, 22, 18);
-    label(ctx, "person", VIEW_W - MARGIN - 298, bottom + 44, 22, INK, "left", 600);
-    hatch(ctx, VIEW_W - MARGIN - 180, bottom + 28, 22, 18);
-    inkRect(ctx, VIEW_W - MARGIN - 180, bottom + 28, 22, 18, INK, 1);
-    label(ctx, "CPU player", VIEW_W - MARGIN - 148, bottom + 44, 22, INK, "left", 600);
+    // noon, and the 3-hour marks, so an hour can be found at a glance
+    for (let h = 3; h < 24; h += 3) inkLine(ctx, LINE.x + h * cw, LINE.top - 4, LINE.x + h * cw, bottom, h === 12 ? "rgba(41,39,34,0.45)" : "rgba(41,39,34,0.18)", 1, h);
+    const shown = days.reduce((n, d) => n + (started.get(d.day) ?? 0), 0);
+    label(ctx, `${shown} online matches in 14 days · a number is how many matches were going in that hour`, LINE.x, bottom + 44, 22, INK, "left", 700);
   }
 }
