@@ -8,7 +8,7 @@ import type { LibraryEntry } from "../shared/account";
 import { drawingUrlOf, enqueueJob, entryOf, jobOf, newFighterId, retryJob, reviseCharacter, standingOf, storeCharacter } from "./forge";
 import { admit, resetAllowance, staffIds } from "./budget";
 import { clientIp } from "./school";
-import { isListed, communityCharacters, rankedCommunity, bestIds, lookOf, saveCount, setBest, setLooks, dummyEntry, everyCharacter, findCharacter, libraryOf, removeCharacter, saveCharacter, savedOf, setDummy, setPublic, setStarters, starterEntries, starterIds, setHeld, takeDown, unsaveCharacter, upsertCharacter } from "./library";
+import { favoritesOf, setFavorite, isListed, communityCharacters, rankedCommunity, bestIds, lookOf, saveCount, setBest, setLooks, dummyEntry, everyCharacter, findCharacter, libraryOf, removeCharacter, saveCharacter, savedOf, setDummy, setPublic, setStarters, starterEntries, starterIds, setHeld, takeDown, unsaveCharacter, upsertCharacter } from "./library";
 import { HOUSE_ROSTER } from "../shared/house";
 import { drawWeighted } from "./weighted";
 
@@ -36,6 +36,21 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     if (!player) return res.status(401).json({ error: "not signed in" });
     if (!unsaveCharacter(player.id, req.params.id)) return res.status(404).json({ error: "not saved" });
     res.json({ saved: false });
+  });
+
+  // a star on any ready character in your library (yours, saved, a starter): favorites lead the library
+  api.post("/library/favorites/:id", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    if (!libraryWithSaves(player.id).some((c) => c.id === req.params.id && c.status === "ready")) return res.status(404).json({ error: "not in your library" });
+    setFavorite(player.id, req.params.id, true);
+    res.json({ favorite: true });
+  });
+  api.delete("/library/favorites/:id", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    setFavorite(player.id, req.params.id, false);
+    res.json({ favorite: false });
   });
 
   // { public } on one of your own characters
@@ -274,10 +289,12 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
   void jobOf;
 }
 
-/** A player's library as they see it: their own, the ones they saved, then the starters they don't already have. */
+/** A player's library as they see it: their own, the ones they saved, then the starters they don't already have, each favorite marked with when it was starred. */
 function libraryWithSaves(owner: string): LibraryEntry[] {
   const own = [...libraryOf(owner), ...savedOf(owner)];
-  return [...own, ...starterEntries().filter((s) => !own.some((c) => c.id === s.id))];
+  const favorites = favoritesOf(owner);
+  return [...own, ...starterEntries().filter((s) => !own.some((c) => c.id === s.id))]
+    .map((c) => (favorites.has(c.id) ? { ...c, favorite: favorites.get(c.id) } : c));
 }
 
 export function decodePng(dataUrl: string): Buffer | null {

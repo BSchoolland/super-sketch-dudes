@@ -239,6 +239,7 @@ export const library = {
   setPublic: (id: string, pub: boolean) => api<{ character: LibraryEntry }>(`/library/${id}`, { method: "PATCH", body: JSON.stringify({ public: pub }) }),
   save: (id: string) => api<{ saved: boolean }>(`/library/saved/${id}`, { method: "POST" }),
   unsave: (id: string) => api<{ saved: boolean }>(`/library/saved/${id}`, { method: "DELETE" }),
+  favorite: (id: string, on: boolean) => api<{ favorite: boolean }>(`/library/favorites/${id}`, { method: on ? "POST" : "DELETE" }),
   /** One shareable character, by id (a share link's, or one clicked in the brawl): 404 once it's private, held or gone. */
   shared: (id: string) => api<{ character: SharedCharacter }>(`/characters/shared/${encodeURIComponent(id)}`),
   /** `picker`: the caller may pick what leads BEST. */

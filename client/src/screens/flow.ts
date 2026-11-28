@@ -46,7 +46,7 @@ export function menus(): Nav {
     create: (pad, hint) => new CreateScreen(nav, pad, hint),
     describe: (pad, hint) => new DescribeScreen(nav, pad, hint),
     forge: (entry) => new ForgeScreen(nav, entry),
-    library: () => new LibraryScreen(nav),
+    library: (focus) => new LibraryScreen(nav, focus),
     community: (open) => new CommunityScreen(nav, open),
     // the Activity opens here, not on the title screen that fetches these for the website
     call: () => { void refreshLibrary(); void refreshMaps(); return new OnlineScreen(() => nav.title(), "call", null); },

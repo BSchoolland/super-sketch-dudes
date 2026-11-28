@@ -139,3 +139,17 @@ export function drawCharacterCell(ctx: CanvasRenderingContext2D, e: ArtSource & 
   const lines = wrapped(ctx, e.status === "failed" ? "failed" : status.text, cx, ty, size + 20, Math.round(size * 0.096), status.color, eta === null ? 2 : 1);
   if (eta !== null) wrapped(ctx, etaWords(eta), cx, ty + lines + Math.round(size * 0.02), size + 20, Math.round(size * 0.08), PENCIL, 1);
 }
+
+/** A favorite's star, centred on (cx, cy). */
+export function drawFavoriteStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+  }
+  ctx.closePath();
+  ctx.fillStyle = "#f2c230"; ctx.fill();
+  ctx.lineWidth = Math.max(1.5, r / 8); ctx.strokeStyle = INK; ctx.stroke();
+  ctx.restore();
+}

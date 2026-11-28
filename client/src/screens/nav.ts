@@ -18,7 +18,8 @@ export interface Nav {
   describe(pad: DrawPad, hint?: CharacterHint): Screen;
   /** Watching a character the forge is making (or has made). */
   forge(entry: LibraryEntry): Screen;
-  library(): Screen;
+  /** `focus`: the character to pick out (one just saved), wherever the library's order puts it. */
+  library(focus?: string): Screen;
   /** COMMUNITY: everyone's public characters, to save into your library. */
   community(open?: string): Screen;
   /** The Discord Activity's room: everyone in the voice channel who opened the game. */
