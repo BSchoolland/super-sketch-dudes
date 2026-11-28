@@ -12,6 +12,8 @@ import { ButtonMenu, type Button } from "./buttons";
 import { drawTabs, otherTabButton, type Tabs } from "./tabs";
 import { ControlsPage } from "./controls";
 import { RenameScreen } from "./rename";
+import { StatsScreen } from "./stats";
+import { myLibrary } from "../fighters";
 
 type SettingsTab = "general" | "controls";
 const TABS: Tabs<SettingsTab> = { left: { id: "general", text: "GENERAL" }, right: { id: "controls", text: "CONTROLS" } };
@@ -63,6 +65,7 @@ export class SettingsScreen implements Screen {
       { id: "name", x: VIEW_W / 2 - ACCOUNT.w - ACCOUNT.gap / 2, y: ACCOUNT.y, w: ACCOUNT.w, h: ACCOUNT.h, text: "CHANGE NAME", size: ACCOUNT.size },
       { id: "signout", x: VIEW_W / 2 + ACCOUNT.gap / 2, y: ACCOUNT.y, w: ACCOUNT.w, h: ACCOUNT.h, text: "SIGN OUT", size: ACCOUNT.size },
     );
+    if (myLibrary.forge?.kind === "staff") b.push({ id: "stats", x: VIEW_W / 2 - ACCOUNT.w / 2, y: ACCOUNT.y + ACCOUNT.h + ACCOUNT.gap, w: ACCOUNT.w, h: ACCOUNT.h, text: "STATS (STAFF)", size: ACCOUNT.size });
     b.push(otherTabButton(TABS, this.tab));
     return b;
   }
@@ -80,6 +83,7 @@ export class SettingsScreen implements Screen {
     if (pressed === "tab") { sfx.menuConfirm(); this.tab = "controls"; this.controls.show(taps.length ? null : m.from); }
     if (pressed === "name") return new RenameScreen(() => { this.checkName(); return this; });
     if (pressed === "signout") { sfx.menuBack(); return this.onSignOut(); }
+    if (pressed === "stats") { sfx.menuConfirm(); return new StatsScreen(() => this); }
     if (m.back) { sfx.menuBack(); return this.onBack(); }
     return null;
   }

@@ -8,17 +8,21 @@ import { newestById, type EventLevel, type WideEventRecord } from "../shared/wid
  */
 export type StoredEvent = WideEventRecord & { at: string };
 export const EVENTS_FILE = "events.jsonl";
+const KIND = /"kind":"([^"]*)"/;
 
 export function eventFiles(dataDir: string): string[] {
   const file = path.join(dataDir, EVENTS_FILE);
   return [file + ".1", file].filter((f) => fs.existsSync(f));
 }
 
-export function readEvents(dataDir: string): StoredEvent[] {
+/** `kinds`: only events of these kinds are parsed, which saves most of the time on a big store. */
+export function readEvents(dataDir: string, kinds?: ReadonlySet<string>): StoredEvent[] {
   const all: StoredEvent[] = [];
   for (const file of eventFiles(dataDir)) {
     fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
       if (!line) return;
+      // `kind` is the first key that can hold it: the line starts {"at":…,"id":…,"kind":…
+      if (kinds && !kinds.has(KIND.exec(line)?.[1] ?? "")) return;
       try { all.push(JSON.parse(line)); } catch (e) { throw new Error(`${file}:${i + 1}: ${(e as Error).message}`); }
     });
   }
