@@ -124,6 +124,26 @@ describe("the auto moderator", () => {
   });
 });
 
+describe("COMMUNITY's MOST SAVED", () => {
+  it("lists characters by how many players saved them, most first", async () => {
+    const dev = await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Sav" }) })).json();
+    const fan = await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Fan" }) })).json();
+    const cells = Object.fromEntries(SPRITE_CELLS.map((c) => [c, png1x1]));
+    const forge = async () => {
+      const created = (await (await api("/characters", { method: "POST", headers: { "x-session": dev.session }, body: JSON.stringify({ png: `data:image/png;base64,${png1x1}`, public: true }) })).json()).character;
+      const job = await (await api("/forge/jobs/next")).json();
+      await api(`/forge/jobs/${job.id}/moderation`, { method: "POST", body: JSON.stringify({ harsh: { verdict: "pass", reason: "r" }, lenient: { verdict: "pass", reason: "r" } }) });
+      expect((await api(`/forge/jobs/${job.id}/complete`, { method: "POST", body: JSON.stringify({ name: "SAV", tagline: "t", description: "d", source, cpu: STUDY, sprite: { px: 512, feetPx: 448, heightPx: 360, anims: {} }, cells }) })).status).toBe(204);
+      return created.id as string;
+    };
+    const older = await forge(), newer = await forge();
+    expect((await api(`/library/saved/${older}`, { method: "POST", headers: { "x-session": fan.session } })).status).toBe(200);
+    const ids = (await (await api("/characters/community?sort=saved")).json()).characters.map((c: { id: string }) => c.id);
+    expect(ids.indexOf(older)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(older)).toBeLessThan(ids.indexOf(newer));
+  });
+});
+
 describe("a character one judge flagged", () => {
   it("forges but stays out of COMMUNITY and the menu brawl until it's released; a private one never shows there", async () => {
     const dev = await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Hel" }) })).json();

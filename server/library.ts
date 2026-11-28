@@ -252,11 +252,13 @@ export function communityCharacters(): { entry: LibraryEntry; creator: Player | 
     .map((entry) => ({ entry, creator: lib.player, plays: playCount(entry.id), saves: saveCount(entry.id) })));
 }
 
-/** COMMUNITY in a sort's order: BEST leads with the picks, newest pick first, then by `bestScore`; NEWEST by creation. */
+/** COMMUNITY in a sort's order: BEST leads with the picks, newest pick first, then by `bestScore`; MOST SAVED by all-time saves; NEWEST by creation. Ties go newest first. */
 export function rankedCommunity(sort: CommunitySort): ReturnType<typeof communityCharacters> {
   const pick = (id: string): number => { const i = best.indexOf(id); return i < 0 ? best.length : i; };
   const score = (c: ReturnType<typeof communityCharacters>[number]): number => bestScore(c.saves, lookOf(c.entry.id));
-  return communityCharacters().sort((a, b) => (sort === "best" ? pick(a.entry.id) - pick(b.entry.id) || score(b) - score(a) : 0) || b.entry.createdAt - a.entry.createdAt);
+  const order = (a: ReturnType<typeof communityCharacters>[number], b: ReturnType<typeof communityCharacters>[number]): number =>
+    sort === "best" ? pick(a.entry.id) - pick(b.entry.id) || score(b) - score(a) : sort === "saved" ? b.saves - a.saves : 0;
+  return communityCharacters().sort((a, b) => order(a, b) || b.entry.createdAt - a.entry.createdAt);
 }
 
 /** Every library into the cache, once; from then on every owner is in it (new ones arrive through upsertCharacter). */

@@ -123,8 +123,8 @@ export interface SharedCharacter extends CommunityCharacter {
   saveable: boolean;
 }
 /** BEST: the hand-picked ones, newest pick first, then the rest by `bestScore`. */
-export type CommunitySort = "best" | "new";
-export const COMMUNITY_SORTS: readonly CommunitySort[] = ["best", "new"];
+export type CommunitySort = "best" | "saved" | "new";
+export const COMMUNITY_SORTS: readonly CommunitySort[] = ["best", "saved", "new"];
 export const COMMUNITY_PAGE = 36;
 
 /** A looks grade runs 1 to LOOK_MAX; LOOK_PLAIN neither helps nor hurts, and each point either side is worth LOOK_WEIGHT saves. */

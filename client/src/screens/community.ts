@@ -27,7 +27,7 @@ const X0 = (VIEW_W - (COLS * ART + (COLS - 1) * GAP)) / 2;
 /** The search box, under the tabs on the left; the sorts are words on the right of the same row. */
 const searchBox = (): { x: number; y: number; w: number; h: number } => (small() ? { x: X0, y: 140, w: 720, h: 100 } : { x: X0, y: 150, w: 720, h: 76 });
 const SORT_W = 220;
-const SORT_NAME: Record<CommunitySort, string> = { best: "BEST", new: "NEWEST" };
+const SORT_NAME: Record<CommunitySort, string> = { best: "BEST", saved: "MOST SAVED", new: "NEWEST" };
 
 /**
  * CHARACTERS, COMMUNITY tab: everyone's public characters, the best or the newest first; one big with SAVE, PRACTICE and
