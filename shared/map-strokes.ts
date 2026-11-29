@@ -1,12 +1,14 @@
 import { COLOR_RE, parseMarks, type StrokesMark } from "./strokes";
 
 /**
- * A map's drawing as the map pad made it (docs/MAP-FORGE.md): two layers of marks on a fixed surface, Drawing (what
+ * A map's drawing as the map pad made it (docs/MAP-FORGE.md): two layers of marks on a page the maker can grow, Drawing (what
  * becomes the map's art) and Markup (the maker's notes to whoever builds it), plus text placed on the markup layer.
  * Points are surface pixels whatever the zoom. The forge reads these, not just the pictures.
  */
 export const MAP_STROKES_VERSION = 1;
+/** The page a map starts on; scrolling past an edge grows it, up to MAP_PAD_MAX. */
 export const MAP_PAD = { w: 1600, h: 1000 } as const;
+export const MAP_PAD_MAX = { w: 4800, h: 3000 } as const;
 
 export interface MapText { x: number; y: number; text: string; size: number; color: string }
 export interface MapStrokes {

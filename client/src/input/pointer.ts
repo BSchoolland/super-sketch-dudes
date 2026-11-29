@@ -81,9 +81,16 @@ export function attachPointer(canvas: HTMLCanvasElement): () => void {
   on("pointerleave", () => { pointer.present = false; });
   // pinch-zoom sends ctrl
   on("wheel", (e) => {
-    if (e.ctrlKey) return;
     const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 40 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? 800 : 1;
-    wheelPending += (e.deltaY * px) / cssScale;
+    if (e.ctrlKey) {
+      // a touchpad pinch, or ctrl+wheel: the page's zoom unless a screen has claimed it
+      if (!wheelZoomClaimed) return;
+      e.preventDefault();
+      pinchPending += (e.deltaY * px) / cssScale;
+    } else {
+      wheelPending += (e.deltaY * px) / cssScale;
+      wheelPendingX += (e.deltaX * px) / cssScale;
+    }
     wheelAt = performance.now();
   });
   on("pointerup", end);
@@ -96,13 +103,27 @@ export function onPointer(listener: StrokeListener): () => void {
   return () => listeners.delete(listener);
 }
 
-let wheelPending = 0, wheelAt = -Infinity;
+let wheelPending = 0, wheelPendingX = 0, pinchPending = 0, wheelAt = -Infinity, wheelZoomClaimed = false;
+
+/** A screen that zooms with a touchpad pinch (ctrl+wheel) claims it from the browser's page zoom while it's up. */
+export function claimWheelZoom(on: boolean): void { wheelZoomClaimed = on; }
+
+/**
+ * The wheel as a scroll in both directions plus a zoom, since the last call, in view pixels: a touchpad's two-finger
+ * scroll (dx, dy), its pinch or ctrl+wheel (zoom, out positive). Reads the same input as wheelDelta.
+ */
+export function wheelScroll(): { dx: number; dy: number; zoom: number } {
+  const fresh = performance.now() - wheelAt < 150;
+  const out = fresh ? { dx: wheelPendingX, dy: wheelPending, zoom: pinchPending } : { dx: 0, dy: 0, zoom: 0 };
+  wheelPending = 0; wheelPendingX = 0; pinchPending = 0;
+  return out;
+}
 
 /** How far the mouse wheel (or a touchpad's two-finger scroll) moved since the last call, in view pixels; down is positive. */
 export function wheelDelta(): number {
   // nobody read it while it was fresh (another screen's wheel): it's not this screen's
   const n = performance.now() - wheelAt < 150 ? wheelPending : 0;
-  wheelPending = 0;
+  wheelPending = 0; wheelPendingX = 0; pinchPending = 0;
   return n;
 }
 

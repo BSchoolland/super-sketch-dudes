@@ -1,7 +1,7 @@
 import { VIEW_H, VIEW_W } from "../render/camera";
 import { PENCIL } from "../render/paper";
 import type { MenuInput } from "../input/devices";
-import { consumeTaps, pointer, wheelDelta } from "../input/pointer";
+import { claimWheelZoom, consumeTaps, pointer, wheelScroll } from "../input/pointer";
 import { sfx } from "../audio/audio";
 import { MapPad, MAP_SIZES, TEXT_SIZES, type Layer, type MapTool } from "../mapforge/pad";
 import { mapForgeApi, refreshForgedMaps, type MapSource } from "../mapforge/api";
@@ -92,6 +92,7 @@ export class MapDrawScreen implements Screen {
 
   private close(): void {
     this.pad.detach();
+    claimWheelZoom(false);
     window.removeEventListener("keydown", this.onKey);
     this.unsubscribe?.(); this.unsubscribe = null;
     this.name?.remove(); this.name = null;
@@ -137,9 +138,13 @@ export class MapDrawScreen implements Screen {
     const p = this.pad;
     if (!settings.advanced) this.wheelOpen = false;
     p.locked = this.step !== "draw" || !!this.note || this.wheelOpen;
-    // the wheel zooms the pad around the pointer
-    const wheel = wheelDelta();
-    if (wheel && this.step === "draw" && inside(pointer, PAD)) p.zoomAt(Math.exp(-wheel / 600), pointer.x, pointer.y);
+    // a two-finger scroll or the wheel scrolls the pad (past an edge, the page grows); a pinch or ctrl+wheel zooms
+    claimWheelZoom(this.step === "draw");
+    const wheel = wheelScroll();
+    if (this.step === "draw" && inside(pointer, PAD)) {
+      if (wheel.zoom) p.zoomAt(Math.exp(-wheel.zoom / 200), pointer.x, pointer.y);
+      if (wheel.dx || wheel.dy) p.scrollBy(wheel.dx, wheel.dy);
+    }
     this.openNote();
     const taps = this.note ? [] : consumeTaps();
     // a tap away from the open wheel (and its swatch) closes it
@@ -250,7 +255,7 @@ export class MapDrawScreen implements Screen {
           if (p.size === i) { ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2); }
         }
       }
-      label(ctx, `${Math.round(p.zoom * 100)}%`, COL.x + COL.w / 2, 815, 22, PENCIL);
+      label(ctx, `${Math.round(p.zoom * 100)}% · page ${p.page.w} × ${p.page.h}`, COL.x + COL.w / 2, 815, 22, PENCIL);
     }
     if (this.wheelOpen && this.step === "draw") {
       card(ctx, WHEEL.cx - WHEEL.r - 30, WHEEL.cy - WHEEL.r - 30, WHEEL.r * 2 + 60, WHEEL.r * 2 + 60, INK, true);

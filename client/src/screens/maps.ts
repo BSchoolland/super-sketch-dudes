@@ -17,6 +17,12 @@ const X0 = (VIEW_W - (COLS * W + (COLS - 1) * GAP)) / 2;
 /** How often the list is asked again while a map is being made. */
 const POLL_S = 3;
 
+/** A drawing of any shape (the page can be grown) inside a box, whole and centered. */
+function contain(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+  const k = Math.min(w / img.width, h / img.height);
+  ctx.drawImage(img, x + (w - img.width * k) / 2, y + (h - img.height * k) / 2, img.width * k, img.height * k);
+}
+
 /** Where a map is at, in the game's own words (never the plumbing). */
 function statusWords(m: MapEntry): { text: string; color: string } {
   switch (m.status) {
@@ -196,7 +202,7 @@ export class MapsScreen implements Screen {
       const y = this.scroll.at(c.y);
       card(ctx, c.x, y, W, H, INK, i === focus);
       const img = thumbOf(m), tw = W - 24, th = tw / 1.6;
-      if (img) ctx.drawImage(img, c.x + 12, y + 12, tw, th);
+      if (img) contain(ctx, img, c.x + 12, y + 12, tw, th);
       title(ctx, m.name, c.x + W / 2, y + th + 50, grow(28, 12), INK, "center", W - 30);
       const s = statusWords(m);
       label(ctx, s.text, c.x + W / 2, y + th + 84, grow(22, 10), s.color, "center", 500, W - 30);
@@ -207,7 +213,7 @@ export class MapsScreen implements Screen {
   private drawDetail(ctx: CanvasRenderingContext2D, m: MapEntry): void {
     const img = thumbOf(m), x = 100, y = 110, w = 1040, h = w / 1.6;
     card(ctx, x - 6, y - 6, w + 12, h + 12, INK, false);
-    if (img) ctx.drawImage(img, x, y, w, h);
+    if (img) contain(ctx, img, x, y, w, h);
     const rx = x + w + 60, rw = VIEW_W - rx - 80;
     title(ctx, m.name, rx, y + 70, 72, INK, "left", rw);
     const s = statusWords(m);
