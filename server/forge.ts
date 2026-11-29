@@ -15,6 +15,7 @@ import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
 import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob } from "./budget";
 import type { ForgeStanding } from "../shared/account";
+import { forgetStrokes, storeStrokes } from "./strokes";
 
 /**
  * The forge job queue. A job is one drawing becoming one fighter; it belongs to a player and
@@ -55,7 +56,7 @@ const jobs = new Map<string, ForgeJob>();
 const queue: string[] = [];
 /** Each job's wide event, from queued to done or failed. A restart starts a new one on the same trace. */
 const events = new Map<string, WideEvent>();
-let genDir = "", genBase = "", jobsFile = "";
+let genDir = "", genBase = "", jobsFile = "", strokesDir = "";
 
 /** Every job change is written out, so a restart mid-character picks it back up instead of stranding it. */
 function persist(): void {
@@ -194,9 +195,12 @@ export function retryJob(player: Player | null, fighterId: string, parent: strin
   return job;
 }
 
-/** Stores the drawing and queues the job; the library gets the entry at once, as "queued". */
-/** `parent` is the trace the job came from: the creator's request. */
-export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): ForgeJob {
+/**
+ * Stores the drawing (and its strokes, when the pad sent them) and queues the job; the library gets the entry at once,
+ * as "queued". Strokes that can't be kept don't stop the character. `parent` is the trace the job came from: the
+ * creator's request.
+ */
+export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): ForgeJob {
   const drawingPath = path.join(genDir, "drawings", `${spec.fighterId}.png`);
   fs.mkdirSync(path.dirname(drawingPath), { recursive: true });
   fs.writeFileSync(drawingPath, spec.png);
@@ -207,7 +211,16 @@ export function enqueueJob(spec: { fighterId: string; player: Player; ip: string
   };
   jobs.set(job.id, job);
   queue.push(job.id);
-  openJobEvent(job, spec.parent).set("bytes", spec.png.length);
+  const event = openJobEvent(job, spec.parent).set("bytes", spec.png.length);
+  if (spec.strokes == null) event.issue("warn", "strokes", "the drawing came without its strokes");
+  else {
+    try { event.set("strokes", storeStrokes(strokesDir, spec.fighterId, spec.strokes)); }
+    catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      console.error(`forge: ${spec.fighterId}'s strokes weren't kept: ${why}`);
+      event.issue("error", "strokes", `strokes weren't kept: ${why}`);
+    }
+  }
   changed(job, spec.player);
   return job;
 }
@@ -314,14 +327,15 @@ export function moveJobs(from: string, to: Player): void {
 /** Whether the forge still has work of this owner's queued or running. */
 export const hasOpenJobs = (owner: string): boolean => [...jobs.values()].some((j) => j.owner === owner && (j.status === "queued" || j.status === "running"));
 
-/** Deletes an owner's jobs and these characters' drawings and forged files. */
+/** Deletes an owner's jobs and these characters' drawings, strokes and forged files. */
 export function forgetForged(owner: string, fighterIds: string[]): void {
   if (hasOpenJobs(owner)) throw new Error(`${owner} still has forge jobs open`);
-  for (const [id, job] of jobs) if (job.owner === owner) { jobs.delete(id); fs.rmSync(job.drawingPath, { force: true }); }
+  for (const [id, job] of jobs) if (job.owner === owner) { jobs.delete(id); fs.rmSync(job.drawingPath, { force: true }); forgetStrokes(strokesDir, job.fighterId); }
   for (const f of fighterIds) {
     if (!/^gen-[\w-]+$/.test(f)) throw new Error(`not a forged fighter id: ${f}`);
     fs.rmSync(path.join(genDir, f), { recursive: true, force: true });
     fs.rmSync(path.join(genDir, "drawings", `${f}.png`), { force: true });
+    forgetStrokes(strokesDir, f);
   }
   persist();
 }
@@ -337,6 +351,7 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
   genBase = opts.genBase;
   fs.mkdirSync(genDir, { recursive: true });
   jobsFile = path.join(opts.dataDir, "forge-jobs.json");
+  strokesDir = path.join(opts.dataDir, "strokes");
   attachModeration(opts.dataDir);
   loadBudget(opts.dataDir);
   restore();

@@ -164,7 +164,7 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     });
   }
 
-  // { png: <data URL>, name?, description? } -> the new library entry, queued for the forge
+  // { png: <data URL>, strokes? (shared/strokes.ts), name?, description? } -> the new library entry, queued for the forge
   api.post("/characters", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
@@ -181,7 +181,7 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     const admitted = admit(before);
     event?.set("allowance", "refused" in admitted ? { refused: admitted.refused } : admitted.allowance);
     if ("refused" in admitted) return res.status(429).json({ error: admitted.refused, forge: before });
-    const job = enqueueJob({ fighterId: newFighterId(player.id.replace(/\W+/g, "").slice(-4) || "p"), player, ip, allowance: admitted.allowance, png, origin: "creator", hint, public: req.body?.public ?? true, parent: event?.trace ?? null });
+    const job = enqueueJob({ fighterId: newFighterId(player.id.replace(/\W+/g, "").slice(-4) || "p"), player, ip, allowance: admitted.allowance, png, strokes: req.body?.strokes, origin: "creator", hint, public: req.body?.public ?? true, parent: event?.trace ?? null });
     event?.set("forge", `f-${job.id}`);
     res.json({ character: entryOf(job), forge: standingOf(player, ip) });
   });
