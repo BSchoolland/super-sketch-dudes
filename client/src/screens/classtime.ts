@@ -268,7 +268,7 @@ export class SketchScreen implements Screen {
   private lay(file: File): void {
     this.problem = "";
     picturePixels(file).then(
-      (pixels) => this.tools.pad.startFrom(pixels),
+      (pixels) => this.tools.pad.startFrom(pixels, null),
       (e: unknown) => { console.error("attaching an image failed", e); this.problem = `couldn't use ${file.name}: ${e instanceof Error ? e.message : String(e)}`; },
     );
   }

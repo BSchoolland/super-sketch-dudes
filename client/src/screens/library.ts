@@ -111,7 +111,7 @@ export class LibraryScreen implements Screen {
     }).then(
       (pixels) => {
         const pad = new DrawPad(PAD);
-        pad.startFrom(pixels);
+        pad.startFrom(pixels, e.id);
         this.next = this.nav.create(pad, { name: e.name ?? "", description: "" });
       },
       (error: unknown) => { this.problem = "couldn't load that drawing"; console.error(`copy drawing failed: ${e.drawingUrl}`, error); },

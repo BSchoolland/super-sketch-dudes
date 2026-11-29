@@ -3,6 +3,7 @@ import { PAPER, INK } from "../render/paper";
 import { fillPixels, type FillPixels } from "./fill";
 import { encodePng, type Pixels } from "./png";
 import { Raster, type Patch, type Rgb } from "./raster";
+import { strokesOf, type Strokes } from "../../../shared/strokes";
 
 export const PAD_PX = 768;
 /** Pen colours, black first. Lines are solid: the sheet model reads clean ink best. */
@@ -14,10 +15,10 @@ export interface Tool { kind: ToolKind; color: string }
 
 type StrokeKind = "pen" | "eraser";
 interface Stroke { kind: StrokeKind; color: string; width: number; points: number[] }
-/** A picture laid down whole: an earlier character's drawing to start from. */
-interface Picture { kind: "picture"; pixels: Pixels }
-/** A filled region, kept as pixels cropped to its bounds so redo is exact. */
-interface Fill { kind: "fill"; px: FillPixels }
+/** A picture laid down whole: an earlier character's drawing to start from (`source`, its id), or an attached image (null). */
+interface Picture { kind: "picture"; pixels: Pixels; source: string | null }
+/** A filled region from its seed, kept as pixels cropped to its bounds so redo is exact. */
+interface Fill { kind: "fill"; x: number; y: number; color: string; px: FillPixels }
 type Mark = Stroke | Picture | Fill | "clear";
 
 const BASE_WIDTH: Record<StrokeKind, number> = { pen: 18, eraser: 40 };
@@ -150,9 +151,15 @@ export class DrawPad {
   }
 
   /** Lays down a whole picture (a copied character's drawing, an attached image); it undoes and clears like any mark. */
-  startFrom(pixels: Pixels): void {
+  startFrom(pixels: Pixels, source: string | null): void {
     this.finishStroke();
-    this.add({ kind: "picture", pixels });
+    this.add({ kind: "picture", pixels, source });
+  }
+
+  /** The marks on the pad (not the undone ones), as the archive keeps them. */
+  strokes(): Strokes {
+    this.finishStroke();
+    return strokesOf(this.marks.map((m) => m.mark), PAD_PX);
   }
 
   /** The drawing as a PNG data URL. */
@@ -217,7 +224,7 @@ export class DrawPad {
   private fill(x: number, y: number): void {
     const px = fillPixels(this.raster.data, PAD_PX, x, y, hexRgb(this.tool.color));
     if (!px) { this.leakedAt = performance.now(); return; }
-    this.add({ kind: "fill", px });
+    this.add({ kind: "fill", x, y, color: this.tool.color, px });
   }
 
   private add(mark: Mark): void {
