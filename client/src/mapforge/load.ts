@@ -13,7 +13,28 @@ const drawers = new Map<string, MapDrawer>();
 const loaded = new Map<string, Promise<Stage>>();
 
 /** Maps that ship with the game as forged bundles, by stage id. */
-export const SHIPPED_MAPS: Record<string, string> = { skyisland: "forged/skyisland/bundle.json" };
+export const SHIPPED_MAPS: Record<string, string> = Object.fromEntries(
+  ["skyisland", "overpass", "skyline", "island", "default"].map((id) => [id, `forged/${id}/bundle.json`]),
+);
+/** The shipped maps in the stage select, in order (Sky Island is the forge's exemplar, playable by id only). */
+export const PICKABLE_MAPS = ["overpass", "skyline", "island", "default"];
+
+const thumbs = new Map<string, HTMLImageElement>();
+/** A shipped map's card picture (the maker's drawing), once loaded. */
+export const shippedThumb = (id: string): HTMLImageElement | undefined => thumbs.get(id);
+
+/** Loads every map in the stage select, in the background; one that fails is said loudly and left out of it. */
+export function loadPickableMaps(): void {
+  for (const id of PICKABLE_MAPS) {
+    const base = new URL(`forged/${id}/`, new URL(import.meta.env.BASE_URL, location.href));
+    void loadForgedMap(SHIPPED_MAPS[id], id).then(
+      () => image(new URL("art/thumb.webp", base).href).then((img) => { thumbs.set(id, img); }),
+    ).catch((error: unknown) => console.error(`map ${id} failed to load: it's left out of the stage select`, error));
+  }
+}
+
+/** Whether shipped map `id` is ready to be picked. */
+export const pickable = (id: string): boolean => drawers.has(id) && thumbs.has(id);
 
 export const drawerOf = (stage: Stage): MapDrawer | undefined => drawers.get(stage.id);
 

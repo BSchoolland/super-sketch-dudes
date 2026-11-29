@@ -1,6 +1,7 @@
 import type { FighterId, StageId } from "../../../shared/types";
 import { roster } from "../../../shared/fighters/index";
 import { stageList } from "../../../shared/stages/index";
+import { PICKABLE_MAPS } from "../mapforge/load";
 import { checkMap, type MapDoc } from "../../../shared/maps";
 import { MAX_PLAYERS, type MatchConfig } from "../../../shared/sim";
 import { VIEW_W } from "../render/camera";
@@ -35,7 +36,7 @@ export function startConfig(value: unknown, seed: number): { match: MatchConfig;
     if (problems.length) throw new Error(`online start has a bad map: ${problems[0]}`);
     map = raw.map as MapDoc;
     if (map.id !== stage) throw new Error(`online start plays ${stage} but carries map ${map.id}`);
-  } else if (!stageList.some((s) => s.id === stage)) throw new Error(`online start has unknown stage ${stage}`);
+  } else if (!stageList.some((s) => s.id === stage) && !PICKABLE_MAPS.includes(stage)) throw new Error(`online start has unknown stage ${stage}`);
   if (!Array.isArray(raw.players) || raw.players.length < 2 || raw.players.length > MAX_PLAYERS) throw new Error("online start has invalid players");
   const bundles: string[] = [];
   const players = raw.players.map((player) => {

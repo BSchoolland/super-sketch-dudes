@@ -1,6 +1,7 @@
 import { setSpriteScale } from "./render/sprite";
 import { FramePacer } from "./render/pacing";
 import "./style.css";
+import { loadPickableMaps } from "./mapforge/load";
 import { VIEW_H, VIEW_W } from "./render/camera";
 import { PAPER } from "./render/paper";
 import { connectedPads, endInputFrame, readMenu, type DeviceId, type MenuInput } from "./input/devices";
@@ -83,6 +84,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   if (!launch && !crazyLaunch && !shellSwap) startBars(canvas);
   const stopClassTime = watchClassTime();
   loadSettings();
+  loadPickableMaps();
   setVolume(settings.volume);
   setMusicVolume(settings.music);
 

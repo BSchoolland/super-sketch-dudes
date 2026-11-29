@@ -308,3 +308,18 @@ describe("a platform rising into someone falling onto it", () => {
     expect(drops(true, true)).toEqual([]);
   });
 });
+
+describe("the drawn maps in the stage select", () => {
+  it("each one builds, and a CPU match on it runs and replays the same", async () => {
+    for (const id of ["overpass", "skyline", "island", "default"]) {
+      await loadForgedDir(new URL(`../client/public/forged/${id}`, import.meta.url).pathname, id);
+      const cfg: MatchConfig = { stage: id, players: [{ fighter: "lampjack", cpu: 3 }, { fighter: "lampjack", cpu: 3 }], seed: 7 };
+      const a = createMatch(cfg), b = createMatch(cfg);
+      for (let i = 0; i < 600; i++) {
+        const ia = [cpuInput(a, 0, 3), cpuInput(a, 1, 3)], ib = [cpuInput(b, 0, 3), cpuInput(b, 1, 3)];
+        step(a, ia); step(b, ib);
+      }
+      expect(hashState(a), id).toBe(hashState(b));
+    }
+  });
+});

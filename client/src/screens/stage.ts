@@ -9,6 +9,7 @@ import type { MapDoc } from "../../../shared/maps";
 import { bg, card, grow, keyHint, label, small, title, hover, clicked, arrows, button, backButton, goTo, type Screen, INK, settings, saveSettings } from "./ui";
 import { drawStageArtThumb, stageArt, stageArtThumb } from "../render/stageart";
 import { ScrollView } from "./scroll";
+import { shippedThumb } from "../mapforge/load";
 import { drawStageDecor } from "../render/stagedecor";
 import type { Stage } from "../../../shared/types";
 
@@ -31,8 +32,13 @@ const CARD_W = (VIEW_W - 2 * 160 - (COLS - 1) * GAP) / COLS;
 export function drawStageThumb(ctx: CanvasRenderingContext2D, stage: Stage, x: number, y: number, w: number, h: number): void {
   ctx.save();
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.clip();
+  const drawn = shippedThumb(stage.id);
   const art = stageArtThumb(stage);
-  if (art) {
+  if (drawn) {
+    // the maker's drawing, filling the card
+    const sc = Math.max(w / drawn.width, h / drawn.height);
+    ctx.drawImage(drawn, x + (w - drawn.width * sc) / 2, y + (h - drawn.height * sc) / 2, drawn.width * sc, drawn.height * sc);
+  } else if (art) {
     const sc = Math.min((w - 40) / (stage.camera.right - stage.camera.left), (h - 24) / (stage.camera.bottom - stage.camera.top));
     const cx = (stage.camera.left + stage.camera.right) / 2, cy = (stage.camera.top + stage.camera.bottom) / 2;
     ctx.translate(x + w / 2, y + h / 2);

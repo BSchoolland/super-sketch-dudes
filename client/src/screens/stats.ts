@@ -1,4 +1,5 @@
 import { VIEW_H, VIEW_W } from "../render/camera";
+import { ensureStage, SHIPPED_MAPS } from "../mapforge/load";
 import { hatch, inkLine, inkRect, paperCard, PENCIL } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
@@ -79,7 +80,11 @@ export class StatsScreen implements Screen {
   /** Fetches a match's replay and plays it, back to this screen after. */
   private watch(id: string): void {
     sfx.menuConfirm();
-    api<Replay>(`/replays/${id}`).then(
+    api<Replay>(`/replays/${id}`).then(async (replay) => {
+      // a match on a drawn map needs the map before it can be replayed
+      if (SHIPPED_MAPS[replay.config.stage]) await ensureStage(replay.config.stage);
+      return replay;
+    }).then(
       (replay) => goTo(new LoadingScreen(replay.bundles, () => new ReplayScreen(replay, () => this), () => this)),
       (error: Error) => { console.error("replay failed", error); this.notice = `Couldn't load that replay: ${error.message}`; },
     );
