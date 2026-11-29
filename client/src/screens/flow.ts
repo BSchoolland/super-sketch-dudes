@@ -71,6 +71,13 @@ export function menus(): Nav {
     },
     maps: () => new MapsScreen(nav),
     mapDraw: () => new MapDrawScreen(nav),
+    playMap: (stageId, device, back) => {
+      const { mine, house } = allChoices();
+      const you = mine[0] ?? house[0];
+      const rival = house.find((h) => h.id !== you.id) ?? house[0];
+      const players: LocalPlayer[] = [{ fighter: you, source: { device, cpu: 0 } }, { fighter: rival, source: { device: null, cpu: settings.cpuTier } }];
+      return localMatch(players, { stage: stageId, stocks: 3, time: 0, map: null }, back, false, "maptest");
+    },
   };
 
   return nav;

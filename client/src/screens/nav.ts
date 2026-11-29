@@ -35,4 +35,6 @@ export interface Nav {
   maps(): Screen;
   /** DRAW A MAP: the map pad. */
   mapDraw(): Screen;
+  /** A match on a map the player drew (already loaded as stage `stageId`): their newest fighter against a CPU. */
+  playMap(stageId: string, device: DeviceId, back: () => Screen): Screen;
 }

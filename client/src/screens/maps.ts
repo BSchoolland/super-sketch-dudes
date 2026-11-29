@@ -1,6 +1,6 @@
 import { VIEW_H, VIEW_W } from "../render/camera";
 import { PENCIL } from "../render/paper";
-import type { MenuInput } from "../input/devices";
+import type { DeviceId, MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { sfx } from "../audio/audio";
 import { mapForgeApi, myForgedMaps, refreshForgedMaps, thumbOf, type MapEntry } from "../mapforge/api";
@@ -41,6 +41,8 @@ export class MapsScreen implements Screen {
   private polledAt = 0;
   private problem = "";
   private busy = false;
+  /** Whatever the player is pressing buttons with, so PLAY hands them the same controls. */
+  private device: DeviceId = "kb1";
 
   constructor(private nav: Nav) {}
 
@@ -67,6 +69,7 @@ export class MapsScreen implements Screen {
   update(dt: number, m: MenuInput): Screen | null {
     this.t += dt;
     if (this.nextScreen) { const next = this.nextScreen; this.nextScreen = null; return next; }
+    if (m.from) this.device = m.from;
     if (this.maps.some((x) => x.status === "queued" || x.status === "judging" || x.status === "forging") && this.t - this.polledAt > POLL_S) {
       this.polledAt = this.t;
       void refreshForgedMaps();
@@ -91,11 +94,11 @@ export class MapsScreen implements Screen {
     return null;
   }
 
-  /** Loads the map into the stage list and goes to BATTLE, where it's one of the stages to pick. */
+  /** Loads the map and starts a match on it straight away: the player's newest fighter against a CPU. */
   private play(m: MapEntry): void {
     this.busy = true;
     loadForgedMap(m.bundleUrl!, m.id).then(
-      () => { this.busy = false; sfx.menuConfirm(); this.nextScreen = this.nav.battle(); },
+      () => { this.busy = false; sfx.menuConfirm(); this.nextScreen = this.nav.playMap(m.id, this.device, () => this.nav.maps()); },
       (error: unknown) => {
         this.busy = false;
         console.error(`map ${m.id} failed to load`, error);

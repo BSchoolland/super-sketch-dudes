@@ -10,7 +10,6 @@ import { myLibrary, refreshLibrary } from "../fighters";
 import { forgeWords } from "./character";
 import { refreshMaps } from "../maps";
 import { myForgedMaps, refreshForgedMaps } from "../mapforge/api";
-import { loadForgedMap } from "../mapforge/load";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
 import { pointer } from "../input/pointer";
 import { drawAvatar } from "./images";
@@ -165,10 +164,7 @@ export class TitleScreen implements Screen {
   enter(): void {
     void refreshLibrary();
     void refreshMaps();
-    // ready maps go into the stage list as soon as they've loaded
-    void refreshForgedMaps().then(() => {
-      for (const m of myForgedMaps.maps ?? []) if (m.bundleUrl) loadForgedMap(m.bundleUrl, m.id).catch((error: unknown) => console.error(`map ${m.id} failed to load`, error));
-    });
+    void refreshForgedMaps();
     unseenResponses().then(
       (items) => { if (items.length) this.responses = new FeedbackResponseCard(items); },
       (error: unknown) => console.error("feedback responses failed", error),
