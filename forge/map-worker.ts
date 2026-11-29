@@ -14,8 +14,8 @@ export interface MapWorkerIO {
   runs: string;
 }
 
-/** One map at a time by default: a map run is long, and it's a developer tool for now. */
-const MAP_CONCURRENCY = Number(process.env.MAP_FORGE_CONCURRENCY ?? 1);
+/** As many maps at once as the character forge makes characters. */
+const MAP_CONCURRENCY = Number(process.env.MAP_FORGE_CONCURRENCY ?? 6);
 const POLL_MS = 5000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const active = new Set<string>();
