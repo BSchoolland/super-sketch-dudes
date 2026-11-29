@@ -48,7 +48,7 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen" });
+  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN);
   server = http.createServer(app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));

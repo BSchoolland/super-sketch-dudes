@@ -15,6 +15,7 @@ import { applyName, attachAuth, playerFromSession } from "./auth";
 import { attachNameJudging } from "./name-requests";
 import { initLibrary } from "./library";
 import { attachForge } from "./forge";
+import { webhookAlert } from "./forge-watch";
 import { attachCharacters } from "./characters";
 import { attachMaps, initMaps } from "./maps";
 import { attachMapForge } from "./map-forge";
@@ -67,6 +68,9 @@ if (!DISCORD_CLIENT_SECRET) console.warn("DISCORD_CLIENT_SECRET unset: nobody ca
 if (process.env.CRAZYGAMES_JWKS && process.env.DEV_LOGIN !== "1") throw new Error("CRAZYGAMES_JWKS is set without DEV_LOGIN=1: only a dev server may trust a fake CrazyGames");
 const CRAZYGAMES_GAME_ID = process.env.CRAZYGAMES_GAME_ID || null;
 if (!CRAZYGAMES_GAME_ID) console.warn("CRAZYGAMES_GAME_ID unset: nobody can sign in with a CrazyGames account");
+// a Discord webhook URL (with ?thread_id= to post in a thread)
+const FORGE_ALERT_WEBHOOK = process.env.FORGE_ALERT_WEBHOOK || null;
+if (!FORGE_ALERT_WEBHOOK) console.warn("FORGE_ALERT_WEBHOOK unset: nobody is told when the forge worker stops polling");
 // sign-in, libraries, the forge queue, the creator
 initLibrary(DATA_DIR);
 attachAuth(api, {
@@ -74,7 +78,7 @@ attachAuth(api, {
   discord: { api: process.env.DISCORD_API ?? "https://discord.com/api", clientSecret: DISCORD_CLIENT_SECRET },
   crazygames: { jwks: process.env.CRAZYGAMES_JWKS ?? CRAZYGAMES_JWKS, gameId: CRAZYGAMES_GAME_ID },
 });
-attachForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen` });
+attachForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen`, alert: FORGE_ALERT_WEBHOOK ? webhookAlert(FORGE_ALERT_WEBHOOK) : null });
 // typed names wait for the moderator's judges, which the forge worker runs
 attachNameJudging(api, { token: FORGE_TOKEN, rename: applyName });
 // before the characters: their GET /characters/:id would take /characters/shared

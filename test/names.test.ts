@@ -58,7 +58,7 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen" });
+  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachNameJudging(router, { token: TOKEN, rename: applyName });
   attachCharacters(router, TOKEN, dataDir);
   initMaps({ dataDir, devLogin: true });

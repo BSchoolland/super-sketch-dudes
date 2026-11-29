@@ -20,12 +20,12 @@ describe("the forge week", () => {
   it("moves with a changed anchor: the same claims fall in the new windows", () => {
     const jobs = [job("p1", A + 2 * DAY_MS), job("p2", A + 4 * DAY_MS), job("p3", A + 6 * DAY_MS)];
     const now = A + 6 * DAY_MS + 2 * H;
-    expect(restingOf(jobs, now, budget({ perWeek: 3 }))).toEqual({ reason: null, until: A + WEEK_MS });
+    expect(restingOf(jobs, now, null, budget({ perWeek: 3 }))).toEqual({ kind: "week", until: A + WEEK_MS });
     // the limit window now resets on Tuesdays at noon: only the claim after Tuesday counts
     const tuesday = "2026-11-10T12:00:00Z";
     expect(weekOf(tuesday, now)).toEqual({ start: Date.parse(tuesday), end: Date.parse(tuesday) + WEEK_MS });
-    expect(restingOf(jobs, now, budget({ perWeek: 3, weekStartsAt: tuesday }))).toBeNull();
-    expect(restingOf(jobs, now, budget({ perWeek: 1, weekStartsAt: tuesday }))).toEqual({ reason: null, until: Date.parse(tuesday) + WEEK_MS });
+    expect(restingOf(jobs, now, null, budget({ perWeek: 3, weekStartsAt: tuesday }))).toBeNull();
+    expect(restingOf(jobs, now, null, budget({ perWeek: 1, weekStartsAt: tuesday }))).toEqual({ kind: "week", until: Date.parse(tuesday) + WEEK_MS });
   });
 
   it("counts every claim (a job claimed twice was paid for twice), failed and blocked ones too, never unclaimed ones", () => {
@@ -35,14 +35,14 @@ describe("the forge week", () => {
       job("p3", A + H, { status: "queued", claims: [] }),
       job("p4", A - DAY_MS),
     ];
-    expect(restingOf(jobs, A + 3 * H, budget({ perWeek: 3 }))).not.toBeNull();
-    expect(restingOf(jobs, A + 3 * H, budget({ perWeek: 4 }))).toBeNull();
+    expect(restingOf(jobs, A + 3 * H, null, budget({ perWeek: 3 }))).not.toBeNull();
+    expect(restingOf(jobs, A + 3 * H, null, budget({ perWeek: 4 }))).toBeNull();
   });
 
   it("rests while the kill switch is on, with the reason, whatever is left", () => {
-    expect(restingOf([], A, budget({ paused: "fixing the forge" }))).toEqual({ reason: "fixing the forge", until: null });
-    const st = standing(who("dev-a"), "1.1.1.1", [], A, budget({ paused: "fixing the forge" }), none);
-    expect(st.resting?.reason).toBe("fixing the forge");
+    expect(restingOf([], A, null, budget({ paused: "fixing the forge" }))).toEqual({ kind: "paused", reason: "fixing the forge" });
+    const st = standing(who("dev-a"), "1.1.1.1", [], A, null, budget({ paused: "fixing the forge" }), none);
+    expect(st.resting).toEqual({ kind: "paused", reason: "fixing the forge" });
     expect(st.wall).toBeNull();
   });
 });
@@ -50,34 +50,34 @@ describe("the forge week", () => {
 describe("a signed-in player's day", () => {
   it("is so many drawings in any 24 hours, and says when the next comes back", () => {
     const b = budget();
-    expect(standing(who("dev-a"), "", [], A, b, none)).toMatchObject({ kind: "player", left: 2, allowance: 2, wall: null, moreAt: null });
+    expect(standing(who("dev-a"), "", [], A, null, b, none)).toMatchObject({ kind: "player", left: 2, allowance: 2, wall: null, moreAt: null });
     const jobs = [job("dev-a", A + H), job("dev-a", A + 5 * H), job("dev-b", A + 5 * H)];
-    expect(standing(who("dev-a"), "", jobs.slice(0, 1), A + 2 * H, b, none)).toMatchObject({ left: 1, wall: null });
-    const out = standing(who("dev-a"), "", jobs, A + 6 * H, b, none);
+    expect(standing(who("dev-a"), "", jobs.slice(0, 1), A + 2 * H, null, b, none)).toMatchObject({ left: 1, wall: null });
+    const out = standing(who("dev-a"), "", jobs, A + 6 * H, null, b, none);
     expect(out).toMatchObject({ left: 0, wall: "day", moreAt: A + H + DAY_MS });
     expect(admit(out)).toEqual({ refused: expect.stringMatching(/today/) });
-    expect(standing(who("dev-a"), "", jobs, A + H + DAY_MS + 1, b, none)).toMatchObject({ left: 1, wall: null });
-    expect(admit(standing(who("dev-b"), "", jobs, A + 6 * H, b, none))).toEqual({ allowance: "player" });
+    expect(standing(who("dev-a"), "", jobs, A + H + DAY_MS + 1, null, b, none)).toMatchObject({ left: 1, wall: null });
+    expect(admit(standing(who("dev-b"), "", jobs, A + 6 * H, null, b, none))).toEqual({ allowance: "player" });
   });
 
   it("gives staff a player's day, which they can start over; their forges still count toward the week", () => {
     const staff = new Set(["dev-boss"]);
     const jobs = [0, 1, 2].map((i) => job("dev-boss", A + i * H, { allowance: "staff" }));
-    const st = standing(who("dev-boss"), "", jobs, A + 3 * H, budget(), staff);
+    const st = standing(who("dev-boss"), "", jobs, A + 3 * H, null, budget(), staff);
     expect(st).toMatchObject({ kind: "staff", left: 0, wall: "day" });
-    expect(standing(who("dev-boss"), "", jobs, A + 3 * H, budget(), staff, new Map([["dev-boss", A + 2.5 * H]]))).toMatchObject({ kind: "staff", left: 2, wall: null });
-    expect(admit(standing(who("dev-boss"), "", jobs, A + 3 * H, budget(), staff, new Map([["dev-boss", A + 2.5 * H]])))).toEqual({ allowance: "staff" });
+    expect(standing(who("dev-boss"), "", jobs, A + 3 * H, null, budget(), staff, new Map([["dev-boss", A + 2.5 * H]]))).toMatchObject({ kind: "staff", left: 2, wall: null });
+    expect(admit(standing(who("dev-boss"), "", jobs, A + 3 * H, null, budget(), staff, new Map([["dev-boss", A + 2.5 * H]])))).toEqual({ allowance: "staff" });
   });
 
 
   it("while the forge rests, lets each player leave so many drawings waiting", () => {
     const spent = [0, 1, 2, 3, 4].map((i) => job("dev-x", A + i * H - 2 * DAY_MS, { claims: [A + i * H] }));
-    const st = standing(who("dev-a"), "", spent, A + 6 * H, budget(), none);
+    const st = standing(who("dev-a"), "", spent, A + 6 * H, null, budget(), none);
     expect(st).toMatchObject({ wall: null, waiting: 0, resting: { until: A + WEEK_MS } });
     const left = [...spent, job("dev-a", A + 6 * H, { status: "queued", claims: [] })];
-    expect(standing(who("dev-a"), "", left, A + 7 * H, budget(), none)).toMatchObject({ wall: "waiting", waiting: 1, left: 1 });
-    expect(standing(who("dev-a"), "", left, A + 7 * H, budget({ waitingPerPlayer: 2 }), none)).toMatchObject({ wall: null });
-    expect(standing(who("dev-boss"), "", [...left, job("dev-boss", A + 7 * H, { status: "queued", claims: [] })], A + 7 * H, budget(), new Set(["dev-boss"])).wall).toBe("waiting");
+    expect(standing(who("dev-a"), "", left, A + 7 * H, null, budget(), none)).toMatchObject({ wall: "waiting", waiting: 1, left: 1 });
+    expect(standing(who("dev-a"), "", left, A + 7 * H, null, budget({ waitingPerPlayer: 2 }), none)).toMatchObject({ wall: null });
+    expect(standing(who("dev-boss"), "", [...left, job("dev-boss", A + 7 * H, { status: "queued", claims: [] })], A + 7 * H, null, budget(), new Set(["dev-boss"])).wall).toBe("waiting");
   });
 });
 
@@ -85,25 +85,25 @@ describe("guests", () => {
   const ip = "203.0.113.9";
   it("get a lifetime allowance, then are told to sign in", () => {
     const b = budget({ guest: { lifetime: 2, perIpPerDay: 10 } });
-    expect(standing(who("guest-1"), ip, [], A, b, none)).toMatchObject({ kind: "guest", left: 2, allowance: 2, perPlayerPerDay: 2 });
+    expect(standing(who("guest-1"), ip, [], A, null, b, none)).toMatchObject({ kind: "guest", left: 2, allowance: 2, perPlayerPerDay: 2 });
     const jobs = [job("guest-1", A - 9 * DAY_MS, { allowance: "guest", ipKey: ipKeyOf(ip) }), job("guest-1", A - 8 * DAY_MS, { allowance: "guest", ipKey: ipKeyOf(ip) })];
-    const st = standing(who("guest-1"), ip, jobs, A, b, none);
+    const st = standing(who("guest-1"), ip, jobs, A, null, b, none);
     expect(st).toMatchObject({ left: 0, wall: "guest", moreAt: null });
     expect(admit(st)).toEqual({ refused: expect.stringMatching(/sign in/) });
-    expect(admit(standing(who("guest-2"), ip, jobs, A, b, none))).toEqual({ allowance: "guest" });
+    expect(admit(standing(who("guest-2"), ip, jobs, A, null, b, none))).toEqual({ allowance: "guest" });
   });
 
   it("from one network get so many a day between them, however many guest ids it mints", () => {
     const b = budget();
     const g = (id: string, at: number, from = ip) => job(id, at, { allowance: "guest", ipKey: ipKeyOf(from) });
     const jobs = [g("guest-1", A), g("guest-2", A + H), g("guest-3", A + H, "198.51.100.1")];
-    const st = standing(who("guest-4"), ip, jobs, A + 2 * H, b, none);
+    const st = standing(who("guest-4"), ip, jobs, A + 2 * H, null, b, none);
     expect(st).toMatchObject({ left: 0, wall: "network", moreAt: A + DAY_MS });
     expect(admit(st)).toEqual({ refused: expect.stringMatching(/network/) });
-    expect(standing(who("guest-4"), "198.51.100.1", jobs, A + 2 * H, b, none)).toMatchObject({ left: 1, wall: null });
-    expect(standing(who("guest-4"), ip, jobs, A + DAY_MS + 1, b, none)).toMatchObject({ left: 1, wall: null });
+    expect(standing(who("guest-4"), "198.51.100.1", jobs, A + 2 * H, null, b, none)).toMatchObject({ left: 1, wall: null });
+    expect(standing(who("guest-4"), ip, jobs, A + DAY_MS + 1, null, b, none)).toMatchObject({ left: 1, wall: null });
     // a signed-in player on the same network isn't held to it
-    expect(standing(who("dev-a"), ip, jobs, A + 2 * H, b, none).wall).toBeNull();
+    expect(standing(who("dev-a"), ip, jobs, A + 2 * H, null, b, none).wall).toBeNull();
   });
 });
 

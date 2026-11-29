@@ -14,13 +14,15 @@ import type { WideEvent } from "../shared/wide";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
 import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob } from "./budget";
+import { checkForge, initForgeWatch, workerOfflineSince, workerPolled, type Alert } from "./forge-watch";
 import type { ForgeStanding } from "../shared/account";
 import { forgetStrokes, storeStrokes } from "./strokes";
 
 /**
  * The forge job queue. A job is one drawing becoming one fighter; it belongs to a player and
  * lands in their library whatever started it. The forge
- * worker on Ben's machine polls /forge/jobs/next with FORGE_TOKEN; nothing here calls out to it.
+ * worker on Ben's machine polls /forge/jobs/next with FORGE_TOKEN; nothing here calls out to it (forge-watch.ts
+ * notices when it stops).
  */
 export interface ForgeJob extends BudgetJob {
   id: string;
@@ -154,7 +156,7 @@ const PER_PLAYER = 2, PER_PLAYER_QUIET = 3;
  */
 function nextFairJob(): ForgeJob | null {
   const now = Date.now();
-  if (restingOf(jobs.values(), now)) return null;
+  if (restingOf(jobs.values(), now, workerOfflineSince(now))) return null;
   for (let i = queue.length - 1; i >= 0; i--) if (jobs.get(queue[i])?.status !== "queued") queue.splice(i, 1);
   const running = new Map<string, number>(), thisWeek = new Map<string, number>();
   const week = weekOf(currentBudget().weekStartsAt, now);
@@ -174,7 +176,7 @@ function nextFairJob(): ForgeJob | null {
 
 /** Where a player stands with the forge budget; `ip` is their address (the per-network cap on guests). */
 export function standingOf(player: Player, ip: string, now = Date.now()): ForgeStanding {
-  return standing(player, ip, [...jobs.values()], now);
+  return standing(player, ip, [...jobs.values()], now, workerOfflineSince(now));
 }
 
 /**
@@ -344,7 +346,8 @@ export function newFighterId(prefix: string): string {
   return `gen-${prefix}-${crypto.randomBytes(3).toString("hex")}`;
 }
 
-export interface ForgeOptions { token: string; dataDir: string; genBase: string }
+/** `alert`: where an outage of the worker is reported (forge-watch.ts), or null for nowhere. */
+export interface ForgeOptions { token: string; dataDir: string; genBase: string; alert: Alert | null }
 
 export function attachForge(api: express.Router, opts: ForgeOptions): void {
   genDir = path.join(opts.dataDir, "gen");
@@ -355,6 +358,8 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
   attachModeration(opts.dataDir);
   loadBudget(opts.dataDir);
   restore();
+  initForgeWatch(opts.dataDir, opts.alert, Date.now());
+  setInterval(() => checkForge(Date.now(), [...jobs.values()].filter((j) => j.status === "queued").length), 15_000).unref();
 
   const setStatus = (job: ForgeJob, status: ForgeJob["status"], stage: string, error: string | null = null): void => {
     if (stage !== job.stage) job.stageAt = Date.now();
@@ -376,6 +381,7 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
   const forgeAuth = (req: express.Request, res: express.Response): boolean => {
     const t = req.get("x-forge-token") ?? String(req.query.token ?? "");
     if (!opts.token || t !== opts.token) { res.status(401).json({ error: "bad forge token" }); return false; }
+    workerPolled();
     return true;
   };
   api.get("/forge/jobs/next", (req, res) => {

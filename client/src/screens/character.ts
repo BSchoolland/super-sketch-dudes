@@ -92,8 +92,11 @@ const characters = (n: number): string => `${n} new character${n === 1 ? "" : "s
  * `text` are the creator's. `blocked`: they can't send one now, and `text` says when they can.
  */
 export function forgeWords(st: ForgeStanding): { title: string | null; text: string; short: string; blocked: boolean } {
-  const rest = !st.resting ? "" : st.resting.reason ?? `They're back ${forgeOpens(st.resting.until!)}.`;
-  const restShort = st.resting?.until ? `new characters are paused until ${forgeOpens(st.resting.until)}` : "new characters are paused";
+  const r = st.resting, offline = r?.kind === "offline";
+  const restTitle = offline ? "THE FORGE IS TAKING A BREAK" : "NEW CHARACTERS ARE PAUSED";
+  const rest = r?.kind === "paused" ? r.reason : r?.kind === "week" ? `They're back ${forgeOpens(r.until)}.` : "";
+  const restShort = offline ? "the forge is taking a break" : r?.kind === "week" ? `new characters are paused until ${forgeOpens(r.until)}` : "new characters are paused";
+  const yours = st.waiting === 1 ? "Your drawing is" : "Your drawings are";
   const signIn = `Sign in and you get ${characters(st.perPlayerPerDay)} every day.`;
   switch (st.wall) {
     case "day": return {
@@ -104,15 +107,30 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
     case "guest": return { title: "SIGN IN FOR MORE", text: `Guests get ${st.allowance === 1 ? "one new character" : characters(st.allowance!)}. ${signIn}`, short: "sign in to draw more", blocked: true };
     case "network": return { title: "SIGN IN FOR MORE", text: `Guests here have made today's characters. ${signIn}`, short: "sign in to draw more", blocked: true };
     case "waiting": return {
-      title: "NEW CHARACTERS ARE PAUSED", blocked: true,
-      text: `${rest} ${st.waiting === 1 ? "Your drawing is" : "Your drawings are"} waiting in line.`,
-      short: `${restShort}: yours is waiting`,
+      title: restTitle, blocked: true,
+      text: offline ? `${yours} saved and will be made when it's back.` : `${rest} ${yours} waiting in line.`,
+      short: `${restShort}: yours is ${offline ? "saved" : "waiting"}`,
     };
     case null: break;
   }
-  if (st.resting) return { title: "NEW CHARACTERS ARE PAUSED", text: `${rest} Draw one now and it'll be created ${st.resting.until ? "then" : "when they're back"}.`, short: restShort, blocked: false };
+  if (r) return {
+    title: restTitle, short: restShort, blocked: false,
+    text: offline ? "Draw one now: it's saved and will be made when the forge is back." : `${rest} Draw one now and it'll be created ${r.kind === "week" ? "then" : "when they're back"}.`,
+  };
   const left = st.left === null ? "" : st.kind === "guest" ? `${characters(st.left)} left as a guest` : `${characters(st.left)} left today`;
   return { title: null, text: left, short: left, blocked: false };
+}
+
+/**
+ * A drawing waiting while the forge rests, in words: `queued` stands in for its progress, with `below` under it on
+ * the forging screen; `tag` is the title menu's word on CREATE; `sent` is the describe page's line about sending one.
+ */
+export function restWords(r: NonNullable<ForgeStanding["resting"]>): { queued: string; below: string; tag: string; sent: string } {
+  switch (r.kind) {
+    case "offline": return { queued: "The forge is taking a break", below: "your drawing is saved and will be made when it's back", tag: "on a break", sent: "The forge is taking a break: this one is saved and will be made when it's back" };
+    case "paused": return { queued: "Waiting in line", below: r.reason, tag: "paused", sent: "New characters are paused: this one waits in line until they're back" };
+    case "week": return { queued: "Waiting in line", below: `back ${forgeOpens(r.until)}`, tag: "paused", sent: `New characters are paused: this one waits in line until they're back ${forgeOpens(r.until)}` };
+  }
 }
 
 /** What the forge is doing with it, in words; null once it's a fighter. */
@@ -120,7 +138,8 @@ export function characterStatus(ch: Pick<LibraryEntry, "status" | "stage" | "sta
   const dots = ".".repeat(1 + (Math.floor(t * 2) % 3));
   if (ch.status === "ready") return null;
   if (ch.status === "failed") return { text: ch.error ?? "couldn't be made", color: RED };
-  if (ch.status === "queued") return { text: `${myLibrary.forge?.resting ? "Waiting in line" : forgeProgress(ch).label}${dots}`, color: PENCIL };
+  const resting = myLibrary.forge?.resting;
+  if (ch.status === "queued") return { text: `${resting ? restWords(resting).queued : forgeProgress(ch).label}${dots}`, color: PENCIL };
   return { text: `${forgeProgress(ch).label}${dots}`, color: INK };
 }
 

@@ -87,8 +87,8 @@ export interface ForgeStanding {
   wall: null | "day" | "guest" | "network" | "waiting";
   /** When "day" or "network": when the next forge comes back. */
   moreAt: number | null;
-  /** The forge isn't taking jobs: Ben paused it (`reason`), or this week's forges are spent (`until` the next week). */
-  resting: { reason: string | null; until: number | null } | null;
+  /** The forge isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, or this week's forges are spent (`until` the next week). */
+  resting: { kind: "paused"; reason: string } | { kind: "offline" } | { kind: "week"; until: number } | null;
   /** Their drawings queued for the forge (while it rests, waiting for it to open). */
   waiting: number;
   /** How many drawings one player may leave waiting while the forge rests. */

@@ -9,6 +9,7 @@ import { decide } from "./moderation";
 import { badWordIn } from "./name-filter";
 import { nameOf } from "./library";
 import { randomName, typedName } from "./names";
+import { lastWorkerPoll, workerPolled } from "./forge-watch";
 
 /**
  * A name a player types is a request: they keep the name they have until the auto moderator's two judges, run by
@@ -33,7 +34,6 @@ const CHECKER_UP_MS = 30_000;
 
 const records = new Map<string, NameRecord>();
 let file = "";
-let lastPoll = 0;
 
 function persist(): void {
   fs.writeFileSync(file, JSON.stringify(Object.fromEntries(records)));
@@ -54,7 +54,7 @@ export function nameRequestOf(player: string, now = Date.now()): NameRequest | n
 }
 
 /** Whether the worker has asked for names lately, so a waiting name will be checked soon. */
-export const checkerUp = (now = Date.now()): boolean => now - lastPoll < CHECKER_UP_MS;
+export const checkerUp = (now = Date.now()): boolean => now - lastWorkerPoll() < CHECKER_UP_MS;
 
 /** Asks for `name` (already through typedName) for an account. An error is what to tell them, with its HTTP status. */
 export function requestName(player: Player, name: string, now = Date.now()): NameRequest | { error: string; status: number } {
@@ -93,7 +93,8 @@ export function attachNameJudging(api: express.Router, opts: NameJudgingOptions)
   // the oldest waiting name, or one whose judging never came back
   api.get("/forge/names/next", (req, res) => {
     if (!worker(req, res)) return;
-    const now = lastPoll = Date.now();
+    const now = Date.now();
+    workerPolled(now);
     const next = [...records]
       .filter(([, r]) => r.pending && (!r.pending.claimedAt || now - r.pending.claimedAt > CLAIM_MS))
       .sort(([, a], [, b]) => a.pending!.at - b.pending!.at)[0];

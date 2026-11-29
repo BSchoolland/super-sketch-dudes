@@ -8,7 +8,7 @@ import { libraryChoices, myLibrary, refreshLibrary } from "../fighters";
 import type { LibraryEntry } from "../../../shared/account";
 import { bg, grow, hover, label, type Screen } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
-import { characterStatus, drawCharacterArt, forgeOpens, RED } from "./character";
+import { characterStatus, drawCharacterArt, RED, restWords } from "./character";
 import { etaWords, forgeProgress } from "./forge-progress";
 import { INK, PENCIL, hatch, inkLine, inkRect } from "../render/paper";
 import { wrapped } from "./text";
@@ -107,8 +107,9 @@ export class ForgeScreen implements Screen {
     const dots = ".".repeat(1 + (Math.floor(this.t * 2) % 3));
     const resting = e.status === "queued" ? myLibrary.forge?.resting : null;
     const { label: big, below: small } = this.look;
-    label(ctx, `${resting ? "Waiting in line" : p.label}${dots}`, VIEW_W / 2, y + h + 16 + big, big, e.status === "queued" ? PENCIL : INK);
-    const below = resting ? (resting.until ? `back ${forgeOpens(resting.until)}` : resting.reason!) : p.etaS !== null ? etaWords(p.etaS) : "";
+    const rest = resting && restWords(resting);
+    label(ctx, `${rest ? rest.queued : p.label}${dots}`, VIEW_W / 2, y + h + 16 + big, big, e.status === "queued" ? PENCIL : INK);
+    const below = rest ? rest.below : p.etaS !== null ? etaWords(p.etaS) : "";
     if (below) label(ctx, below, VIEW_W / 2, y + h + big * 1.47 + small * 1.6, small, PENCIL);
   }
 

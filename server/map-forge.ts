@@ -14,6 +14,7 @@ import { badWordIn } from "./name-filter";
 import { canMakeMaps } from "./maps";
 import { playerOf } from "./auth";
 import { decodePng } from "./characters";
+import { workerPolled } from "./forge-watch";
 
 /**
  * Forged maps (docs/MAP-FORGE.md): a map maker submits a two-layer drawing, the judges look at it, the forge worker on
@@ -272,6 +273,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
 
   api.get("/forge/map-jobs/next", (req, res) => {
     if (!forgeAuth(req, res)) return;
+    workerPolled();
     const id = queue.shift();
     const job = id ? jobs.get(id) : undefined;
     if (!job) return res.status(204).end();

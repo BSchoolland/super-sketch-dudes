@@ -37,6 +37,8 @@ const claimAll = async (): Promise<string[]> => {
 };
 const fail = (id: string) => api(`/forge/jobs/${id}/fail`, { method: "POST", body: JSON.stringify({ error: "the agent fell over" }) });
 const failRunning = async () => { for (const id of running.splice(0)) await fail(id); };
+/** Time passes, with the worker polling all along (forge-watch.ts would call it offline otherwise). */
+const later = async (t: number) => { vi.setSystemTime(t); expect((await api("/forge/health")).status).toBe(200); };
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -59,7 +61,7 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen" });
+  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN);
   server = http.createServer(app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -92,7 +94,7 @@ describe("the forge budget, over HTTP", () => {
     for (let i = 0; i < 2; i++) owners.set((await (await draw(boss)).json()).character.id, "boss");
     expect(await standing(boss)).toMatchObject({ kind: "staff", wall: null });
     expect(await claimAll()).toEqual(["boss"]);
-    expect(await standing(bob)).toMatchObject({ wall: null, resting: { reason: null, until: A + WEEK_MS } });
+    expect(await standing(bob)).toMatchObject({ wall: null, resting: { kind: "week", until: A + WEEK_MS } });
 
     // resting: a drawing is kept, one per player
     owners.set((await (await draw(bob)).json()).character.id, "bob");
@@ -103,14 +105,14 @@ describe("the forge budget, over HTTP", () => {
 
     // the next week, with nothing forging: one of the boss's three first (it's first in line), then Bob and Cat ahead of the rest of the pile
     await failRunning();
-    vi.setSystemTime(A + WEEK_MS + 60_000);
+    await later(A + WEEK_MS + 60_000);
     expect(await standing(bob)).toMatchObject({ resting: null, waiting: 1 });
     expect(await claimAll()).toEqual(["boss", "bob", "cat", "boss"]);
-    expect((await standing(cat)).resting).toEqual({ reason: null, until: A + 2 * WEEK_MS });
+    expect((await standing(cat)).resting).toEqual({ kind: "week", until: A + 2 * WEEK_MS });
   });
 
   it("forges a failed character again for free, once, but not one the moderator blocked", async () => {
-    vi.setSystemTime(A + 2 * WEEK_MS + 60_000);
+    await later(A + 2 * WEEK_MS + 60_000);
     await claimAll();
     await failRunning();
     const dee = await signIn("Dee");
@@ -141,7 +143,7 @@ describe("the forge budget, over HTTP", () => {
   });
 
   it("lets the forge token send a player's failed character back for them, once, and only with the token", async () => {
-    vi.setSystemTime(A + 9 * WEEK_MS);
+    await later(A + 9 * WEEK_MS);
     await claimAll();
     await failRunning();
     const fay = await signIn("Fay");
@@ -163,7 +165,7 @@ describe("the forge budget, over HTTP", () => {
   });
 
   it("gives a guest one forge and a network two a day, by the address Apache saw", async () => {
-    vi.setSystemTime(A + 3 * WEEK_MS + 60_000);
+    await later(A + 3 * WEEK_MS + 60_000);
     expect(await standing("g-one", "198.51.100.7")).toMatchObject({ kind: "guest", left: 1, allowance: 1, perPlayerPerDay: 2 });
     expect((await draw("g-one", "198.51.100.7")).status).toBe(200);
     expect(await standing("g-one", "198.51.100.7")).toMatchObject({ left: 0, wall: "guest" });
@@ -178,11 +180,11 @@ describe("the forge budget, over HTTP", () => {
   });
 
   it("pauses everything with the kill switch, and still takes drawings to forge later", async () => {
-    vi.setSystemTime(A + 4 * WEEK_MS + 60_000);
+    await later(A + 4 * WEEK_MS + 60_000);
     fs.writeFileSync(path.join(dataDir, "forge-budget.json"), JSON.stringify({ ...BUDGET, paused: "the forge is getting a tune-up" }));
     loadBudget(dataDir);
     const fay = await signIn("Fay");
-    expect(await standing(fay)).toMatchObject({ resting: { reason: "the forge is getting a tune-up", until: null }, wall: null });
+    expect(await standing(fay)).toMatchObject({ resting: { kind: "paused", reason: "the forge is getting a tune-up" }, wall: null });
     expect((await draw(fay)).status).toBe(200);
     expect(await claim()).toBeNull();
     fs.writeFileSync(path.join(dataDir, "forge-budget.json"), JSON.stringify(BUDGET));
