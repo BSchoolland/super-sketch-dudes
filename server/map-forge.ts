@@ -6,7 +6,7 @@ import type express from "express";
 import type { Player } from "../shared/account";
 import { MAP_FORGE_JOB_MINUTES } from "../shared/config";
 import { MAP_NAME_MAX } from "../shared/maps";
-import { MAP_STROKES_MAX, parseMapStrokes } from "../shared/map-strokes";
+import { MAP_STROKES_MAX, parseMapStrokes, type MapStrokes } from "../shared/map-strokes";
 import { checkBundle } from "../shared/gen/map-load";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { blockedError, decide } from "./moderation";
@@ -42,7 +42,7 @@ export interface MapJob {
 }
 
 export interface MapEntry {
-  id: string; name: string;
+  id: string; name: string; description: string;
   status: "queued" | "judging" | "forging" | "ready" | "failed" | "blocked";
   stage: string | null; error: string | null;
   createdAt: number; updatedAt: number;
@@ -79,7 +79,7 @@ function restore(): void {
 export function entryOf(job: MapJob): MapEntry {
   const judging = job.status === "running" && !job.moderation;
   return {
-    id: job.id, name: job.name,
+    id: job.id, name: job.name, description: job.description ?? "",
     status: job.blocked ? "blocked" : job.status === "done" ? "ready" : job.status === "failed" ? "failed" : job.status === "queued" ? "queued" : judging ? "judging" : "forging",
     stage: job.status === "running" || job.status === "queued" ? job.stage || null : null,
     // the moderator's reason is written for the maker; the rest is our plumbing
@@ -113,6 +113,18 @@ function remove(job: MapJob): void {
   fs.rmSync(jobDir(job.id), { recursive: true, force: true });
   fs.rmSync(path.join(genRoot, job.id), { recursive: true, force: true });
   persist();
+}
+
+/** A new map in line: its drawings and strokes on disk, its job queued. */
+function queueMap(owner: Pick<Player, "id" | "name">, name: string, description: string, drawing: Buffer, markup: Buffer, strokes: MapStrokes): string {
+  const id = `fmap-${crypto.randomBytes(5).toString("hex")}`, now = Date.now();
+  fs.mkdirSync(jobDir(id), { recursive: true });
+  fs.writeFileSync(path.join(jobDir(id), "drawing.png"), drawing);
+  fs.writeFileSync(path.join(jobDir(id), "markup.png"), markup);
+  fs.writeFileSync(path.join(jobDir(id), "strokes.json.gz"), zlib.gzipSync(JSON.stringify(strokes), { level: 9 }));
+  const job: MapJob = { id, owner: owner.id, ownerName: owner.name, name, description, status: "queued", stage: "waiting in line", error: null, blocked: false, attempts: 0, claimedAt: 0, createdAt: now, updatedAt: now, moderation: null, version: null };
+  jobs.set(id, job); queue.push(id); persist();
+  return id;
 }
 
 /** Checks a payload's files and writes them as a new version; throws with what's wrong. */
@@ -213,13 +225,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     if (raw.length > MAP_STROKES_MAX.bytes) return res.status(413).json({ error: "the drawing's strokes are too big to send" });
     const strokes = parseMapStrokes(body?.strokes);
     if (typeof strokes === "string") return res.status(400).json({ error: `strokes: ${strokes}` });
-    const id = `fmap-${crypto.randomBytes(5).toString("hex")}`, now = Date.now();
-    fs.mkdirSync(jobDir(id), { recursive: true });
-    fs.writeFileSync(path.join(jobDir(id), "drawing.png"), drawing);
-    fs.writeFileSync(path.join(jobDir(id), "markup.png"), markup);
-    fs.writeFileSync(path.join(jobDir(id), "strokes.json.gz"), zlib.gzipSync(JSON.stringify(strokes), { level: 9 }));
-    const job: MapJob = { id, owner: player.id, ownerName: player.name, name, description, status: "queued", stage: "waiting in line", error: null, blocked: false, attempts: 0, claimedAt: 0, createdAt: now, updatedAt: now, moderation: null, version: null };
-    jobs.set(id, job); queue.push(id); persist();
+    const id = queueMap(player, name, description, drawing, markup, strokes);
     res.json({ id });
   });
 
@@ -325,6 +331,24 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
       res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
     }
   });
+  // a map put back on a maker's account from its files (one deleted by mistake, kept by the worker): the token's
+  // holder only; it goes through the judges and the forge like any new map
+  api.post("/forge/map-jobs/import", (req, res) => {
+    if (!forgeAuth(req, res)) return;
+    const b = req.body as { owner?: unknown; ownerName?: unknown; name?: unknown; description?: unknown; drawing?: unknown; markup?: unknown; strokes?: unknown } | null;
+    const owner = typeof b?.owner === "string" ? b.owner : "", ownerName = typeof b?.ownerName === "string" ? b.ownerName : "";
+    const name = typeof b?.name === "string" ? b.name.trim().toUpperCase() : "";
+    const description = typeof b?.description === "string" ? b.description.trim() : "";
+    const drawing = typeof b?.drawing === "string" ? decodePng(b.drawing) : null;
+    const markup = typeof b?.markup === "string" ? decodePng(b.markup) : null;
+    const strokes = parseMapStrokes(b?.strokes);
+    if (!owner || !ownerName || !name || name.length > MAP_NAME_MAX || description.length > MAP_DESCRIPTION_MAX || !drawing || !markup || typeof strokes === "string") {
+      return res.status(400).json({ error: typeof strokes === "string" ? `strokes: ${strokes}` : "owner, ownerName, name, drawing, markup and strokes are required" });
+    }
+    const id = queueMap({ id: owner, name: ownerName }, name, description, drawing, markup, strokes);
+    res.json({ id });
+  });
+
   // a failure that was the site's fault: the token's holder sends it back for the maker
   api.post("/forge/map-jobs/:id/requeue", (req, res) => {
     if (!forgeAuth(req, res)) return;

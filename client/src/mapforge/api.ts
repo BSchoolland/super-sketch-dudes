@@ -3,7 +3,7 @@ import type { MapStrokes } from "../../../shared/map-strokes";
 
 /** A map the player drew, as the site describes it (server/map-forge.ts). */
 export interface MapEntry {
-  id: string; name: string;
+  id: string; name: string; description: string;
   status: "queued" | "judging" | "forging" | "ready" | "failed" | "blocked";
   stage: string | null; error: string | null;
   createdAt: number; updatedAt: number;

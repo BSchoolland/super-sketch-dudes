@@ -72,6 +72,18 @@ describe("map strokes", () => {
 });
 
 describe("map forge", () => {
+  it("the forge token's holder can put a map back on a maker's account from its files", async () => {
+    const s = await site(["dev-ben"]);
+    const body = { owner: "dev-ben", ownerName: "Ben", name: "default", description: "keep it boring", drawing: PNG, markup: PNG, strokes };
+    const ben = await s.signIn("Ben");
+    expect((await s.call("POST", "/forge/map-jobs/import", body, ben)).status).toBe(401);
+    const { id } = await (await s.call("POST", "/forge/map-jobs/import", body, s.worker)).json();
+    const mine = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps;
+    expect(mine).toMatchObject([{ id, name: "DEFAULT", status: "queued" }]);
+    // the queue is the module's own, shared with the next tests: leave it empty
+    expect((await s.call("DELETE", `/map-forge/${id}`, undefined, ben)).status).toBe(204);
+  });
+
   it("only map makers may submit; a map goes through judging and making to served files", async () => {
     const s = await site(["dev-ben"]);
     const kid = await s.signIn("Kid");
