@@ -113,7 +113,8 @@ export interface AgentResult { costUsd: number; text: string; sessionId: string 
  * One Opus session on `prompt` in the worktree, streamed to <dir>/session.jsonl, its tool calls logged and
  * turned into progress stages. A non-zero exit is a failure unless `finished()` says the work landed anyway.
  */
-export function runAgent(wt: string, prompt: string, dir: string, io: ForgeIO, finished: () => boolean): Promise<AgentResult> {
+export function runAgent(wt: string, prompt: string, dir: string, io: ForgeIO, finished: () => boolean, opts: AgentOptions = { timeoutMs: TIMEOUT_MS, stages: AGENT_STAGES, stageOf: fighterStage }): Promise<AgentResult> {
+  const { timeoutMs, stages, stageOf } = opts;
   // stream the session so the room sees what it's doing
   const log = fs.createWriteStream(path.join(dir, "session.jsonl"));
   const ledger = path.join(dir, "sheet-cost.jsonl");
@@ -122,22 +123,15 @@ export function runAgent(wt: string, prompt: string, dir: string, io: ForgeIO, f
     let buf = "", err = "", timedOut = false, costUsd = 0, text = "", sessionId = "", lost = "", reached = -1;
     // a background task finishing wakes the agent for another turn with its own result: the first one is the answer
     const results: string[] = [];
-    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, TIMEOUT_MS);
+    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
     const onLine = (line: string) => {
       log.write(line + "\n");
       let e: any; try { e = JSON.parse(line); } catch { return; }
       if (e.type === "assistant") for (const b of e.message?.content ?? []) {
         if (b.type === "tool_use") {
           const cmd = String(b.input?.command ?? b.input?.file_path ?? "");
-          // a tool counts when it runs, not when the agent greps or reads its source
-          const runs = (tool: string) => b.name === "Bash" && new RegExp(`tsx\\s+\\S*tools/${tool}\\b`).test(cmd);
-          // latest step first: one command often checks and then deploys
-          const stage = runs("deploy") ? "final checks and upload" : runs("check") ? "balance testing"
-            : /\.fighter\.js/.test(cmd) && b.name === "Write" ? "writing the fighter"
-            // the agent opening the cut-out cells means the drawing is done and it's on to the moves
-            : b.name === "Read" && /\/cells\//.test(cmd) ? "designing the moves"
-            : runs("sheet") ? "drawing the animation" : null;
-          const step = stage ? AGENT_STAGES.indexOf(stage) : -1;
+          const stage = stageOf(b.name, cmd);
+          const step = stage ? stages.indexOf(stage) : -1;
           // steps only move forward (a later look at the cells isn't a step back); the server no longer
           // having this job running (it gave it to someone else) stops the work
           if (stage && step > reached) {
@@ -154,13 +148,29 @@ export function runAgent(wt: string, prompt: string, dir: string, io: ForgeIO, f
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
     child.on("close", (code) => {
       clearTimeout(timer); log.end();
-      if (timedOut) return reject(new ForgeError(`the agent ran out of time (${TIMEOUT_MS / 60000} minutes)`));
+      if (timedOut) return reject(new ForgeError(`the agent ran out of time (${timeoutMs / 60000} minutes)`));
       if (lost) return reject(new Error(`the site stopped this job: ${lost}`));
       if (code !== 0 && !finished()) return reject(new Error(`agent exited ${code}: ${(err || text).trim().slice(-400)}`));
       resolve({ costUsd, text: results.length ? results.join("\n\n") : text, sessionId });
     });
     child.stdin.end(prompt);
   });
+}
+
+/** How long an agent may run, its progress stages in order, and which tool call puts it on which stage. */
+export interface AgentOptions { timeoutMs: number; stages: readonly string[]; stageOf(tool: string, cmd: string): string | null }
+
+/** A forge tool counts when it runs, not when the agent greps or reads its source. */
+export const runsTool = (tool: string, cmd: string, dir = "tools"): boolean => new RegExp(`tsx\\s+\\S*${dir}/${tool}\\b`).test(cmd);
+
+function fighterStage(tool: string, cmd: string): string | null {
+  const runs = (t: string) => tool === "Bash" && runsTool(t, cmd);
+  // latest step first: one command often checks and then deploys
+  return runs("deploy") ? "final checks and upload" : runs("check") ? "balance testing"
+    : /\.fighter\.js/.test(cmd) && tool === "Write" ? "writing the fighter"
+    // the agent opening the cut-out cells means the drawing is done and it's on to the moves
+    : tool === "Read" && /\/cells\//.test(cmd) ? "designing the moves"
+    : runs("sheet") ? "drawing the animation" : null;
 }
 
 function sheetCost(ledger: string): number {
