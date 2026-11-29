@@ -39,8 +39,16 @@ export function updatePlatforms(state: State, stage: Stage): void {
       continue;
     }
     state.platOffsets[i] = { dx, dy };
-    // carry riders
-    for (const f of state.fighters) if (f.grounded && f.platform === i) { f.x += dx - prev.dx; f.y += dy - prev.dy; }
+    for (const f of state.fighters) {
+      // carry riders
+      if (f.grounded && f.platform === i) { f.x += dx - prev.dx; f.y += dy - prev.dy; continue; }
+      // a top that rose past the feet of someone in the air above it lifts them to it, so landing (which looks from
+      // where the top is now) still catches them
+      if (f.grounded || f.ledge >= 0 || f.action === "dead" || f.action === "respawn" || prev.off) continue;
+      if (f.x < p.x1 + dx || f.x > p.x2 + dx) continue;
+      const was = topAt(p, f.x - prev.dx) + prev.dy, now = topAt(p, f.x - dx) + dy;
+      if (now < was && f.y <= was + 0.01 && f.y > now) f.y = now;
+    }
   }
 }
 

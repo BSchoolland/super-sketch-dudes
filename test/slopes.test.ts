@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { checkMap, newMapDoc, stageFromMap, type MapPiece } from "../shared/maps";
-import { cloneState, createMatch, hashState, step, type MatchConfig } from "../shared/sim";
+import { cloneState, createMatch, hashState, stageOf, step, type MatchConfig } from "../shared/sim";
 import { B, EMPTY_INPUT, type InputFrame } from "../shared/input";
 import { roster } from "../shared/fighters/index";
 import { cpuInput } from "../shared/cpu";
@@ -274,5 +274,37 @@ describe("a stage script that throws", () => {
     const b = snap!;
     for (let i = 11; i < 120; i++) { b.events.length = 0; step(b, b.fighters.map((f) => cpuInput(b, f.slot, 5))); }
     expect(hashState(b)).toBe(hashState(a));
+  });
+});
+
+describe("a platform rising into someone falling onto it", () => {
+  // a ledge that rises 300 and comes back every 120 frames (up to ~8 px a frame), over the ground
+  const LIFT: MapPiece = { kind: "platform", x: -200, y: -100, w: 400, motion: { kind: "line", dx: 0, dy: -300, period: 120, phase: 0 } };
+  const GROUND: MapPiece = { kind: "terrain", x: -1200, y: 400, w: 2400, h: 400 };
+  /** Where each drop (one per frame of the lift's cycle) ended up: the platform it landed on, or -1. */
+  function drops(solid: boolean, fast: boolean): string[] {
+    const missed: string[] = [];
+    for (let start = 0; start < 120; start++) {
+      const s = arena([GROUND, LIFT], 0);
+      // a building rising out of the street (Skyline's rebuild): a solid block moving the same way
+      if (solid) { const st = stageOf(s); st.platforms[1] = { ...st.platforms[1], solid: true, bottom: 100 }; }
+      const f = s.fighters[0];
+      run(s, start, EMPTY_INPUT);
+      f.x = 0; f.y = -480; f.vy = 0; f.grounded = false; f.platform = -1; f.action = "air";
+      let landed = -1;
+      for (let k = 0; k < 300 && landed < 0; k++) {
+        run(s, 1, inp(fast && k > 2 ? { y: 1 } : {}));
+        if (f.grounded) landed = f.platform;
+      }
+      if (landed !== 1) missed.push(`start ${start}: ${landed} at y ${f.y.toFixed(0)}`);
+    }
+    return missed;
+  }
+  it("a ledge catches them, however their fall lines up with its rise", () => {
+    expect(drops(false, false)).toEqual([]);
+  });
+  it("a solid block catches them, fast-falling or not", () => {
+    expect(drops(true, false)).toEqual([]);
+    expect(drops(true, true)).toEqual([]);
   });
 });
