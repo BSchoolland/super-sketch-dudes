@@ -1,3 +1,4 @@
+import { ensureStage } from "./mapforge/load";
 import type { DeviceId } from "./input/devices";
 import { previewApi } from "./preview";
 import type { SlotSource } from "./match";
@@ -35,6 +36,7 @@ export async function quickMatch(params: URLSearchParams, exit: () => Screen): P
     i === 0 ? (p1 === "cpu" ? { device: null, cpu } : { device: p1 as DeviceId, cpu: 0 })
     : i === 1 && p2 !== "cpu" ? { device: "kb2", cpu: 0 }
     : { device: null, cpu });
+  await ensureStage(params.get("stage") ?? "proving");
   const training = params.get("training") === "1";
   const make = (): VersusScreen => {
     const cfg = { stage: params.get("stage") ?? "proving", players: ids.map((id, i) => ({ fighter: id, cpu: sources[i].cpu })), rules: { stocks: Number(params.get("stocks") ?? 3), time: 0 }, seed: (Math.random() * 0xffffffff) >>> 0 };

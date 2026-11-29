@@ -9,6 +9,7 @@ import { at, type Skill } from "./cpu-skill";
 import { stageOf } from "./sim";
 import { canCross, crossing, legs, route, surfaceOn, surfaces, surfaceUnder, yAt, type Surface } from "./nav";
 import { topAt } from "./ground";
+import { SCRIPT_BROKEN } from "./stage-script";
 import type { Fighter, Hitbox, Move, Projectile, Stage, State } from "./types";
 
 export const profile = (f: Fighter): Profile => profileOf(defOf(f));
@@ -364,14 +365,29 @@ export function perceived(state: State, target: Fighter, sk: Skill): Fighter {
 }
 
 /**
+ * A CPU asking a stage's script something. CPU inputs are worked out outside the sim's step, so a script that throws
+ * here can't switch itself off (that would change the state off the step); the CPU just gets no answer, and says so.
+ */
+function cpuAsks<T>(state: State, ask: () => T, none: T): T {
+  if (state.stageVars[SCRIPT_BROKEN]) return none;
+  try {
+    return ask();
+  } catch (err) {
+    console.error(`stage script threw answering the CPU: ${err instanceof Error ? err.message : String(err)}`);
+    return none;
+  }
+}
+
+/**
  * A scripted stage says where it's about to hurt (a tree coming down, a plane leaving the screen): step out of it,
  * along the ground or up with a jump, toward the middle of the stage when that's no worse. Null when it's safe here
  * or the CPU doesn't notice in time.
  */
 export function stageDodge(state: State, f: Fighter, sk: Skill, stage: Stage): InputFrame | null {
-  const danger = stage.script?.danger;
-  if (!danger) return null;
-  const here = danger(state, f.x + f.vx * 8, f.y);
+  const script = stage.script;
+  if (!script?.danger) return null;
+  const danger = (x: number, y: number) => cpuAsks(state, () => script.danger!(state, x, y), 0);
+  const here = danger(f.x + f.vx * 8, f.y);
   if (!here || hash(state, f, 0xda9e, 20) % 100 >= at(sk, 30, 100)) return null;
   const main = mainBounds(state, stage, f.x, f.y);
   const mid = (main.x1 + main.x2) / 2, home = sign(mid - f.x) || 1;
@@ -381,7 +397,7 @@ export function stageDodge(state: State, f: Fighter, sk: Skill, stage: Stage): I
     { dir: -1, jump: false, x: f.x - 170, y: f.y },
     { dir: 1, jump: false, x: f.x + 170, y: f.y },
     ...(canJump ? [{ dir: home, jump: true, x: f.x + home * 150, y: f.y - 200 }] : []),
-  ].map((o) => ({ ...o, cost: danger(state, o.x, o.y) + off(o.x) + (o.dir === home ? 0 : 0.5) }));
+  ].map((o) => ({ ...o, cost: danger(o.x, o.y) + off(o.x) + (o.dir === home ? 0 : 0.5) }));
   options.sort((a, b) => a.cost - b.cost);
   const best = options[0];
   const out = blank();
@@ -393,10 +409,10 @@ export function stageDodge(state: State, f: Fighter, sk: Skill, stage: Stage): I
 
 /** Now and then, something of the stage's that can be broken is right there: hit it (a car, a tree trunk). */
 export function stageSwing(state: State, f: Fighter, sk: Skill, stage: Stage): InputFrame | null {
-  const targets = stage.script?.targets;
-  if (!targets || !f.grounded || hash(state, f, 0x5a1e, 30) % 100 >= at(sk, 8, 35)) return null;
+  const script = stage.script;
+  if (!script?.targets || !f.grounded || hash(state, f, 0x5a1e, 30) % 100 >= at(sk, 8, 35)) return null;
   const h = defOf(f).stats.height;
-  for (const t of targets(state, stage)) {
+  for (const t of cpuAsks(state, () => script.targets!(state, stage), [])) {
     const cx = (t.x1 + t.x2) / 2, cy = (t.y1 + t.y2) / 2;
     const reach = Math.abs(t.x2 - t.x1) / 2 + t.r + 70;
     if (Math.abs(cx - f.x) > reach || cy < f.y - h - t.r || cy > f.y + t.r) continue;

@@ -2,6 +2,7 @@ import { C } from "./config";
 import { cosDeg, sinDeg } from "./fixed";
 import { currentMove, defOf, grabLedge, hitWall, land, setAction } from "./fighter";
 import { fx } from "./fx";
+import { scripted } from "./stage-script";
 import { FLOOR_GRADE, gradeAt, steep, topAt, walkRun } from "./ground";
 import type { InputFrame } from "./input";
 import { STICK_RUN } from "./input";
@@ -25,7 +26,8 @@ export function updatePlatforms(state: State, stage: Stage): void {
   for (let i = 0; i < stage.platforms.length; i++) {
     const p = stage.platforms[i];
     const prev = state.platOffsets[i] ?? { dx: 0, dy: 0 };
-    const placed = stage.script?.place?.(state, stage, i) ?? null;
+    const script = stage.script;
+    const placed = script?.place ? scripted(state, "place", null, () => script.place!(state, stage, i)) : null;
     const { dx, dy } = placed ?? platformMotion(p, state.frame);
     if (placed?.off) {
       state.platOffsets[i] = { dx, dy, off: true };

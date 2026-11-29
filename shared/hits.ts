@@ -2,7 +2,7 @@ import { C } from "./config";
 import { cosDeg, sinDeg, atan2Deg } from "./fixed";
 import { currentMove, defOf, setAction, shieldBreak } from "./fighter";
 import type { Fighter, Hitbox, Projectile, State } from "./types";
-import type { StageBlow } from "./stage-script";
+import { scripted, type StageBlow } from "./stage-script";
 import { stages } from "./stages/index";
 
 export interface Capsule { x1: number; y1: number; x2: number; y2: number; r: number }
@@ -176,7 +176,7 @@ export function stageHit(state: State, v: Fighter, b: StageBlow): boolean {
 function hitStage(state: State): void {
   const stage = stages[state.stage], script = stage.script;
   if (!script?.targets || !script.hit) return;
-  const targets = script.targets(state, stage);
+  const targets = scripted(state, "targets", [], () => script.targets!(state, stage));
   if (!targets.length) return;
   for (const a of state.fighters) {
     if (a.action !== "attack" || a.hitlag > 0) continue;
@@ -190,7 +190,7 @@ function hitStage(state: State): void {
         state.stageVars[key] = a.moveInstance + 1;
         a.hitlag = Math.max(a.hitlag, Math.min(C.HITLAG_MAX, Math.floor(hb.damage * C.HITLAG_PER_DMG + C.HITLAG_BASE)));
         state.events.push({ t: "hit", frame: state.frame, attacker: a.slot, victim: -1, damage: hb.damage, kb: 0, x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2, fx: hb.fx ?? "hit", angle: hb.angle, facing: a.moveFacing });
-        script.hit(state, stage, t.id, a, hb, a.moveFacing);
+        scripted(state, "hit", undefined, () => script.hit!(state, stage, t.id, a, hb, a.moveFacing));
         break;
       }
     }
@@ -201,7 +201,7 @@ function hitStage(state: State): void {
       if (p.hitLog[`struck:${t.id}`] !== undefined || !capsuleCircle(t, p.x, p.y, p.hb.r)) continue;
       p.hitLog[`struck:${t.id}`] = state.frame;
       state.events.push({ t: "hit", frame: state.frame, attacker: p.owner, victim: -1, damage: p.hb.damage, kb: 0, x: p.x, y: p.y, fx: p.hb.fx ?? "hit", angle: p.hb.angle, facing: p.facing });
-      script.hit(state, stage, t.id, state.fighters[p.owner], p.hb, p.facing);
+      scripted(state, "hit", undefined, () => script.hit!(state, stage, t.id, state.fighters[p.owner], p.hb, p.facing));
       if (!p.hb.rehit) { p.dead = true; p.end = "hit"; }
       break;
     }

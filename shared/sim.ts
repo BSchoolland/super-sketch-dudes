@@ -1,4 +1,5 @@
 import { topAt } from "./ground";
+import { scripted, SCRIPT_BROKEN } from "./stage-script";
 import { settleBars, startBars } from "./bars";
 import { C } from "./config";
 import { hashNumbers } from "./fixed";
@@ -107,11 +108,13 @@ export function createMatch(cfg: MatchConfig): State {
     ended: false, winner: -1, suddenDeath: false, slowmo: 0, paused: false,
     // where the moving platforms are on frame 0, so the countdown shows them there
     platOffsets: stage.platforms.map((p) => platformMotion(p, 0)),
-    stageVars: stage.script?.init(stage) ?? {},
+    stageVars: {},
     inputs: cfg.players.map(() => cloneInput(EMPTY_INPUT)),
     seen: [],
   };
-  if (stage.script?.place) stage.platforms.forEach((_, i) => { const at = stage.script!.place!(state, stage, i); if (at) state.platOffsets[i] = at.off ? { dx: at.dx, dy: at.dy, off: true } : { dx: at.dx, dy: at.dy }; });
+  const script = stage.script;
+  if (script) state.stageVars = scripted(state, "init", { [SCRIPT_BROKEN]: 1 }, () => script.init(stage));
+  if (script?.place) stage.platforms.forEach((_, i) => { const at = scripted(state, "place", null, () => script.place!(state, stage, i)); if (at) state.platOffsets[i] = at.off ? { dx: at.dx, dy: at.dy, off: true } : { dx: at.dx, dy: at.dy }; });
   // start standing on whatever the spawn is on; a spawn over nothing drops in
   for (const f of state.fighters) {
     const i = stage.platforms.findIndex((p, k) => !state.platOffsets[k].off && f.x >= p.x1 && f.x <= p.x2 && Math.abs(topAt(p, f.x) - f.y) <= 1);
@@ -139,7 +142,8 @@ export function step(state: State, inputs: InputFrame[]): State {
   for (const f of state.fighters) stepFighter(state, f, input(f.slot), state.inputs[f.slot], stage);
   for (const f of state.fighters) stepPhysics(state, f, input(f.slot), stage);
   stepProjectiles(state, stage);
-  stage.script?.step?.(state, stage);
+  const script = stage.script;
+  if (script?.step) scripted(state, "step", undefined, () => script.step!(state, stage));
   resolveHits(state);
   endProjectiles(state, input);
   for (const f of state.fighters) settleBars(f);

@@ -9,10 +9,16 @@ import { surfaces, route, legs, surfaceOn } from "../shared/nav";
 import { stepProjectiles } from "../shared/physics";
 import type { State } from "../shared/types";
 import { stages } from "../shared/stages/index";
-import { landingAt } from "../shared/stages/skyisland";
+import { loadForgedDir } from "../shared/gen/map-files";
 import { loadAllHouse } from "./house";
 
-beforeAll(loadAllHouse);
+let landingAt: (dir: number) => { x: number; y: number };
+beforeAll(async () => {
+  await loadAllHouse();
+  // Sky Island is a forged map: its exemplar bundle, the same files the game and the forge read
+  const sky = await loadForgedDir(new URL("../client/public/forged/skyisland", import.meta.url).pathname, "skyisland");
+  landingAt = sky.shared.landingAt as typeof landingAt;
+});
 
 const ID = "map-5109e5a1d0";
 /** A match on a map made of `pieces` (the first is the ground); fighter 0 standing at `x`, fighter 1 parked out of the way. */
@@ -266,5 +272,36 @@ describe("stage targets", () => {
     stage.script!.hit!(s, stage, "tree", s.fighters[0], hb, 1);
     expect(() => stage.script!.hit!(s, stage, "tree", s.fighters[1], hb, -1)).not.toThrow();
     expect(s.stageVars.tree).toBe(1);
+  });
+});
+
+describe("a stage script that throws", () => {
+  it("switches itself off for the rest of the match instead of crashing it, the same on every client", async () => {
+    const src = `export default function make(api) {
+      return {
+        stage: { platforms: [{ x1: -600, x2: 600, y: 0, solid: true, bottom: 300 }], ledges: [], blast: { left: -1500, right: 1500, top: -1200, bottom: 800 },
+          camera: { left: -1300, right: 1300, top: -1000, bottom: 600, minWidth: 900 },
+          spawns: [{ x: -300, y: 0, facing: 1 }, { x: 300, y: 0, facing: -1 }, { x: -100, y: 0, facing: 1 }, { x: 100, y: 0, facing: -1 }], respawn: { x: 0, y: -500 } },
+        script: { init: () => ({ n: 0 }), step(state) { state.stageVars.n++; if (state.stageVars.n === 30) throw new Error("boom at 30"); } },
+      };
+    }`;
+    const { buildForgedStage } = await import("../shared/gen/map-load");
+    const { registerStage } = await import("../shared/stages/index");
+    const { stage } = await buildForgedStage("fmap-00000000b0", "BOOM", src);
+    registerStage(stage);
+    const a = createMatch({ stage: stage.id, seed: 2, players: [{ fighter: "rocket", cpu: 9 }, { fighter: "wizard", cpu: 9 }] });
+    const errors: string[] = [];
+    let snap: State | null = null;
+    for (let i = 0; i < 120; i++) {
+      a.events.length = 0;
+      step(a, a.fighters.map((f) => cpuInput(a, f.slot, 5)));
+      for (const e of a.events) if (e.t === "stageError") errors.push(e.error);
+      if (i === 10) snap = cloneState(a);
+    }
+    expect(errors).toEqual(["boom at 30"]);
+    expect(a.stageVars.n).toBe(30);
+    const b = snap!;
+    for (let i = 11; i < 120; i++) { b.events.length = 0; step(b, b.fighters.map((f) => cpuInput(b, f.slot, 5))); }
+    expect(hashState(b)).toBe(hashState(a));
   });
 });

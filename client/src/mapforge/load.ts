@@ -1,0 +1,89 @@
+import type { Stage, State } from "../../../shared/types";
+import { buildForgedStage, checkBundle, lintDrawSource, type MapBundle } from "../../../shared/gen/map-load";
+import { importGenerated } from "../../../shared/gen/load";
+import { registerStage, stages } from "../../../shared/stages/index";
+import type { Camera } from "../render/camera";
+import { makeKit, type Kit, type MapDrawer } from "./kit";
+
+/**
+ * Forged maps in the browser (docs/MAP-FORGE.md): fetch a bundle, build its stage (shared/gen/map-load.ts) and
+ * register it, load its art, and make its drawer from draw.js with the kit. The renderer asks `drawerOf(stage)`.
+ */
+const drawers = new Map<string, MapDrawer>();
+const loaded = new Map<string, Promise<Stage>>();
+
+/** Maps that ship with the game as forged bundles, by stage id. */
+export const SHIPPED_MAPS: Record<string, string> = { skyisland: "forged/skyisland/bundle.json" };
+
+export const drawerOf = (stage: Stage): MapDrawer | undefined => drawers.get(stage.id);
+
+function image(url: string): Promise<HTMLImageElement> {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => ok(img);
+    img.onerror = () => fail(new Error(`map art ${url} failed to load`));
+    img.src = url;
+  });
+}
+
+async function text(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} is HTTP ${res.status}`);
+  return res.text();
+}
+
+/**
+ * A draw module whose function throws is switched off for the rest of the session, said once in the console, and the
+ * stage falls back to plain pencil platforms (`drawerOf` returns nothing), so the match stays playable and readable.
+ */
+function guarded(id: string, d: MapDrawer): MapDrawer {
+  const off = (what: string, err: unknown) => {
+    console.error(`map ${id}: draw.js ${what} threw, drawing plain platforms instead:`, err);
+    drawers.delete(id);
+  };
+  return {
+    backdrop: d.backdrop && ((ctx: CanvasRenderingContext2D, cam: Camera, state: State, stage: Stage) => { ctx.save(); try { d.backdrop!(ctx, cam, state, stage); } catch (err) { off("backdrop", err); } finally { ctx.restore(); } }),
+    stage: (ctx, state, stage) => { ctx.save(); try { d.stage(ctx, state, stage); } catch (err) { off("stage", err); } finally { ctx.restore(); } },
+    front: d.front && ((ctx: CanvasRenderingContext2D, state: State, stage: Stage) => { ctx.save(); try { d.front!(ctx, state, stage); } catch (err) { off("front", err); } finally { ctx.restore(); } }),
+  };
+}
+
+/** Loads (once) the forged map at `bundleUrl` (relative to the game's base) under stage id `id`, and returns its stage. */
+export function loadForgedMap(bundleUrl: string, id?: string): Promise<Stage> {
+  const key = `${id ?? ""} ${bundleUrl}`;
+  let p = loaded.get(key);
+  if (!p) {
+    p = (async () => {
+      const base = new URL(bundleUrl, new URL(import.meta.env.BASE_URL, location.href));
+      const bundle = JSON.parse(await text(base.href)) as MapBundle;
+      const problems = checkBundle(bundle);
+      if (problems.length) throw new Error(`${bundleUrl}: ${problems.join("; ")}`);
+      const stageId = id ?? bundle.id;
+      const at = (rel: string) => new URL(rel, base).href;
+      const [stageSrc, drawSrc] = await Promise.all([text(at(bundle.stage)), text(at(bundle.draw))]);
+      const { stage, shared } = await buildForgedStage(stageId, bundle.name, stageSrc);
+      const art: Record<string, unknown> = {};
+      await Promise.all(bundle.art.map(async (rel) => {
+        art[rel] = /\.json$/i.test(rel) ? JSON.parse(await text(at(rel))) : await image(at(rel));
+      }));
+      const make = await importGenerated<(kit: Kit) => MapDrawer>(drawSrc, lintDrawSource, "draw.js");
+      const drawer = make(makeKit(Object.freeze(art), Object.freeze(shared)));
+      if (!drawer || typeof drawer.stage !== "function") throw new Error("draw.js make(kit) must return { stage, backdrop?, front? }");
+      if (stages[stageId] && stages[stageId] !== stage) delete stages[stageId];
+      registerStage(stage);
+      drawers.set(stageId, guarded(stageId, drawer));
+      return stage;
+    })();
+    loaded.set(key, p);
+    p.catch(() => loaded.delete(key));
+  }
+  return p;
+}
+
+/** Makes sure stage `id` can be played: a built-in stage already is; a shipped forged map gets loaded. */
+export async function ensureStage(id: string): Promise<void> {
+  if (stages[id] && (!SHIPPED_MAPS[id] || drawers.has(id))) return;
+  const url = SHIPPED_MAPS[id];
+  if (!url) throw new Error(`unknown stage ${id}`);
+  await loadForgedMap(url, id);
+}

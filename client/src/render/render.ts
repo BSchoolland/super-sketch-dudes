@@ -11,6 +11,7 @@ import { drawSprite, FLOOR_ANIMS, prepareCards, restOnFloor, stillSprites } from
 import { cellFor } from "../../../shared/gen/sprite";
 import type { FighterDef, Look, Pose } from "../../../shared/types";
 import { drawBackdrop, drawShadow, drawStage } from "./stage";
+import { drawerOf } from "../mapforge/load";
 import { ART_THEMES, drawStageArt, stageArt } from "./stageart";
 import { createHud, drawHud, fighterColors, type HudState } from "./hud";
 import { drawStrikes, inWindup } from "./strikes";
@@ -141,7 +142,7 @@ export class Renderer {
     ctx.save();
     const art = stageArt(stage);
     if (art) drawStageArt(ctx, art, state, stage, this.cam, this.chrome);
-    else if (this.chrome) drawBackdrop(ctx, stage, this.cam);
+    else if (this.chrome) drawBackdrop(ctx, stage, this.cam, state);
     ctx.save();
     this.cam.apply(ctx);
     if (!art) drawStage(ctx, state, stage);
@@ -175,6 +176,7 @@ export class Renderer {
     for (const f of order) if (f.action === "attack") {
       if (!this.drawMoveArt(ctx, f, interp[f.slot], "front")) drawStrikes(ctx, f, interp[f.slot], this.colors[f.slot] ?? "#fff", this.time);
     }
+    drawerOf(stage)?.front?.(ctx, state, stage);
     this.fx.drawWorld(ctx);
     if (this.showHitboxes) this.drawBoxes(ctx, state);
     ctx.restore();

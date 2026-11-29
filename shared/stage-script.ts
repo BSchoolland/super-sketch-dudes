@@ -36,3 +36,22 @@ export interface StageBlow {
   growth: number;
   fx?: string;
 }
+
+/** Set in stageVars on the frame a stage's script threw: from then on the script is off for the rest of the match. */
+export const SCRIPT_BROKEN = "$broken";
+
+/**
+ * Runs one call into a stage's script. A script that throws is switched off for the rest of the match, the stage
+ * standing still where it is, with a `stageError` event so the screen can say so: the same on every client, since
+ * they all run the same script on the same state, so online play stays in step. `fallback` is the answer meanwhile.
+ */
+export function scripted<T>(state: State, what: string, fallback: T, call: () => T): T {
+  if (state.stageVars[SCRIPT_BROKEN]) return fallback;
+  try {
+    return call();
+  } catch (err) {
+    state.stageVars[SCRIPT_BROKEN] = state.frame + 1;
+    state.events.push({ t: "stageError", frame: state.frame, what, error: err instanceof Error ? err.message : String(err) });
+    return fallback;
+  }
+}

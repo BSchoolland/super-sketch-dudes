@@ -1,12 +1,16 @@
 // Four CPU matches on a scripted stage, headless, with a tally of what its script did. Usage: npx tsx scripts/stage-survey.ts <stage id>
+import { loadForgedDir } from "../shared/gen/map-files";
 import { createMatch, hashState, step } from "../shared/sim";
 import { cpuInput } from "../shared/cpu";
 import { HOUSE_ROSTER } from "../shared/house";
 import { loadAllHouse } from "../test/house";
 await loadAllHouse();
+// a forged map: give its folder (e.g. client/public/forged/skyisland) instead of a stage id
+const arg = process.argv[2] ?? "skyisland";
+const stageId = arg.includes("/") ? (await loadForgedDir(arg, "survey")).stage.id : arg;
 const ids = HOUSE_ROSTER.map((h) => h.id);
 for (const seed of [1, 2, 3]) {
-  const s = createMatch({ stage: process.argv[2] ?? "skyisland", seed, players: [0, 1, 2, 3].map((j) => ({ fighter: ids[(seed + j) % ids.length], cpu: 9 })), rules: { stocks: 3, time: 0 } } as never);
+  const s = createMatch({ stage: stageId, seed, players: [0, 1, 2, 3].map((j) => ({ fighter: ids[(seed + j) % ids.length], cpu: 9 })), rules: { stocks: 3, time: 0 } } as never);
   const log: Record<string, number> = {};
   let prev = { ...s.stageVars }, onPlane = 0, onLog = 0, onBranch = 0, onSlope = 0;
   for (let i = 0; i < 18000 && !s.ended; i++) {

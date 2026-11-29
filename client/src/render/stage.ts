@@ -4,7 +4,7 @@ import type { Camera } from "./camera";
 import { VIEW_H, VIEW_W } from "./camera";
 import { drawPaper, hatch, inkArc, inkLine, inkPath, inkRect, ICE, INK, PAD, PAPER, PENCIL, noise } from "./paper";
 import type { Platform } from "../../../shared/types";
-import { drawSkyBackdrop, drawSkyIsland } from "./skyisland";
+import { drawerOf } from "../mapforge/load";
 import { drawOverpass } from "./overpass";
 import { drawBackdropDoodles, drawStageDecor, SPRING } from "./stagedecor";
 
@@ -40,8 +40,9 @@ function building(i: number, depth: number, scale: number) {
   return b;
 }
 
-export function drawBackdrop(ctx: CanvasRenderingContext2D, stage: Stage, cam: Camera): void {
-  if (stage.theme === "skyisland") { drawSkyBackdrop(ctx, cam); return; }
+export function drawBackdrop(ctx: CanvasRenderingContext2D, stage: Stage, cam: Camera, state: State): void {
+  const forged = drawerOf(stage);
+  if (forged?.backdrop) { forged.backdrop(ctx, cam, state, stage); return; }
   const seen = cam.seen();
   ctx.save();
   ctx.translate(seen.x1, seen.y1);
@@ -81,7 +82,8 @@ export function drawBackdrop(ctx: CanvasRenderingContext2D, stage: Stage, cam: C
 }
 
 export function drawStage(ctx: CanvasRenderingContext2D, state: State, stage: Stage): void {
-  if (stage.theme === "skyisland") { drawSkyIsland(ctx, state, stage); return; }
+  const forged = drawerOf(stage);
+  if (forged) { forged.stage(ctx, state, stage); return; }
   if (stage.theme === "overpass") { drawOverpass(ctx, state, stage); return; }
   drawStageDecor(ctx, state, stage);
   stage.platforms.forEach((p, i) => {
