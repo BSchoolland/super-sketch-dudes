@@ -25,11 +25,8 @@ const STANCE = {
   lenient: "leniently, the character is from someone I'd give the benefit of the doubt to",
 };
 
-const prompt = (stance: keyof typeof STANCE, name: string): string => `I got a suggestion to add this character to a fighting game.  If this passes the character will be automatically added by a coding agent as a playable community character (one of hundreds that already exist).  Take a look at the art they submitted (drawing.png, open it with the Read tool) and the name.  I need you to check whether the character is okay to add or not.  You should judge pretty ${STANCE[stance]}.
-
-Name: ${name ? `"${name}"` : "(none given)"}
-
-Here's a list of things that are to be blocked.
+/** What both judges block, for a character or a map, and how they answer. */
+const RULES = `Here's a list of things that are to be blocked.
 
 Inappropriate drawings: sneaky inclusion included e.g. a "smiley face with big round eyes and a really long nose" clearly intended to get past moderation.
 But the following type of things are okay, and do not trigger the above flag: A poop emoji, an all yellow stick figure, etc.
@@ -48,6 +45,25 @@ Record your answer by running exactly one of these (./verdict is the only comman
 ./verdict language "<reasoning>"
 ./verdict gore "<reasoning>"
 ./verdict other "<reasoning>"`;
+
+const prompt = (stance: keyof typeof STANCE, name: string): string => `I got a suggestion to add this character to a fighting game.  If this passes the character will be automatically added by a coding agent as a playable community character (one of hundreds that already exist).  Take a look at the art they submitted (drawing.png, open it with the Read tool) and the name.  I need you to check whether the character is okay to add or not.  You should judge pretty ${STANCE[stance]}.
+
+Name: ${name ? `"${name}"` : "(none given)"}
+
+${RULES}`;
+
+const MAP_STANCE = {
+  harsh: "harshly, we really don't want bad maps getting through",
+  lenient: "leniently, the map is from someone I'd give the benefit of the doubt to",
+};
+
+/** A map: its drawing with the maker's notes over it (drawing.png), its name, and every note's text. */
+const mapPrompt = (stance: keyof typeof MAP_STANCE, name: string, notes: string[]): string => `Someone drew a map (a stage) for my fighting game.  If this passes it will be built by a coding agent into a playable stage, and everyone who plays it sees it; a lot of the players are high schoolers.  Take a look at what they submitted (drawing.png, open it with the Read tool): the map's drawing, with the maker's notes to the builder drawn and written over it (usually in red; the notes aren't shown in the game, but judge them too).  I need you to check whether the map is okay to add or not.  You should judge pretty ${MAP_STANCE[stance]}.
+
+Name: ${name ? `"${name}"` : "(none given)"}
+Notes written on it: ${notes.length ? notes.map((n) => `"${n}"`).join(", ") : "(none)"}
+
+${RULES}`;
 
 const NAME_STANCE = {
   harsh: "harshly, we really don't want bad names getting through",
@@ -129,6 +145,13 @@ export async function moderate(drawing: string, name: string, dir: string): Prom
 /** Both judges on a name a player asked to go by; `dir` keeps their sessions. */
 export async function moderateName(name: string, dir: string): Promise<Judgements<NameVerdict>> {
   const run = (stance: "harsh" | "lenient") => judge({ stance, prompt: namePrompt(stance, name), verdicts: NAME_VERDICTS, dir, timeoutMs: NAME_TIMEOUT_MS }, (f) => f());
+  const [harsh, lenient] = await Promise.all([run("harsh"), run("lenient")]);
+  return { harsh, lenient };
+}
+
+/** Both judges on a map: its drawing with the notes over it, its name and the notes' text. */
+export async function moderateMap(markup: string, name: string, notes: string[], dir: string): Promise<Judgements> {
+  const run = (stance: "harsh" | "lenient") => judge({ stance, prompt: mapPrompt(stance, name, notes), verdicts: VERDICTS, dir, drawing: markup, timeoutMs: TIMEOUT_MS }, slot);
   const [harsh, lenient] = await Promise.all([run("harsh"), run("lenient")]);
   return { harsh, lenient };
 }
