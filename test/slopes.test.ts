@@ -1,0 +1,270 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { checkMap, newMapDoc, stageFromMap, type MapPiece } from "../shared/maps";
+import { cloneState, createMatch, hashState, step, type MatchConfig } from "../shared/sim";
+import { B, EMPTY_INPUT, type InputFrame } from "../shared/input";
+import { roster } from "../shared/fighters/index";
+import { cpuInput } from "../shared/cpu";
+import { FLOOR_GRADE, gradeAt, topAt, walkRun, walkRuns } from "../shared/ground";
+import { surfaces, route, legs, surfaceOn } from "../shared/nav";
+import { stepProjectiles } from "../shared/physics";
+import type { State } from "../shared/types";
+import { stages } from "../shared/stages/index";
+import { landingAt } from "../shared/stages/skyisland";
+import { loadAllHouse } from "./house";
+
+beforeAll(loadAllHouse);
+
+const ID = "map-5109e5a1d0";
+/** A match on a map made of `pieces` (the first is the ground); fighter 0 standing at `x`, fighter 1 parked out of the way. */
+function arena(pieces: MapPiece[], x: number, park = -100000): State {
+  const d = newMapDoc(ID, "x", "X", "SLOPES", 1);
+  d.pieces = pieces;
+  d.spawns = d.spawns.map((s) => ({ ...s, x: pieces[0].x + 40, y: topAt(stageFromMap(d).platforms[0], pieces[0].x + 40) }));
+  const cfg: MatchConfig = { stage: ID, map: d, players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 };
+  const s = createMatch(cfg);
+  const f = s.fighters[0];
+  f.x = x; f.y = topAt(stageFromMap(d).platforms[0], x);
+  if (park > -100000) s.fighters[1].x = park;
+  else { s.fighters[1].stocks = 0; s.fighters[1].action = "dead"; }
+  return s;
+}
+const inp = (p: Partial<InputFrame>): InputFrame => ({ ...EMPTY_INPUT, ...p });
+const run = (s: State, frames: number, input: InputFrame, watch?: (f: State["fighters"][0]) => void) => { for (let i = 0; i < frames; i++) { s.events.length = 0; step(s, [input, EMPTY_INPUT]); watch?.(s.fighters[0]); } };
+
+/** A hill: flat, up 30° to a plateau, down 30° and flat again, on a 2400-wide block. */
+const HILL: MapPiece = { kind: "terrain", x: -1200, y: 0, w: 2400, h: 600, top: [[0, 0], [700, 0], [1000, -173], [1400, -173], [1700, 0], [2400, 0]] };
+
+describe("ground geometry", () => {
+  const p = stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0];
+  it("tops interpolate between points and clamp at the ends", () => {
+    expect(topAt(p, -1200)).toBe(0);
+    expect(topAt(p, -350)).toBeCloseTo(-86.5, 5);
+    expect(topAt(p, 0)).toBe(-173);
+    expect(topAt(p, 5000)).toBe(0);
+    expect(p.y).toBe(-173);
+  });
+  it("grade at a bend is the side you're heading", () => {
+    expect(gradeAt(p, -500, 1)).toBeCloseTo(-173 / 300, 6);
+    expect(gradeAt(p, -500, -1)).toBe(0);
+  });
+  it("a wall too steep to stand on splits the top into walkable runs", () => {
+    const cliff = stageFromMap({ ...newMapDoc(ID, "x", "X", "C", 1), pieces: [{ kind: "terrain", x: 0, y: 0, w: 1000, h: 500, top: [[0, 0], [400, 0], [420, -200], [1000, -200]] }] }).platforms[0];
+    expect(walkRuns(cliff)).toEqual([{ x1: 0, x2: 400 }, { x1: 420, x2: 1000 }]);
+    expect(walkRun(cliff, 100)).toMatchObject({ x2: 400, wallR: true });
+    expect(walkRun(cliff, 700)).toMatchObject({ x1: 420, wallL: false });
+    expect(200 / 20).toBeGreaterThan(FLOOR_GRADE);
+  });
+  it("maps check their sloped tops", () => {
+    const d = newMapDoc(ID, "x", "X", "M", 1);
+    d.pieces = [{ ...HILL, top: [[0, 0], [10, 700]] }];
+    expect(checkMap(d).join(" ")).toMatch(/runs from dx 0 to the piece's width/);
+    d.pieces = [{ ...HILL, top: [[0, 0], [700, 0], [600, -10], [2400, 0]] }];
+    expect(checkMap(d).join(" ")).toMatch(/left to right/);
+    d.pieces = [HILL];
+    expect(checkMap(d)).toEqual([]);
+  });
+});
+
+describe("walking on slopes", () => {
+  it("walks up and over a hill without leaving the ground, feet on the surface all the way", () => {
+    const s = arena([HILL], -800);
+    const f = s.fighters[0];
+    let air = 0, off = 0;
+    run(s, 240, inp({ x: 100 }), (g) => { if (!g.grounded) air++; off = Math.max(off, Math.abs(g.y - topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0], g.x))); });
+    expect(f.x).toBeGreaterThan(350);
+    expect(air).toBe(0);
+    expect(off).toBeLessThan(0.001);
+  });
+  it("ground speed is along the slope: climbing covers less ground per frame than running flat", () => {
+    const flat = arena([HILL], -1100), hill = arena([HILL], -480);
+    run(flat, 40, inp({ x: 100 })); run(hill, 40, inp({ x: 100 }));
+    const f = flat.fighters[0], h = hill.fighters[0];
+    run(flat, 10, inp({ x: 100 })); run(hill, 10, inp({ x: 100 }));
+    expect(Math.abs(h.vx)).toBeCloseTo(Math.abs(f.vx), 3);
+    // same speed, but on the slope each frame's x step is shortened by cos 30°
+    const fx0 = f.x, hx0 = h.x;
+    run(flat, 1, inp({ x: 100 })); run(hill, 1, inp({ x: 100 }));
+    expect((h.x - hx0) / (f.x - fx0)).toBeCloseTo(300 / Math.sqrt(300 * 300 + 173 * 173), 2);
+  });
+  it("lands on a slope where its feet cross it, and stands there", () => {
+    const s = arena([HILL], -350);
+    const f = s.fighters[0];
+    f.grounded = false; f.platform = -1; f.action = "air"; f.y = -400; f.vy = 0;
+    run(s, 60, EMPTY_INPUT);
+    expect(f.grounded).toBe(true);
+    expect(f.y).toBeCloseTo(topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0], f.x), 6);
+  });
+  it("running up a slope fast and hopping doesn't sink into it", () => {
+    const s = arena([HILL], -700);
+    const f = s.fighters[0];
+    let below = 0;
+    const hill = stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0];
+    run(s, 20, inp({ x: 100 }));
+    run(s, 80, inp({ x: 100, b: B.JUMP }), (g) => { if (g.y > topAt(hill, g.x) + 0.5) below++; });
+    expect(below).toBe(0);
+  });
+  it("a wall too steep to climb stops a walker; a jump gets over it", () => {
+    const cliff: MapPiece = { kind: "terrain", x: -600, y: 0, w: 1400, h: 500, top: [[0, 0], [700, 0], [710, -120], [1400, -120]] };
+    const s = arena([cliff], -100);
+    const f = s.fighters[0];
+    run(s, 80, inp({ x: 100 }));
+    expect(f.grounded).toBe(true);
+    expect(f.x).toBeCloseTo(100, 3);
+    run(s, 6, inp({ x: 100, b: B.JUMP }));
+    run(s, 100, inp({ x: 100 }));
+    expect(f.grounded).toBe(true);
+    expect(f.y).toBe(-120);
+  });
+  it("too steep to stand on: it slides down, never stopping on the face", () => {
+    const spire: MapPiece = { kind: "terrain", x: -600, y: 0, w: 1200, h: 500, top: [[0, 0], [500, 0], [600, -300], [700, 0], [1200, 0]] };
+    const s = arena([spire], -100);
+    const f = s.fighters[0];
+    f.grounded = false; f.platform = -1; f.action = "air"; f.x = -30; f.y = -280; f.vy = 0; f.vx = 0;
+    run(s, 90, EMPTY_INPUT);
+    expect(f.grounded).toBe(true);
+    expect(f.y).toBe(0);
+    expect(f.x).toBeLessThan(-100);
+  });
+  it("a tumble off a slope bounces the way the slope faces", () => {
+    const ramp: MapPiece = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, -800 * 0.5774 * 2]] };
+    const s = arena([ramp], 0);
+    const f = s.fighters[0];
+    const top = topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "R", 1), pieces: [ramp] }).platforms[0], 0);
+    f.grounded = false; f.platform = -1; f.action = "tumble"; f.hitstun = 60; f.frame = 2; f.techWindow = 0; f.x = 0; f.y = top - 30; f.vx = 0; f.vy = 25;
+    run(s, 2, EMPTY_INPUT);
+    // the slope rises to the right, so a straight drop onto it bounces up and to the left
+    expect(f.vy).toBeLessThan(0);
+    expect(f.vx).toBeLessThan(-5);
+  });
+  it("a bouncing shot comes off a slope at its angle", () => {
+    const ramp: MapPiece = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, -924]] };
+    const s = arena([ramp], -700);
+    const top = topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "R", 1), pieces: [ramp] }).platforms[0], 0);
+    s.projectiles.push({ id: 1, owner: 0, from: 0, kind: "ball", x: 0, y: top - 5, vx: 0, vy: 10, age: 0, life: 99, facing: 1, hb: { frames: [0, 99], x: 0, y: 0, r: 10, damage: 1, angle: 0, base: 0, growth: 0 }, hitLog: {}, reflected: 0, dead: false, data: { bounce: 3 } } as never);
+    const p = s.projectiles[0];
+    stepProjectiles(s, stageFromMap({ ...newMapDoc(ID, "x", "X", "R", 1), pieces: [ramp] }));
+    expect(p.vy).toBeLessThan(0);
+    expect(p.vx).toBeLessThan(0);
+  });
+});
+
+describe("CPUs on slopes", () => {
+  it("splits a cliffed top into two surfaces and routes up the cliff with a jump", () => {
+    const cliff: MapPiece = { kind: "terrain", x: -600, y: 0, w: 1400, h: 500, top: [[0, 0], [700, 0], [710, -120], [1400, -120]] };
+    const s = arena([cliff], -100);
+    const st = stageFromMap({ ...newMapDoc(ID, "x", "X", "C", 1), pieces: [cliff] });
+    const surfs = surfaces(s, st);
+    expect(surfs).toHaveLength(2);
+    const path = route(surfs, surfaceOn(surfs, 0, -100)!, surfaceOn(surfs, 0, 400)!, legs(s.fighters[0], st));
+    expect(path?.map((p) => p.id)).toEqual([0, 1]);
+  });
+  it("a CPU climbs a cliff to reach its target on top", () => {
+    const cliff: MapPiece = { kind: "terrain", x: -900, y: 0, w: 1800, h: 500, top: [[0, 0], [900, 0], [910, -150], [1800, -150]] };
+    const s = arena([cliff], -500, 500);
+    const v = s.fighters[1];
+    v.y = -150; v.grounded = true; v.platform = 0; v.action = "idle";
+    let up = false;
+    for (let i = 0; i < 600 && !up; i++) {
+      s.events.length = 0;
+      step(s, [cpuInput(s, 0, 5), EMPTY_INPUT]);
+      v.x = 500; v.y = -150; v.percent = 0;
+      if (s.fighters[0].grounded && s.fighters[0].x > 20) up = true;
+    }
+    expect(up).toBe(true);
+  });
+});
+
+describe("Sky Island (a scripted stage)", () => {
+  const sky = (seed = 3) => createMatch({ stage: "skyisland", seed, players: ["rocket", "wizard", "woodstove", "slugbert"].map((fighter) => ({ fighter, cpu: 9 })), rules: { stocks: 3, time: 0 } });
+  it("plays the same from a clone, stage state and all", () => {
+    const a = sky();
+    let snap: State | null = null;
+    for (let i = 0; i < 3000; i++) { a.events.length = 0; step(a, a.fighters.map((f) => cpuInput(a, f.slot, 5))); if (i === 1499) snap = cloneState(a); }
+    const b = snap!;
+    for (let i = 1500; i < 3000; i++) { b.events.length = 0; step(b, b.fighters.map((f) => cpuInput(b, f.slot, 5))); }
+    expect(hashState(b)).toBe(hashState(a));
+    expect(b.stageVars).toEqual(a.stageVars);
+  });
+  it("chopping the tree drops whoever stands in its branches, and it falls away from the chopper", () => {
+    const s = sky();
+    for (let i = 0; i < 30; i++) step(s, s.fighters.map(() => EMPTY_INPUT));
+    const f = s.fighters[3];
+    f.x = -220; f.y = -330; f.vx = 0; f.vy = 0; f.grounded = true; f.platform = 5; f.action = "idle";
+    s.stageVars.treeHp = 1;
+    const hitter = s.fighters[0];
+    hitter.x = -150;
+    const stage = stages.skyisland;
+    stage.script!.hit!(s, stage, "tree", hitter, { frames: [1, 1], x: 0, y: 0, r: 1, damage: 5, angle: 0, base: 0, growth: 0 }, 1);
+    expect(s.stageVars.tree).toBe(1);
+    expect(s.stageVars.treeDir).toBe(1);
+    step(s, s.fighters.map(() => EMPTY_INPUT));
+    expect(f.grounded).toBe(false);
+    expect(s.platOffsets[5].off).toBe(true);
+  });
+  it("a felled tree lands with a blast, is scenery while it lies, then regrows its branches", () => {
+    const s = sky();
+    s.stageVars.tree = 1; s.stageVars.treeT = s.frame; s.stageVars.treeDir = 1;
+    // someone under where the canopy comes down
+    const f = s.fighters[2];
+    const at = landingAt(1);
+    let shook = false, blows = 0;
+    for (let i = 0; i < 90; i++) {
+      if (s.stageVars.tree === 1) { f.x = at.x; f.y = at.y; f.vx = 0; f.vy = 0; f.grounded = true; f.platform = 0; f.action = "idle"; f.hitlag = 0; f.pending = null; f.invuln = 0; }
+      s.events.length = 0;
+      step(s, s.fighters.map(() => EMPTY_INPUT));
+      if (s.events.some((e) => e.t === "fx" && e.kind === "shake")) shook = true;
+      blows += s.events.filter((e) => e.t === "hit" && e.attacker === -1 && e.victim === f.slot).length;
+    }
+    expect(s.stageVars.tree).toBe(2);
+    expect(shook).toBe(true);
+    // flattened once: by the falling canopy or by the landing, not both
+    expect(blows).toBe(1);
+    // nothing of the felled tree to stand on: the stage's platforms are the island, the branches (gone) and the plane
+    expect(stages.skyisland.platforms).toHaveLength(9);
+    expect([5, 6, 7].every((i) => s.platOffsets[i].off)).toBe(true);
+    for (let i = 0; i < 900 + 45 + 600 + 5; i++) { s.events.length = 0; step(s, s.fighters.map(() => EMPTY_INPUT)); }
+    expect(s.stageVars.tree).toBe(0);
+    expect(s.platOffsets[5].off).toBeFalsy();
+  });
+});
+
+
+describe("Overpass (traffic)", () => {
+  const over = (seed = 4) => createMatch({ stage: "overpass", seed, players: ["rocket", "wizard", "woodstove", "slugbert"].map((fighter) => ({ fighter, cpu: 9 })), rules: { stocks: 3, time: 0 } });
+  it("plays the same from a clone, traffic and all", () => {
+    const a = over();
+    let snap: State | null = null;
+    for (let i = 0; i < 2400; i++) { a.events.length = 0; step(a, a.fighters.map((f) => cpuInput(a, f.slot, 5))); if (i === 1199) snap = cloneState(a); }
+    const b = snap!;
+    for (let i = 1200; i < 2400; i++) { b.events.length = 0; step(b, b.fighters.map((f) => cpuInput(b, f.slot, 5))); }
+    expect(hashState(b)).toBe(hashState(a));
+  });
+  it("a car hit enough crashes, explodes and launches whoever is close", () => {
+    const s = over();
+    let i = 0;
+    while (!s.stageVars.v0 && i++ < 2000) step(s, s.fighters.map(() => EMPTY_INPUT));
+    expect(s.stageVars.v0).toBe(1);
+    const stage = stages.overpass;
+    s.stageVars.v0x = 0;
+    stage.script!.hit!(s, stage, "v0", s.fighters[0], { frames: [1, 1], x: 0, y: 0, r: 1, damage: 99, angle: 0, base: 0, growth: 0 }, 1);
+    expect(s.stageVars.v0).toBe(2);
+    const near = s.fighters[1];
+    for (let k = 0; k < 60 && s.stageVars.v0 !== 3; k++) {
+      near.x = s.stageVars.v0x + 60; near.y = topAt(stage.platforms[1], near.x); near.grounded = true; near.platform = 1; near.action = "idle"; near.percent = 0;
+      step(s, s.fighters.map(() => EMPTY_INPUT));
+    }
+    expect(s.stageVars.v0).toBe(3);
+    expect(near.percent).toBeGreaterThan(15);
+  });
+});
+
+describe("stage targets", () => {
+  it("two blows on the tree in the frame it falls don't break anything", () => {
+    const s = createMatch({ stage: "skyisland", seed: 1, players: [{ fighter: "rocket" }, { fighter: "wizard" }] });
+    const stage = stages.skyisland;
+    const hb = { frames: [1, 1] as [number, number], x: 0, y: 0, r: 1, damage: 99, angle: 0, base: 0, growth: 0 };
+    stage.script!.hit!(s, stage, "tree", s.fighters[0], hb, 1);
+    expect(() => stage.script!.hit!(s, stage, "tree", s.fighters[1], hb, -1)).not.toThrow();
+    expect(s.stageVars.tree).toBe(1);
+  });
+});
