@@ -8,7 +8,7 @@ import { FLOOR_GRADE, gradeAt, topAt, walkRun, walkRuns } from "../shared/ground
 import { surfaces, route, legs, surfaceOn } from "../shared/nav";
 import { stepProjectiles } from "../shared/physics";
 import type { State } from "../shared/types";
-import { stages } from "../shared/stages/index";
+import { stageList, stages } from "../shared/stages/index";
 import { loadForgedDir } from "../shared/gen/map-files";
 import { loadAllHouse } from "./house";
 
@@ -321,5 +321,43 @@ describe("the drawn maps in the stage select", () => {
       }
       expect(hashState(a), id).toBe(hashState(b));
     }
+  });
+});
+
+describe("a platform dropping away under someone", () => {
+  const GROUND: MapPiece = { kind: "terrain", x: -1200, y: 600, w: 2400, h: 400 };
+  /** Stands fighter 0 on a ledge that sinks 400 and back every `period` frames; whether it stays on all the way down. */
+  function ride(period: number): { stayed: boolean; lowest: number } {
+    const s = arena([GROUND, { kind: "platform", x: -200, y: -100, w: 400, motion: { kind: "line", dx: 0, dy: 400, period, phase: 0 } }], 0);
+    const f = s.fighters[0];
+    f.x = 0; f.y = -100; f.grounded = true; f.platform = 1; f.vy = 0; f.action = "idle";
+    let stayed = true, lowest = -Infinity;
+    run(s, period / 2, EMPTY_INPUT, (g) => { if (!(g.grounded && g.platform === 1)) stayed = false; lowest = Math.max(lowest, g.y); });
+    return { stayed, lowest };
+  }
+  it("a slow one carries its rider down", () => {
+    expect(ride(600).stayed).toBe(true);
+  });
+  it("one that drops faster than they can fall leaves them in the air, falling after it", () => {
+    const r = ride(24);
+    expect(r.stayed).toBe(false);
+  });
+
+  it("every moving platform on the built-in stages keeps its riders all the way round", () => {
+    const lost: string[] = [];
+    for (const stage of stageList) {
+      stage.platforms.forEach((p, i) => {
+        if (!p.motion) return;
+        const s = createMatch({ stage: stage.id, players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 });
+        s.fighters[1].stocks = 0; s.fighters[1].action = "dead";
+        const f = s.fighters[0], o = s.platOffsets[i];
+        f.x = (p.x1 + p.x2) / 2 + o.dx; f.y = topAt(p, f.x - o.dx) + o.dy; f.grounded = true; f.platform = i; f.vy = 0; f.action = "idle";
+        for (let k = 0; k < p.motion.period; k++) {
+          s.events.length = 0; step(s, [EMPTY_INPUT, EMPTY_INPUT]);
+          if (!(f.grounded && f.platform === i)) { lost.push(`${stage.id} platform ${i} at frame ${k}`); break; }
+        }
+      });
+    }
+    expect(lost).toEqual([]);
   });
 });

@@ -524,7 +524,8 @@ export interface State {
   slowmo: number;
   paused: boolean;
   /** Platform offsets for moving platforms, indexed by platform; `off`: a scripted stage has taken it away. */
-  platOffsets: { dx: number; dy: number; off?: boolean }[];
+  /** Where each platform's motion has it now; `sank` is its dy over the last SINK_WINDOW frames, oldest first. */
+  platOffsets: { dx: number; dy: number; sank?: number[]; off?: boolean }[];
   /** A scripted stage's memory (shared/stage-script.ts); empty on a plain stage. */
   stageVars: Record<string, number>;
   /** Previous frame's inputs, for edge detection. */

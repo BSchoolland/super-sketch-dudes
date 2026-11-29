@@ -1,6 +1,6 @@
 import { C } from "./config";
 import { cosDeg, sinDeg } from "./fixed";
-import { currentMove, defOf, grabLedge, hitWall, land, setAction } from "./fighter";
+import { currentMove, defOf, grabLedge, hitWall, land, pull, setAction } from "./fighter";
 import { fx } from "./fx";
 import { scripted } from "./stage-script";
 import { FLOOR_GRADE, gradeAt, steep, topAt, walkRun } from "./ground";
@@ -22,6 +22,12 @@ export function platformMotion(p: Platform, frame: number): { dx: number; dy: nu
   return { dx: m.dx * s + 0, dy: m.dy * s + 0 };
 }
 
+/**
+ * Whether a floor drops away from its rider is judged over two halves of the last SINK_WINDOW frames, not frame to
+ * frame: whole-degree motion moves a platform in uneven steps that one frame would mistake for a lurch.
+ */
+const SINK_WINDOW = 12, SINK_SLACK = 3;
+
 export function updatePlatforms(state: State, stage: Stage): void {
   for (let i = 0; i < stage.platforms.length; i++) {
     const p = stage.platforms[i];
@@ -38,10 +44,33 @@ export function updatePlatforms(state: State, stage: Stage): void {
       }
       continue;
     }
-    state.platOffsets[i] = { dx, dy };
+    const drop = dy - prev.dy;
+    // a new list each frame: a snapshot taken for rollback holds the old one
+    const sank = [...(prev.sank ?? [prev.dy]), dy].slice(-SINK_WINDOW - 1);
+    state.platOffsets[i] = { dx, dy, sank };
+    // over the last half window, and the half before it
+    // (one with less history than that is taken to have kept its average speed so far before it)
+    const half = SINK_WINDOW / 2, v0 = (sank[sank.length - 1] - sank[0]) / (sank.length - 1);
+    const at = (k: number) => { const j = sank.length - 1 - SINK_WINDOW + k; return j >= 0 ? sank[j] : sank[0] + j * v0; };
+    const recent = at(SINK_WINDOW) - at(half), before = at(half) - at(0);
     for (const f of state.fighters) {
-      // carry riders
-      if (f.grounded && f.platform === i) { f.x += dx - prev.dx; f.y += dy - prev.dy; continue; }
+      if (f.grounded && f.platform === i) {
+        // a floor dropping away faster than its rider can fall (speeding up past gravity, or sinking past their
+        // fall speed) leaves them in the air, going the way it was
+        const g = pull(defOf(f), stage);
+        // its speeding up, against what gravity gives the rider over the same half window
+        const speedingUp = (recent - before) / 2, gravityGives = (g.gravity * half * (half + 1)) / 2;
+        if (drop > 0 && (speedingUp > gravityGives + SINK_SLACK || recent > g.fallSpeed * half + SINK_SLACK)) {
+          f.x += dx - prev.dx;
+          fallOff(f);
+          f.vx += dx - prev.dx;
+          f.vy = Math.min(Math.max(0, recent) / half, g.fallSpeed);
+          continue;
+        }
+        // carry riders
+        f.x += dx - prev.dx; f.y += dy - prev.dy;
+        continue;
+      }
       // a top that rose past the feet of someone in the air above it lifts them to it, so landing (which looks from
       // where the top is now) still catches them
       if (f.grounded || f.ledge >= 0 || f.action === "dead" || f.action === "respawn" || prev.off) continue;
