@@ -17,6 +17,7 @@ import { initLibrary } from "./library";
 import { attachForge } from "./forge";
 import { attachCharacters } from "./characters";
 import { attachMaps, initMaps } from "./maps";
+import { attachMapForge } from "./map-forge";
 import { attachBrawlStats } from "./brawl-stats";
 import { attachEvents, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
 import { iceConfigured } from "./ice";
@@ -81,6 +82,8 @@ attachCharacters(api, FORGE_TOKEN, DATA_DIR);
 // player-made maps, for the accounts in map-makers.json
 initMaps({ dataDir: DATA_DIR, devLogin: process.env.DEV_LOGIN === "1" });
 attachMaps(api);
+// forged maps: map makers' drawings in, the forge worker's stages out, served under map-gen/
+const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen` });
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {
   try {
@@ -100,6 +103,8 @@ const gamesDir = path.join(DATA_DIR, "games");
 app.use(at("/games", `${PLAY}/games`), express.static(gamesDir, { maxAge: "1y", immutable: true }));
 const genDir = path.join(DATA_DIR, "gen");
 app.use(at("/gen", `${PLAY}/gen`), express.static(genDir, { maxAge: "1y", immutable: true }));
+// each version of a map is its own folder, never rewritten
+app.use(at("/map-gen", `${PLAY}/map-gen`), express.static(mapGenDir, { maxAge: "1y", immutable: true }));
 
 attachEvents(api);
 attachBrawlStats(api, DATA_DIR);

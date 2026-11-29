@@ -69,3 +69,5 @@ export const C = {
 
 /** How long the forge agent gets for one character; the site takes a job back a little after that. */
 export const FORGE_JOB_MINUTES = 25;
+/** How long a map forge run may take (the worker's limit; the site waits two minutes more before it takes a job back). Generous: maps are a developer tool for now. */
+export const MAP_FORGE_JOB_MINUTES = 60;

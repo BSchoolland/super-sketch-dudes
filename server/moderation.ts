@@ -39,8 +39,8 @@ export const blockedError = (flags: Flag[]): string => `${BLOCKED_ERROR} for rea
 /** `held`: flagged but let through (a drawing is kept out of COMMUNITY until Ben releases it). `flags`: what the judges flagged. */
 export interface Decision<F extends string = Flag> { blocked: boolean; held: boolean; flags: F[]; before: number; after: number }
 
-/** What was judged: a drawing (and the name on it) or a name a player asked to go by. */
-export type Subject = { fighterId: string } | { name: string };
+/** What was judged: a drawing (and the name on it), a map (drawing, notes and name) or a name a player asked to go by. */
+export type Subject = { fighterId: string } | { name: string } | { mapId: string };
 
 /** Applies one submission's judgements to its player's reputation, and says whether it is blocked. */
 export function decide<V extends string>(player: string, subject: Subject, j: Judgements<V>): Decision<Exclude<V, "pass">> {
