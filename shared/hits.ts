@@ -2,6 +2,8 @@ import { C } from "./config";
 import { cosDeg, sinDeg, atan2Deg } from "./fixed";
 import { currentMove, defOf, setAction, shieldBreak } from "./fighter";
 import type { Fighter, Hitbox, Projectile, State } from "./types";
+import type { StageBlow } from "./stage-script";
+import { stages } from "./stages/index";
 
 export interface Capsule { x1: number; y1: number; x2: number; y2: number; r: number }
 
@@ -122,8 +124,13 @@ export function hitOf(state: State, a: Fighter, v: Fighter, hb: Hitbox, px: numb
 
   if (armoured) { v.hitlag = Math.max(v.hitlag, Math.floor(hitlag * 0.5)); return; }
 
+  launch(state, v, a.slot, dirx * speed, diry * speed, angle, kb, isThrow ? 0 : hitlag);
+}
+
+/** Sends `v` flying: lets go of grabs and ledges, and sets up the knockback to apply when its hitlag runs out. */
+function launch(state: State, v: Fighter, by: number, vx: number, vy: number, angle: number, kb: number, hitlag: number): void {
   // grabbed victims break free when someone else hits them
-  if (v.grabbedBy >= 0 && v.grabbedBy !== a.slot) {
+  if (v.grabbedBy >= 0 && v.grabbedBy !== by) {
     const g = state.fighters[v.grabbedBy];
     if (g) { g.grabbing = -1; setAction(g, "idle"); }
     v.grabbedBy = -1;
@@ -134,8 +141,8 @@ export function hitOf(state: State, a: Fighter, v: Fighter, hb: Hitbox, px: numb
     v.grabbing = -1;
   }
   if (v.ledge >= 0) { v.ledge = -1; v.ledgeCooldown = C.LEDGE_COOLDOWN; }
-  v.hitlag = Math.max(v.hitlag, isThrow ? 0 : hitlag);
-  v.pending = { vx: dirx * speed, vy: diry * speed, angle, kb, hitstun: Math.floor(kb * C.HITSTUN_MUL), attacker: a.slot };
+  v.hitlag = Math.max(v.hitlag, hitlag);
+  v.pending = { vx, vy, angle, kb, hitstun: Math.floor(kb * C.HITSTUN_MUL), attacker: by };
   v.hitstun = 0;
   v.shieldHeld = false;
   v.action = kb >= C.TUMBLE_KB ? "tumble" : "hitstun";
@@ -146,6 +153,58 @@ export function hitOf(state: State, a: Fighter, v: Fighter, hb: Hitbox, px: numb
     // throws apply immediately
     v.vx = v.pending.vx; v.vy = v.pending.vy; v.hitstun = v.pending.hitstun; v.pending = null;
     if (v.vy < -0.8 || kb >= C.TUMBLE_KB) { v.grounded = false; v.platform = -1; }
+  }
+}
+
+/** A stage hazard hits `v` (no attacker: shields don't stop it, and the KO goes to whoever hit them last). False if it can't be hit now. */
+export function stageHit(state: State, v: Fighter, b: StageBlow): boolean {
+  if (!canBeHit(v) || (v.hitlag > 0 && v.pending)) return false;
+  const damage = Math.round(b.damage * state.rules.damageRatio * 10) / 10;
+  const hitlag = Math.min(C.HITLAG_MAX, Math.floor(damage * C.HITLAG_PER_DMG + C.HITLAG_BASE));
+  v.percent = Math.min(999, Math.round((v.percent + damage) * 10) / 10);
+  v.lastDamage = damage;
+  const kb = knockback(v.percent, damage, defOf(v).stats.weight, b.growth, b.base);
+  const speed = kb * C.KB_TO_VEL;
+  const facing = (cosDeg(b.angle) < 0 ? -1 : 1) as 1 | -1;
+  state.events.push({ t: "hit", frame: state.frame, attacker: -1, victim: v.slot, damage, kb, x: b.x, y: b.y, fx: b.fx ?? (damage >= 14 ? "heavy" : "hit"), angle: b.angle, facing });
+  defOf(v).onHurt?.({ state, f: v, input: state.inputs[v.slot], prev: state.inputs[v.slot] }, null, damage);
+  launch(state, v, -1, cosDeg(b.angle) * speed, -sinDeg(b.angle) * speed, b.angle, kb, hitlag);
+  return true;
+}
+
+/** Attacks and shots that reach what a scripted stage offers to be hit (a tree trunk, a weak spot). */
+function hitStage(state: State): void {
+  const stage = stages[state.stage], script = stage.script;
+  if (!script?.targets || !script.hit) return;
+  const targets = script.targets(state, stage);
+  if (!targets.length) return;
+  for (const a of state.fighters) {
+    if (a.action !== "attack" || a.hitlag > 0) continue;
+    const mv = currentMove(a);
+    if (!mv) continue;
+    for (const t of targets) {
+      const key = `struck:${t.id}:${a.slot}`;
+      if (state.stageVars[key] === a.moveInstance + 1) continue;
+      for (const hb of mv.hitboxes) {
+        if (hb.grab || a.frame < hb.frames[0] || a.frame > hb.frames[1] || !capsulesOverlap(hitboxWorld(a, hb), t)) continue;
+        state.stageVars[key] = a.moveInstance + 1;
+        a.hitlag = Math.max(a.hitlag, Math.min(C.HITLAG_MAX, Math.floor(hb.damage * C.HITLAG_PER_DMG + C.HITLAG_BASE)));
+        state.events.push({ t: "hit", frame: state.frame, attacker: a.slot, victim: -1, damage: hb.damage, kb: 0, x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2, fx: hb.fx ?? "hit", angle: hb.angle, facing: a.moveFacing });
+        script.hit(state, stage, t.id, a, hb, a.moveFacing);
+        break;
+      }
+    }
+  }
+  for (const p of state.projectiles) {
+    if (p.dead || p.age < p.hb.frames[0] || p.age > p.hb.frames[1] || !state.fighters[p.owner]) continue;
+    for (const t of targets) {
+      if (p.hitLog[`struck:${t.id}`] !== undefined || !capsuleCircle(t, p.x, p.y, p.hb.r)) continue;
+      p.hitLog[`struck:${t.id}`] = state.frame;
+      state.events.push({ t: "hit", frame: state.frame, attacker: p.owner, victim: -1, damage: p.hb.damage, kb: 0, x: p.x, y: p.y, fx: p.hb.fx ?? "hit", angle: p.hb.angle, facing: p.facing });
+      script.hit(state, stage, t.id, state.fighters[p.owner], p.hb, p.facing);
+      if (!p.hb.rehit) { p.dead = true; p.end = "hit"; }
+      break;
+    }
   }
 }
 
@@ -315,6 +374,7 @@ export function resolveHits(state: State): void {
       }
     }
   }
+  hitStage(state);
 }
 
 export function spawnProjectile(state: State, owner: Fighter, kind: string, x: number, y: number, vx: number, vy: number, life: number, hb: Hitbox, data: Record<string, number> = {}): Projectile {

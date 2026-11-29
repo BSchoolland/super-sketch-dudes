@@ -1,3 +1,4 @@
+import { topAt } from "./ground";
 import { settleBars, startBars } from "./bars";
 import { C } from "./config";
 import { hashNumbers } from "./fixed";
@@ -47,11 +48,12 @@ export function spawnFor(stage: Stage, slot: number): Stage["spawns"][number] {
   if (slot < n) return stage.spawns[slot];
   const a = stage.spawns[(slot - n) % n], b = stage.spawns[(slot - n + 2) % n];
   const mid = Math.round((a.x + b.x) / 2);
-  const ground = (x: number) => stage.platforms.filter((p) => !p.motion && p.y >= a.y && x >= p.x1 && x <= p.x2).sort((p, q) => p.y - q.y)[0];
+  const ground = (x: number) => stage.platforms.filter((p) => !p.motion && x >= p.x1 && x <= p.x2 && topAt(p, x) >= a.y - 1).sort((p, q) => topAt(p, x) - topAt(q, x))[0];
   // `from` stays reachable on `p` even when it's nearer the end than SPAWN_EDGE
   const onto = (p: Stage["platforms"][number], from: number) => {
     const lo = Math.min(from, p.x1 + SPAWN_EDGE), hi = Math.max(from, p.x2 - SPAWN_EDGE);
-    return { x: Math.max(lo, Math.min(hi, mid)), y: p.y, facing: a.facing };
+    const x = Math.max(lo, Math.min(hi, mid));
+    return { x, y: topAt(p, x), facing: a.facing };
   };
   const under = ground(a.x);
   if (under) return onto(under, a.x);
@@ -105,13 +107,16 @@ export function createMatch(cfg: MatchConfig): State {
     ended: false, winner: -1, suddenDeath: false, slowmo: 0, paused: false,
     // where the moving platforms are on frame 0, so the countdown shows them there
     platOffsets: stage.platforms.map((p) => platformMotion(p, 0)),
+    stageVars: stage.script?.init(stage) ?? {},
     inputs: cfg.players.map(() => cloneInput(EMPTY_INPUT)),
     seen: [],
   };
+  if (stage.script?.place) stage.platforms.forEach((_, i) => { const at = stage.script!.place!(state, stage, i); if (at) state.platOffsets[i] = at.off ? { dx: at.dx, dy: at.dy, off: true } : { dx: at.dx, dy: at.dy }; });
   // start standing on whatever the spawn is on; a spawn over nothing drops in
   for (const f of state.fighters) {
-    const i = stage.platforms.findIndex((p) => f.x >= p.x1 && f.x <= p.x2 && p.y === f.y);
+    const i = stage.platforms.findIndex((p, k) => !state.platOffsets[k].off && f.x >= p.x1 && f.x <= p.x2 && Math.abs(topAt(p, f.x) - f.y) <= 1);
     if (i < 0) continue;
+    f.y = topAt(stage.platforms[i], f.x);
     f.grounded = true;
     f.platform = i;
     f.action = "idle";
@@ -134,6 +139,7 @@ export function step(state: State, inputs: InputFrame[]): State {
   for (const f of state.fighters) stepFighter(state, f, input(f.slot), state.inputs[f.slot], stage);
   for (const f of state.fighters) stepPhysics(state, f, input(f.slot), stage);
   stepProjectiles(state, stage);
+  stage.script?.step?.(state, stage);
   resolveHits(state);
   endProjectiles(state, input);
   for (const f of state.fighters) settleBars(f);
@@ -180,6 +186,7 @@ export function cloneState(s: State): State {
     projectiles: s.projectiles.map((p) => ({ ...p, hb: { ...p.hb }, hitLog: cloneRecord(p.hitLog), data: cloneRecord(p.data) })),
     events: [], // events are per-frame output, never carried in a snapshot
     platOffsets: s.platOffsets.map((o) => ({ ...o })),
+    stageVars: cloneRecord(s.stageVars),
     inputs: s.inputs.map(cloneInput),
     seen: [...s.seen],
   };
@@ -195,5 +202,6 @@ export function hashState(s: State): number {
     for (const k in f.bars) nums.push(f.bars[k], f.tripped[k]);
   }
   for (const p of s.projectiles) nums.push(p.x, p.y, p.vx, p.vy, p.age, p.owner);
+  for (const k in s.stageVars) nums.push(s.stageVars[k]);
   return hashNumbers(nums);
 }

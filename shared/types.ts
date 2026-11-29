@@ -1,3 +1,4 @@
+import type { StageScript } from "./stage-script";
 import type { CpuStudy } from "./cpu-study";
 import type { InputFrame } from "./input";
 
@@ -300,7 +301,10 @@ export type PlatformMotion =
 export interface Platform {
   x1: number;
   x2: number;
+  /** The top's height; for a sloped top, its highest point. */
   y: number;
+  /** A sloped top: [x, y] points from x1 to x2, left to right (shared/ground.ts). Flat at `y` when absent. */
+  top?: [number, number][];
   /** Solid main stage: has walls and a bottom. */
   solid?: boolean;
   bottom?: number;
@@ -333,6 +337,8 @@ export interface Stage {
   theme: string;
   /** Gravity times this (the Moon's is low); fall speeds scale by its square root. */
   gravity?: number;
+  /** A stage that does things (shared/stage-script.ts). */
+  script?: StageScript;
 }
 
 export type Action =
@@ -516,8 +522,10 @@ export interface State {
   /** Frames of global slow motion left (KO). */
   slowmo: number;
   paused: boolean;
-  /** Platform offsets for moving platforms, indexed by platform. */
-  platOffsets: { dx: number; dy: number }[];
+  /** Platform offsets for moving platforms, indexed by platform; `off`: a scripted stage has taken it away. */
+  platOffsets: { dx: number; dy: number; off?: boolean }[];
+  /** A scripted stage's memory (shared/stage-script.ts); empty on a plain stage. */
+  stageVars: Record<string, number>;
   /** Previous frame's inputs, for edge detection. */
   inputs: InputFrame[];
   /** Every fighter at the end of each recent frame, newest first, so a CPU can react late. Entries are never mutated. */

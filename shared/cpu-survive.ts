@@ -1,5 +1,6 @@
 // Every CPU's way out of trouble: holding on through hits, getting off the ledge, and getting back to the stage.
 import { sign } from "./fixed";
+import { topAt } from "./ground";
 import { defOf } from "./fighter";
 import { B, type InputFrame } from "./input";
 import { SPECIALS, type Profile, type SpecialId } from "./cpu-profile";
@@ -11,7 +12,8 @@ export function impendingCollision(state: State, f: Fighter, stage: Stage): bool
   if (f.vy > 0.5) {
     for (let i = 0; i < stage.platforms.length; i++) {
       const p = stage.platforms[i], o = state.platOffsets[i];
-      const x1 = p.x1 + (o?.dx ?? 0), x2 = p.x2 + (o?.dx ?? 0), y = p.y + (o?.dy ?? 0);
+      if (o?.off) continue;
+      const x1 = p.x1 + (o?.dx ?? 0), x2 = p.x2 + (o?.dx ?? 0), y = topAt(p, f.x - (o?.dx ?? 0)) + (o?.dy ?? 0);
       if (f.x >= x1 && f.x <= x2 && f.y <= y && y - f.y <= f.vy * 18 + 18) return true;
     }
   }
@@ -80,7 +82,7 @@ export function recoveryInput(state: State, f: Fighter, sk: Skill, stage: Stage)
   const out = blank();
   const def = defOf(f), main = mainBounds(state, stage, f.x, f.y);
   const side: 1 | -1 = f.x < (main.x1 + main.x2) * 0.5 ? -1 : 1;
-  const ledgeX = side < 0 ? main.x1 : main.x2, ledgeY = main.y;
+  const ledgeX = side < 0 ? main.x1 : main.x2, ledgeY = side < 0 ? main.yL : main.yR;
   const above = f.y < ledgeY - 35;
   const targetX = above ? ledgeX - side * 45 : ledgeX + side * (def.stats.width * 0.5 + 10);
   const dx = targetX - f.x;

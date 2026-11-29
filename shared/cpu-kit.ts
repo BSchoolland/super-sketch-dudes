@@ -7,7 +7,8 @@ import { B, type InputFrame } from "./input";
 import { SPECIALS, hitAt, profileOf, type MoveInfo, type Profile, type SpecialId } from "./cpu-profile";
 import { at, type Skill } from "./cpu-skill";
 import { stageOf } from "./sim";
-import { canCross, legs, route, surfaces, surfaceUnder, type Surface } from "./nav";
+import { canCross, crossing, legs, route, surfaceOn, surfaces, surfaceUnder, yAt, type Surface } from "./nav";
+import { topAt } from "./ground";
 import type { Fighter, Hitbox, Move, Projectile, Stage, State } from "./types";
 
 export const profile = (f: Fighter): Profile => profileOf(defOf(f));
@@ -57,20 +58,21 @@ export function targetOf(state: State, f: Fighter): Fighter | null {
  * The solid block a fighter at (x, y) belongs to: the highest one under it, or else the nearest one sideways (over a
  * gap between islands). On a stage with one solid block, that block.
  */
-export function mainBounds(state: State, stage: Stage, x: number, y: number): { x1: number; x2: number; y: number; bottom: number } {
+export function mainBounds(state: State, stage: Stage, x: number, y: number): { x1: number; x2: number; y: number; yL: number; yR: number; bottom: number } {
   let under = -1, near = -1, underY = Infinity, nearD = Infinity;
   for (let i = 0; i < stage.platforms.length; i++) {
     const p = stage.platforms[i];
-    if (!p.solid) continue;
     const o = state.platOffsets[i];
-    const x1 = p.x1 + (o?.dx ?? 0), x2 = p.x2 + (o?.dx ?? 0), top = p.y + (o?.dy ?? 0);
+    if (!p.solid || o?.off) continue;
+    const x1 = p.x1 + (o?.dx ?? 0), x2 = p.x2 + (o?.dx ?? 0), top = topAt(p, x - (o?.dx ?? 0)) + (o?.dy ?? 0);
     if (x >= x1 && x <= x2 && top >= y - 35 && top < underY) { under = i; underY = top; }
     const d = Math.max(x1 - x, x - x2, 0);
     if (d < nearD) { near = i; nearD = d; }
   }
   const i = under >= 0 ? under : Math.max(0, near);
-  const p = stage.platforms[i], o = state.platOffsets[i];
-  return { x1: p.x1 + (o?.dx ?? 0), x2: p.x2 + (o?.dx ?? 0), y: p.y + (o?.dy ?? 0), bottom: p.bottom! + (o?.dy ?? 0) };
+  const p = stage.platforms[i], o = state.platOffsets[i], dx = o?.dx ?? 0, dy = o?.dy ?? 0;
+  // y: the top under x (at the nearer end off the side); yL, yR: the top at each end, where the ledges are
+  return { x1: p.x1 + dx, x2: p.x2 + dx, y: topAt(p, x - dx) + dy, yL: topAt(p, p.x1) + dy, yR: topAt(p, p.x2) + dy, bottom: p.bottom! + dy };
 }
 
 export function nearEdge(state: State, f: Fighter, stage: Stage, margin: number): boolean {
@@ -138,8 +140,8 @@ export function incomingShot(state: State, f: Fighter, sk: Skill): { p: Projecti
       const py = y;
       x += vx; y += vy;
       if (!p.data.bounce) continue;
-      for (const sf of surfs) if (x >= sf.x1 && x <= sf.x2 && y >= sf.y && py < sf.y && vy > 0) {
-        y = sf.y; vy = -vy * 0.55; vx *= 0.8;
+      for (const sf of surfs) if (x >= sf.x1 && x <= sf.x2 && y >= yAt(sf, x) && py < yAt(sf, x - vx) && vy > 0) {
+        y = yAt(sf, x); vy = -vy * 0.55; vx *= 0.8;
         if (++bounces > p.data.bounce) t = 99;
       }
     }
@@ -307,9 +309,9 @@ export function wouldHit(state: State, f: Fighter, target: Fighter, p: Profile, 
 /** The route from where a fighter stands (or would land) to where the target stands; null when they share a surface or none exists. */
 export function routeTo(state: State, f: Fighter, target: Fighter, stage: Stage): { me: Surface; next: Surface; goal: Surface } | null {
   const surfs = surfaces(state, stage);
-  const me = f.grounded && f.platform >= 0 ? surfs[f.platform] : surfaceUnder(surfs, f.x, f.y);
-  const goal = target.grounded && target.platform >= 0 ? surfs[target.platform] : surfaceUnder(surfs, target.x, target.y);
-  if (!me || !goal || me.i === goal.i) return null;
+  const me = f.grounded && f.platform >= 0 ? surfaceOn(surfs, f.platform, f.x) : surfaceUnder(surfs, f.x, f.y);
+  const goal = target.grounded && target.platform >= 0 ? surfaceOn(surfs, target.platform, target.x) : surfaceUnder(surfs, target.x, target.y);
+  if (!me || !goal || me.id === goal.id) return null;
   const path = route(surfs, me, goal, legs(f, stage));
   if (!path || path.length < 2) return null;
   return { me, next: path[1], goal };
@@ -319,10 +321,13 @@ export function routeTo(state: State, f: Fighter, target: Fighter, stage: Stage)
 export function launchPoint(me: Surface, next: Surface, towardX: number, soft: boolean): { lx: number; dir: -1 | 0 | 1 } {
   if (next.x1 > me.x2 - 10) return { lx: me.x2 - 14, dir: 1 };
   if (next.x2 < me.x1 + 10) return { lx: me.x1 + 14, dir: -1 };
+  const c = crossing(me, next);
   // down off a solid block: the edge nearer the target
-  if (next.y > me.y + 8 && !soft) return towardX < (me.x1 + me.x2) / 2 ? { lx: me.x1 + 14, dir: -1 } : { lx: me.x2 - 14, dir: 1 };
+  if (c.rise < -8 && !soft) return towardX < (me.x1 + me.x2) / 2 ? { lx: me.x1 + 14, dir: -1 } : { lx: me.x2 - 14, dir: 1 };
   const lo = Math.max(me.x1, next.x1) + 14, hi = Math.min(me.x2, next.x2) - 14;
-  return { lx: Math.max(lo, Math.min(hi, towardX)), dir: 0 };
+  // up onto a sloped top: from under where it hangs lowest; flat over flat, anywhere toward the target
+  const at = c.rise > 8 && (me.p.top || next.p.top) ? c.ax : towardX;
+  return { lx: Math.max(lo, Math.min(hi, at)), dir: 0 };
 }
 
 /** Grounded and the target is on another surface: walk to the launch point and hop, drop off the edge, or wait for a moving platform. */
@@ -336,7 +341,7 @@ export function navInput(state: State, f: Fighter, target: Fighter, stage: Stage
   const dx = lx - f.x;
   if (Math.abs(dx) > 16) { out.x = sign(dx) * (Math.abs(dx) > 120 ? 100 : 55); return out; }
   if (!canCross(me, next, legs(f, stage), true)) return out;
-  if (next.y < me.y - 8) {
+  if (crossing(me, next).rise > 8) {
     // up: a full hop, held toward the far side
     out.b = B.JUMP;
     out.x = dir * 100;
@@ -356,4 +361,49 @@ export function perceived(state: State, target: Fighter, sk: Skill): Fighter {
   if (!past) return target;
   const lead = ago * sk.predict;
   return { ...target, ...past, x: past.x + past.vx * lead, y: past.grounded ? past.y : past.y + past.vy * lead };
+}
+
+/**
+ * A scripted stage says where it's about to hurt (a tree coming down, a plane leaving the screen): step out of it,
+ * along the ground or up with a jump, toward the middle of the stage when that's no worse. Null when it's safe here
+ * or the CPU doesn't notice in time.
+ */
+export function stageDodge(state: State, f: Fighter, sk: Skill, stage: Stage): InputFrame | null {
+  const danger = stage.script?.danger;
+  if (!danger) return null;
+  const here = danger(state, f.x + f.vx * 8, f.y);
+  if (!here || hash(state, f, 0xda9e, 20) % 100 >= at(sk, 30, 100)) return null;
+  const main = mainBounds(state, stage, f.x, f.y);
+  const mid = (main.x1 + main.x2) / 2, home = sign(mid - f.x) || 1;
+  const canJump = f.grounded || f.jumpsLeft > 0;
+  const off = (x: number) => (x < main.x1 + 40 || x > main.x2 - 40 ? 2 : 0);
+  const options = [
+    { dir: -1, jump: false, x: f.x - 170, y: f.y },
+    { dir: 1, jump: false, x: f.x + 170, y: f.y },
+    ...(canJump ? [{ dir: home, jump: true, x: f.x + home * 150, y: f.y - 200 }] : []),
+  ].map((o) => ({ ...o, cost: danger(state, o.x, o.y) + off(o.x) + (o.dir === home ? 0 : 0.5) }));
+  options.sort((a, b) => a.cost - b.cost);
+  const best = options[0];
+  const out = blank();
+  out.x = best.dir * 100;
+  // held, not tapped: a tap is a short hop, and a car is taller than that
+  if (best.jump) out.b = f.grounded ? B.JUMP : pulse(state, f.slot, B.JUMP);
+  return out;
+}
+
+/** Now and then, something of the stage's that can be broken is right there: hit it (a car, a tree trunk). */
+export function stageSwing(state: State, f: Fighter, sk: Skill, stage: Stage): InputFrame | null {
+  const targets = stage.script?.targets;
+  if (!targets || !f.grounded || hash(state, f, 0x5a1e, 30) % 100 >= at(sk, 8, 35)) return null;
+  const h = defOf(f).stats.height;
+  for (const t of targets(state, stage)) {
+    const cx = (t.x1 + t.x2) / 2, cy = (t.y1 + t.y2) / 2;
+    const reach = Math.abs(t.x2 - t.x1) / 2 + t.r + 70;
+    if (Math.abs(cx - f.x) > reach || cy < f.y - h - t.r || cy > f.y + t.r) continue;
+    const out = blank();
+    if (sign(cx - f.x) !== f.facing) { out.x = sign(cx - f.x) * 60; return out; }
+    out.b = pulse(state, f.slot, B.ATTACK);
+    return out;
+  }
+  return null;
 }

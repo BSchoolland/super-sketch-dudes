@@ -6,6 +6,8 @@ import { SHOWMAN_TIER, at, skillOf, type Skill } from "./cpu-skill";
 import { showmanInput } from "./cpu-showman";
 import { stageOf } from "./sim";
 import {
+  stageDodge,
+  stageSwing,
   NEUTRAL_SPECIALS, SMASHES, attackThreatens, blank, hash, incomingShot, killMove, landsOnStage, likelyKills, mainBounds, moveCanReach,
   moveNearReach, navInput, nearEdge, offStage, ownsProjectile, perceived, profile, pulse, reachOf, routeTo, shotAnswer, shotAt, shotReach,
   spammed, startAerial, startSmash, startSpecial, startTilt, strongestHitbox, targetOf, wouldHit,
@@ -182,6 +184,8 @@ function aerialNeutral(state: State, f: Fighter, target: Fighter, sk: Skill, sta
   }
   const dodge = shotAnswer(state, f, sk);
   if (dodge) return dodge;
+  const swing = stageSwing(state, f, sk, stage);
+  if (swing) return swing;
   const facingToTarget = sign(dx) === f.facing, slack = sk.slack;
   // shots from the air: a special whose probe from up here puts a projectile on the target (fireballs rained
   // down, a lob off a platform), or an aerial that fires something
@@ -228,6 +232,8 @@ function groundNeutral(state: State, f: Fighter, target: Fighter, sk: Skill, sta
 
   const dodge = shotAnswer(state, f, sk);
   if (dodge) return dodge;
+  const swing = stageSwing(state, f, sk, stage);
+  if (swing) return swing;
 
   const edgeguard = edgeguardInput(state, f, target, sk, stage);
   if (edgeguard) return edgeguard;
@@ -357,6 +363,10 @@ export function cpuInput(state: State, slot: number, tier: number): InputFrame {
     return out;
   }
 
+  const dodge = stageDodge(state, f, sk, stage);
+  if (dodge) return dodge;
+  const swing = stageSwing(state, f, sk, stage);
+  if (swing) return swing;
   const committed = handleCommitted(state, f, target, sk, stage);
   if (committed) return committed;
   if (!target) return blank();

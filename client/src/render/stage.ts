@@ -1,8 +1,11 @@
 import type { Stage, State } from "../../../shared/types";
-import { platformOffset } from "../../../shared/physics";
+import { groundY, platformOffset } from "../../../shared/physics";
 import type { Camera } from "./camera";
 import { VIEW_H, VIEW_W } from "./camera";
-import { drawPaper, hatch, inkArc, inkLine, inkRect, ICE, INK, PAD, PAPER, PENCIL, noise } from "./paper";
+import { drawPaper, hatch, inkArc, inkLine, inkPath, inkRect, ICE, INK, PAD, PAPER, PENCIL, noise } from "./paper";
+import type { Platform } from "../../../shared/types";
+import { drawSkyBackdrop, drawSkyIsland } from "./skyisland";
+import { drawOverpass } from "./overpass";
 import { drawBackdropDoodles, drawStageDecor, SPRING } from "./stagedecor";
 
 const DEPTHS = [0.08, 0.22, 0.35];
@@ -38,6 +41,7 @@ function building(i: number, depth: number, scale: number) {
 }
 
 export function drawBackdrop(ctx: CanvasRenderingContext2D, stage: Stage, cam: Camera): void {
+  if (stage.theme === "skyisland") { drawSkyBackdrop(ctx, cam); return; }
   const seen = cam.seen();
   ctx.save();
   ctx.translate(seen.x1, seen.y1);
@@ -77,10 +81,13 @@ export function drawBackdrop(ctx: CanvasRenderingContext2D, stage: Stage, cam: C
 }
 
 export function drawStage(ctx: CanvasRenderingContext2D, state: State, stage: Stage): void {
+  if (stage.theme === "skyisland") { drawSkyIsland(ctx, state, stage); return; }
+  if (stage.theme === "overpass") { drawOverpass(ctx, state, stage); return; }
   drawStageDecor(ctx, state, stage);
   stage.platforms.forEach((p, i) => {
-    if (p.hidden) return;
     const o = platformOffset(state, i);
+    if (p.hidden || state.platOffsets[i]?.off) return;
+    if (p.top) { drawSloped(ctx, p, o.dx, o.dy, i); return; }
     const x = p.x1 + o.dx, y = p.y + o.dy, w = p.x2 - p.x1;
     const h = p.solid ? p.bottom! - p.y : p.motion ? 42 : 16;
     ctx.fillStyle = PAPER; ctx.fillRect(x, y, w, 3);
@@ -93,6 +100,28 @@ export function drawStage(ctx: CanvasRenderingContext2D, state: State, stage: St
     inkLine(ctx, x, y - 3, x, y + 11, INK, 2);
     inkLine(ctx, x + w, y - 3, x + w, y + 11, INK, 2);
   });
+}
+
+/** A sloped top: the block (or a band under a thin platform's top) hatched below the line of its top. */
+function drawSloped(ctx: CanvasRenderingContext2D, p: Platform, dx: number, dy: number, seed: number): void {
+  const top = p.top!.map(([x, y]): [number, number] => [x + dx, y + dy]);
+  const band = p.motion ? 42 : 16;
+  const under: [number, number][] = p.solid ? [[p.x2 + dx, p.bottom! + dy], [p.x1 + dx, p.bottom! + dy]] : top.map(([x, y]): [number, number] => [x, y + band]).reverse();
+  const shape = [...top, ...under];
+  const y1 = Math.min(...shape.map((v) => v[1])), y2 = Math.max(...shape.map((v) => v[1]));
+  ctx.save();
+  ctx.beginPath();
+  shape.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.clip();
+  hatch(ctx, p.x1 + dx, y1, p.x2 - p.x1, y2 - y1, PENCIL, 0.36);
+  if (p.grip) { ctx.strokeStyle = ICE; ctx.lineWidth = 30; ctx.lineJoin = "round"; inkPath(ctx, top.map(([x, y]) => [x, y + 15])); ctx.stroke(); }
+  if (p.bounce) { ctx.strokeStyle = PAD; ctx.lineWidth = 22; ctx.lineJoin = "round"; inkPath(ctx, top.map(([x, y]) => [x, y + 11])); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle = PENCIL; ctx.lineWidth = 1.8; ctx.lineJoin = "round";
+  inkPath(ctx, shape, true, seed); ctx.stroke();
+  ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.lineCap = "round";
+  inkPath(ctx, top, false, seed); ctx.stroke();
 }
 
 /** A row of zigzag springs hanging from `top`. */
@@ -127,7 +156,9 @@ export function drawShadow(ctx: CanvasRenderingContext2D, state: State, stage: S
   let best = Infinity;
   stage.platforms.forEach((p, i) => {
     const o = platformOffset(state, i);
-    if (x >= p.x1 + o.dx && x <= p.x2 + o.dx && p.y + o.dy >= y - 1 && p.y + o.dy < best) best = p.y + o.dy;
+    if (state.platOffsets[i]?.off || x < p.x1 + o.dx || x > p.x2 + o.dx) return;
+    const top = groundY(state, stage, i, x);
+    if (top >= y - 1 && top < best) best = top;
   });
   if (!isFinite(best)) return;
   const d = Math.min(1, (best - y) / 500);

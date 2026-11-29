@@ -2,6 +2,7 @@ import { C } from "./config";
 import { cosDeg, sinDeg } from "./fixed";
 import { currentMove, defOf, grabLedge, hitWall, land, setAction } from "./fighter";
 import { fx } from "./fx";
+import { FLOOR_GRADE, gradeAt, steep, topAt, walkRun } from "./ground";
 import type { InputFrame } from "./input";
 import { STICK_RUN } from "./input";
 import type { Fighter, Platform, Stage, State } from "./types";
@@ -24,17 +25,49 @@ export function updatePlatforms(state: State, stage: Stage): void {
   for (let i = 0; i < stage.platforms.length; i++) {
     const p = stage.platforms[i];
     const prev = state.platOffsets[i] ?? { dx: 0, dy: 0 };
-    const { dx, dy } = platformMotion(p, state.frame);
+    const placed = stage.script?.place?.(state, stage, i) ?? null;
+    const { dx, dy } = placed ?? platformMotion(p, state.frame);
+    if (placed?.off) {
+      state.platOffsets[i] = { dx, dy, off: true };
+      // whoever stood on it or hung from it falls
+      for (const f of state.fighters) {
+        if (f.grounded && f.platform === i) fallOff(f);
+        if (f.ledge >= 0 && stage.ledges[f.ledge].platform === i) { f.ledge = -1; f.ledgeCooldown = C.LEDGE_COOLDOWN; fallOff(f); }
+      }
+      continue;
+    }
     state.platOffsets[i] = { dx, dy };
     // carry riders
     for (const f of state.fighters) if (f.grounded && f.platform === i) { f.x += dx - prev.dx; f.y += dy - prev.dy; }
   }
 }
 
+/** Off the ground with nothing under it: a move in progress carries on in the air, anything else is just falling. */
+function fallOff(f: Fighter): void {
+  f.grounded = false;
+  f.platform = -1;
+  f.jumpsLeft = defOf(f).stats.jumps - 1;
+  if (f.action !== "attack" && f.action !== "hitstun" && f.action !== "tumble") setAction(f, "air");
+}
+
+/** A scripted stage has taken platform `i` away. */
+export const platformOff = (state: Pick<State, "platOffsets">, i: number): boolean => !!state.platOffsets[i]?.off;
+
 function platTop(state: State, stage: Stage, i: number): { x1: number; x2: number; y: number; p: Platform } {
   const p = stage.platforms[i];
   const o = platformOffset(state, i);
   return { x1: p.x1 + o.dx, x2: p.x2 + o.dx, y: p.y + o.dy, p };
+}
+
+/** The height of platform `i`'s top at `x`, where its motion has it now. */
+export function groundY(state: Pick<State, "platOffsets">, stage: Stage, i: number, x: number): number {
+  const o = platformOffset(state, i);
+  return topAt(stage.platforms[i], x - o.dx) + o.dy;
+}
+
+/** dy/dx of platform `i`'s top at `x`, on the `dir` side of a bend. */
+export function groundGrade(state: Pick<State, "platOffsets">, stage: Stage, i: number, x: number, dir = 0): number {
+  return gradeAt(stage.platforms[i], x - platformOffset(state, i).dx, dir);
 }
 
 const FALL_THROUGH_ACTIONS = new Set(["air", "helpless", "tumble", "hitstun", "attack", "airDodge", "thrown", "shieldBreak", "wallTech", "respawn"]);
@@ -49,24 +82,32 @@ export function stepPhysics(state: State, f: Fighter, input: InputFrame, stage: 
   const halfW = s.width * 0.5;
 
   const px = f.x, py = f.y;
-  f.x += f.vx;
-  if (f.grounded) f.y = platTop(state, stage, f.platform).y;
-  else f.y += f.vy;
+  if (f.grounded) {
+    // ground speed is along the surface, so a slope covers less ground
+    const g = groundGrade(state, stage, f.platform, f.x, f.vx);
+    f.x += g ? f.vx / Math.sqrt(1 + g * g) : f.vx;
+    f.y = groundY(state, stage, f.platform, f.x);
+  } else {
+    f.x += f.vx;
+    f.y += f.vy;
+  }
 
   // walls: a body beside a solid block (feet below its top, head above its bottom) is pushed clear of it.
   // Flying into it, or walking into it, is a wall hit; coming down beside it is just a push.
   for (let i = 0; i < stage.platforms.length; i++) {
-    if (f.grounded && i === f.platform) continue;
+    if ((f.grounded && i === f.platform) || platformOff(state, i)) continue;
     const t = platTop(state, stage, i);
     if (!t.p.solid) continue;
     const bottom = t.p.bottom! + platformOffset(state, i).dy;
-    if (f.y <= t.y + 1 || f.y - s.height >= bottom) continue;
+    // a sloped block's walls are as tall as its top at that end
+    const ty = t.p.top ? groundY(state, stage, i, px < (t.x1 + t.x2) / 2 ? t.x1 : t.x2) : t.y;
+    if (f.y <= ty + 1 || f.y - s.height >= bottom) continue;
     const overlaps = f.x + halfW > t.x1 && f.x - halfW < t.x2;
     const crossed = (px < t.x1 && f.x > t.x2) || (px > t.x2 && f.x < t.x1);
     if (!overlaps && !crossed) continue;
     const inside = f.x >= t.x1 && f.x <= t.x2, wasInside = px >= t.x1 && px <= t.x2;
     // under the block (a ceiling matter), or feet came from above its top (a landing): not a wall
-    if ((inside || crossed) && (wasInside || py <= t.y + 0.01)) continue;
+    if ((inside || crossed) && (wasInside || py <= ty + 0.01)) continue;
     const fromLeft = inside || crossed ? px < t.x1 : f.x < t.x1;
     const flew = fromLeft ? px + halfW <= t.x1 + 0.5 : px - halfW >= t.x2 - 0.5;
     f.x = fromLeft ? t.x1 - halfW : t.x2 + halfW;
@@ -74,23 +115,36 @@ export function stepPhysics(state: State, f: Fighter, input: InputFrame, stage: 
   }
 
   if (f.grounded) {
-    const t = platTop(state, stage, f.platform);
-    if (f.x < t.x1 - 2 || f.x > t.x2 + 2) {
-      // a top at the same height under the new spot is the same ground (a seam between blocks)
+    const o = platformOffset(state, f.platform);
+    const p = stage.platforms[f.platform];
+    // the walkable stretch it was on: past its end is the platform's edge, a drop, or a wall too steep to walk up
+    const run = walkRun(p, px - o.dx);
+    const x1 = run.x1 + o.dx, x2 = run.x2 + o.dx;
+    // a face too steep to walk up stops you right at its foot
+    if ((run.wallR && f.x > x2) || (run.wallL && f.x < x1)) { f.x = f.x > x2 ? x2 : x1; f.y = groundY(state, stage, f.platform, f.x); f.vx = 0; return; }
+    if (f.x < x1 - 2 || f.x > x2 + 2) {
+      const right = f.x > x2, lip = right ? x2 : x1;
+      const lipY = groundY(state, stage, f.platform, lip);
+      // a top that carries on from the lip under the new spot is the same ground (a seam between blocks)
       for (let i = 0; i < stage.platforms.length; i++) {
-        if (i === f.platform) continue;
+        if (i === f.platform || platformOff(state, i)) continue;
         const n = platTop(state, stage, i);
-        if (Math.abs(n.y - t.y) <= 1 && f.x >= n.x1 && f.x <= n.x2) { f.platform = i; f.y = n.y; return; }
+        if (f.x < n.x1 || f.x > n.x2) continue;
+        const ny = groundY(state, stage, i, f.x);
+        const seam = 1 + (p.top || n.p.top ? Math.abs(f.x - lip) * FLOOR_GRADE : 0);
+        if (Math.abs(ny - lipY) <= seam && !steep(groundGrade(state, stage, i, f.x, f.vx))) { f.platform = i; f.y = ny; return; }
       }
+      const stop = () => { f.x = lip; f.y = lipY; f.vx = 0; };
       // walk off the edge
       // on ice, only someone running, walking or knocked goes over; a slide (a ground attack's too) stops at the lip
-      if (t.p.grip !== undefined && (f.action === "idle" || f.action === "skid" || f.action === "runTurn" || f.action === "land" || f.action === "crouch" || f.action === "attack")) { f.x = f.x < t.x1 ? t.x1 : t.x2; f.vx = 0; return; }
+      if (p.grip !== undefined && (f.action === "idle" || f.action === "skid" || f.action === "runTurn" || f.action === "land" || f.action === "crouch" || f.action === "attack")) { stop(); return; }
       const keep = f.action === "attack" || f.action === "hitstun" || f.action === "roll" || f.action === "techRoll" || f.action === "getupRoll" || f.action === "ledgeRoll";
       if (f.action === "dash" || f.action === "run" || f.action === "walk" || f.action === "idle" || f.action === "skid" || f.action === "runTurn") {
         // idle-ish states teeter instead of falling unless moving
-        if (f.action !== "run" && f.action !== "dash" && Math.abs(f.vx) < 1.5) { f.x = f.x < t.x1 ? t.x1 : t.x2; f.vx = 0; return; }
+        if (f.action !== "run" && f.action !== "dash" && Math.abs(f.vx) < 1.5) { stop(); return; }
       }
-      if (keep && (f.action === "roll" || f.action === "techRoll" || f.action === "getupRoll" || f.action === "ledgeRoll")) { f.x = f.x < t.x1 ? t.x1 : t.x2; f.vx = 0; return; }
+      if (keep && (f.action === "roll" || f.action === "techRoll" || f.action === "getupRoll" || f.action === "ledgeRoll")) { stop(); return; }
+      f.y = lipY;
       f.grounded = false;
       f.platform = -1;
       f.jumpsLeft = s.jumps - 1;
@@ -102,23 +156,47 @@ export function stepPhysics(state: State, f: Fighter, input: InputFrame, stage: 
 
   // ceilings
   for (let i = 0; i < stage.platforms.length; i++) {
+    if (platformOff(state, i)) continue;
     const t = platTop(state, stage, i);
     if (!t.p.solid) continue;
     const bottom = t.p.bottom! + platformOffset(state, i).dy;
     if (f.vy < 0 && f.x > t.x1 && f.x < t.x2 && py - s.height >= bottom && f.y - s.height < bottom) { f.y = bottom + s.height; f.vy = 0; }
   }
-  // landing
-  if (f.vy >= 0) {
+  // landing: crossing a top from above. A sloped solid top catches you even on the way up (you ran up into it)
+  {
     let best = -1, bestY = Infinity;
     for (let i = 0; i < stage.platforms.length; i++) {
+      if (platformOff(state, i)) continue;
       const t = platTop(state, stage, i);
       if (f.x < t.x1 || f.x > t.x2) continue;
+      if (f.vy < 0 && !(t.p.solid && t.p.top)) continue;
       if (!t.p.solid && (f.dropTimer > 0 || (input.y >= STICK_RUN && (f.action === "air" || f.action === "helpless") && f.flickY > 0 && f.flickT > 0))) continue;
-      if (py <= t.y + 0.01 && f.y >= t.y && t.y < bestY) { best = i; bestY = t.y; }
+      if (!t.p.solid && steep(groundGrade(state, stage, i, f.x))) continue;
+      const y = groundY(state, stage, i, f.x), was = groundY(state, stage, i, Math.max(t.x1, Math.min(t.x2, px)));
+      if (py <= was + 0.01 && f.y >= y && y < bestY) { best = i; bestY = y; }
     }
     if (best >= 0 && (FALL_THROUGH_ACTIONS.has(f.action) || f.action === "air")) {
       f.y = bestY;
-      f.x = Math.max(platTop(state, stage, best).x1, Math.min(platTop(state, stage, best).x2, f.x));
+      const g = groundGrade(state, stage, best, f.x, f.vx);
+      // the way out of the ground, and how fast the fighter is going into it
+      const len = Math.sqrt(1 + g * g), nx = g / len, ny = -1 / len;
+      const into = -(f.vx * nx + f.vy * ny);
+      if (f.action === "tumble" && f.frame < f.hitstun && f.techWindow === 0 && into > C.GROUND_BOUNCE_SPEED) {
+        state.events.push({ t: "land", frame: state.frame, slot: f.slot, x: f.x, y: f.y, hard: true });
+        fx(state, f, "shake", f.x, f.y, 0, undefined, Math.min(1, into / 30));
+        // off the slope the way it faces
+        f.vx += (1 + C.GROUND_BOUNCE) * into * nx;
+        f.vy += (1 + C.GROUND_BOUNCE) * into * ny;
+        f.vx *= 0.8;
+        return;
+      }
+      if (steep(g)) {
+        // too steep to stand on: slide down it
+        const along = (f.vx + f.vy * g) / len;
+        f.vx = along / len;
+        f.vy = (along * g) / len;
+        return;
+      }
       const bounce = stage.platforms[best].bounce;
       // an aerial or an air dodge bounces too (instead of its landing lag): a kid mashing attack still springs
       const springy = f.action === "air" || f.action === "helpless" || f.action === "airDodge" || (f.action === "attack" && !!currentMove(f)?.aerial);
@@ -135,13 +213,6 @@ export function stepPhysics(state: State, f: Fighter, input: InputFrame, stage: 
         return;
       }
       if (f.action === "hitstun" && f.pending === null && f.hitstun > 0 && f.vy > 3) { f.vy = 0; }
-      if (f.action === "tumble" && f.frame < f.hitstun && f.techWindow === 0 && f.vy > C.GROUND_BOUNCE_SPEED) {
-        state.events.push({ t: "land", frame: state.frame, slot: f.slot, x: f.x, y: f.y, hard: true });
-        fx(state, f, "shake", f.x, f.y, 0, undefined, Math.min(1, f.vy / 30));
-        f.vy = -f.vy * C.GROUND_BOUNCE;
-        f.vx *= 0.8;
-        return;
-      }
       land(state, f, best);
       return;
     }
@@ -152,6 +223,7 @@ export function stepPhysics(state: State, f: Fighter, input: InputFrame, stage: 
     if (ok) {
       for (let i = 0; i < stage.ledges.length; i++) {
         const L = stage.ledges[i];
+        if (platformOff(state, L.platform)) continue;
         const o = platformOffset(state, L.platform);
         const lx = L.x + o.dx, ly = L.y + o.dy;
         // the fighter must be outside the stage on the ledge's side
@@ -207,19 +279,31 @@ export function stepProjectiles(state: State, stage: Stage): void {
     p.y += p.vy;
     if (p.data.bounce) {
       for (let i = 0; i < stage.platforms.length; i++) {
+        if (platformOff(state, i)) continue;
         const t = platTop(state, stage, i);
+        if (p.x < t.x1 || p.x > t.x2) continue;
+        const y = groundY(state, stage, i, p.x), was = groundY(state, stage, i, Math.max(t.x1, Math.min(t.x2, p.x - p.vx)));
+        const g = groundGrade(state, stage, i, p.x, p.vx);
+        const len = Math.sqrt(1 + g * g), nx = g / len, ny = -1 / len;
+        const vn = p.vx * nx + p.vy * ny;
         // <=: one that has settled sits exactly on the top, and gravity's next nudge must land it again, not let it through
-        if (p.x >= t.x1 && p.x <= t.x2 && p.y >= t.y && p.y - p.vy <= t.y && p.vy > 0) {
-          p.y = t.y; p.vy = -p.vy * 0.55; p.vx *= 0.8; p.data.bounces = (p.data.bounces ?? 0) + 1;
+        if (p.y >= y && p.y - p.vy <= was && vn < 0) {
+          // off the slope at 0.55 of the speed into it, keeping 0.8 of the speed along it
+          const vt = p.vx * -ny + p.vy * nx;
+          p.y = y;
+          p.vx = -0.55 * vn * nx + 0.8 * vt * -ny;
+          p.vy = -0.55 * vn * ny + 0.8 * vt * nx;
+          p.data.bounces = (p.data.bounces ?? 0) + 1;
           if (p.data.bounces > p.data.bounce) { p.dead = true; p.end = "landed"; }
         }
       }
     } else {
       for (let i = 0; i < stage.platforms.length; i++) {
+        if (platformOff(state, i)) continue;
         const t = platTop(state, stage, i);
         if (!t.p.solid) continue;
         const bottom = t.p.bottom! + platformOffset(state, i).dy;
-        if (p.x >= t.x1 && p.x <= t.x2 && p.y >= t.y && p.y <= bottom) { p.dead = true; p.end = "wall"; }
+        if (p.x >= t.x1 && p.x <= t.x2 && p.y >= groundY(state, stage, i, p.x) && p.y <= bottom) { p.dead = true; p.end = "wall"; }
       }
     }
     if (!p.dead && p.age >= p.life) { p.dead = true; p.end = "expired"; }

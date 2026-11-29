@@ -151,8 +151,9 @@ export class VersusScreen implements Screen {
         // victim -1: the attacker batted a projectile back
         const v = e.victim >= 0 ? this.match.sources[e.victim] : null;
         if (v?.device) rumble(v.device, Math.min(1, e.damage / 20), 0.5, 80 + e.damage * 8);
-        const a = this.match.sources[e.attacker];
-        if (a.device) rumble(a.device, 0.2, 0.6, 60);
+        // attacker -1: the stage itself
+        const a = e.attacker >= 0 ? this.match.sources[e.attacker] : null;
+        if (a?.device) rumble(a.device, 0.2, 0.6, 60);
       }
       if (e.t === "ko") for (const s of this.match.sources) if (s.device) rumble(s.device, 1, 1, 400);
     }
