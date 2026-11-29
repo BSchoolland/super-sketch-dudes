@@ -331,6 +331,21 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
       res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
     }
   });
+  // a finished map's files replaced by hand (the token's holder only), as a new version; the old one goes
+  api.post("/forge/map-jobs/:id/revise", (req, res) => {
+    if (!forgeAuth(req, res)) return;
+    const job = jobs.get(req.params.id);
+    if (!job || job.status !== "done" || !job.version) return res.status(409).json({ error: "only a finished map can be revised" });
+    try {
+      const old = job.version;
+      job.version = storeMapFiles(job.id, req.body);
+      fs.rmSync(path.join(genRoot, job.id, old), { recursive: true, force: true });
+      touch(job);
+      res.json(entryOf(job));
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
   // a map put back on a maker's account from its files (one deleted by mistake, kept by the worker): the token's
   // holder only; it goes through the judges and the forge like any new map
   api.post("/forge/map-jobs/import", (req, res) => {

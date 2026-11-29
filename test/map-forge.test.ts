@@ -131,6 +131,13 @@ describe("map forge", () => {
     const served = await s.call("GET", ready.bundleUrl);
     expect(served.status).toBe(200);
     expect((await served.json()).stage).toBe("stage.js");
+
+    // the token's holder can replace a finished map's files: a new version, the old one gone
+    expect((await s.call("POST", `/forge/map-jobs/${id}/revise`, { files: files() }, ben)).status).toBe(401);
+    const revised = await (await s.call("POST", `/forge/map-jobs/${id}/revise`, { files: files() }, s.worker)).json();
+    expect(revised.bundleUrl).not.toBe(ready.bundleUrl);
+    expect((await s.call("GET", revised.bundleUrl)).status).toBe(200);
+    expect((await s.call("GET", ready.bundleUrl)).status).toBe(404);
   });
 
   it("a map both judges flag is blocked with the reason, and can't be tried again", async () => {
