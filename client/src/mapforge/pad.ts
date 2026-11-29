@@ -13,7 +13,7 @@ import { MAP_PAD, MAP_STROKES_VERSION, type MapStrokes, type MapText } from "../
 export const MAP_SIZES = [2, 4, 7, 11, 16, 22, 30, 40, 55, 75] as const;
 export const TEXT_SIZES = [18, 22, 26, 30, 36, 44, 52, 62, 74, 90] as const;
 export type Layer = "drawing" | "markup";
-export type MapTool = "pen" | "eraser" | "fill" | "text" | "hand";
+export type MapTool = "pen" | "eraser" | "fill" | "text" | "hand" | "pick";
 const { w: W, h: H } = MAP_PAD;
 const ZOOM_MAX = 8;
 
@@ -93,6 +93,8 @@ export class MapPad {
   /** A text the maker is placing or editing: where, and which (null: a new one). */
   editing: { x: number; y: number; index: number | null } | null = null;
   locked = false;
+  /** Called with the color under a press while the tool is "pick" (ADVANCED's eyedropper). */
+  onPick: ((r: number, g: number, b: number) => void) | null = null;
 
   readonly texts: MapText[] = [];
   private marks: Record<Layer, StrokesMark[]> = { drawing: [], markup: [] };
@@ -247,6 +249,13 @@ export class MapPad {
       const p = pts[pts.length - 1];
       const ix = Math.max(0, Math.min(W - 1, Math.floor(p.x))), iy = Math.max(0, Math.min(H - 1, Math.floor(p.y)));
       if (this.tool === "fill") { this.add({ kind: "fill", x: ix, y: iy, color: this.layer === "markup" ? this.noteColor : this.color }); return; }
+      if (this.tool === "pick") {
+        // the color as it shows: the notes' ink where there is some, the drawing under it otherwise
+        const note = this.canvas.markup[1].getImageData(ix, iy, 1, 1).data;
+        const [r, g, b] = note[3] > 128 ? note : this.canvas.drawing[1].getImageData(ix, iy, 1, 1).data;
+        this.onPick?.(r, g, b);
+        return;
+      }
       if (this.tool === "text") {
         if (this.layer !== "markup") return;
         const hit = this.textAt(p.x, p.y);

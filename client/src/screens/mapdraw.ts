@@ -6,7 +6,9 @@ import { sfx } from "../audio/audio";
 import { MapPad, MAP_SIZES, TEXT_SIZES, type Layer, type MapTool } from "../mapforge/pad";
 import { mapForgeApi, refreshForgedMaps } from "../mapforge/api";
 import { COLORS } from "./pad";
-import { bg, card, label, title, type Screen, INK } from "./ui";
+import { bg, card, label, saveSettings, settings, title, type Screen, INK } from "./ui";
+import { ColorWheel } from "./colorwheel";
+import { onPointer, type PointerStroke } from "../input/pointer";
 import { ButtonMenu, inside, type Button } from "./buttons";
 import { RED } from "./character";
 import { TextField } from "./textfield";
@@ -16,9 +18,13 @@ import type { Nav } from "./nav";
 /** The pad on the left; the tools in a column on the right. */
 const PAD = { x: 40, y: 110, w: 1440, h: 900 };
 const COL = { x: 1510, w: 380 };
-const TOOLS: { id: MapTool; text: string }[] = [
+/** ADVANCED (the same setting as the character pad's) adds the eyedropper and a color wheel. */
+const TOOLS = (): { id: MapTool; text: string }[] => [
   { id: "pen", text: "PEN" }, { id: "eraser", text: "ERASER" }, { id: "fill", text: "FILL" }, { id: "text", text: "TEXT" }, { id: "hand", text: "MOVE" },
+  ...(settings.advanced ? [{ id: "pick" as const, text: "PICK" }] : []),
 ];
+/** The color wheel opens over the pad's bottom right corner. */
+const WHEEL = { cx: PAD.x + PAD.w - 230, cy: PAD.y + PAD.h - 230, r: 170 };
 
 /**
  * DRAW A MAP: the map pad with its two layers, DRAWING (the map itself) and NOTES (how it should work, in strokes and
@@ -35,14 +41,51 @@ export class MapDrawScreen implements Screen {
   private problem = "";
   private sending = false;
   private next: Screen | null = null;
+  private wheel = new ColorWheel(WHEEL.cx, WHEEL.cy, WHEEL.r);
+  private wheelOpen = false;
+  /** The last color picked on the wheel or with the eyedropper, kept for its swatch. */
+  private custom: string | null = null;
+  /** The tool the eyedropper hands back to once it has picked. */
+  private beforePick: MapTool = "pen";
+  private unsubscribe: (() => void) | null = null;
+  private onKey = (e: KeyboardEvent): void => {
+    if (this.step !== "draw" || this.note || !(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === "z" && !e.shiftKey) { e.preventDefault(); this.pad.undo(); }
+    else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); this.pad.redo(); }
+  };
 
-  constructor(private nav: Nav) {}
+  constructor(private nav: Nav) {
+    this.pad.onPick = (r, g, b) => {
+      this.wheel.setRgb(r, g, b);
+      this.choose(this.wheel.color);
+      this.pad.tool = this.beforePick;
+    };
+  }
 
-  enter(): void { this.pad.attach(); }
+  enter(): void {
+    this.pad.attach();
+    window.addEventListener("keydown", this.onKey);
+    this.unsubscribe = onPointer((e) => this.wheelPointer(e));
+  }
+
+  private wheelPointer(e: PointerStroke): void {
+    if (this.wheelOpen && settings.advanced && this.wheel.pointer(e)) this.choose(this.wheel.color);
+  }
+
+  /** A color for whichever layer is being drawn on: the drawing's pen, or the notes' pen. */
+  private choose(c: string): void {
+    const p = this.pad;
+    if (!COLORS.includes(c)) this.custom = c;
+    if (p.layer === "markup") p.noteColor = c; else p.color = c;
+    if (p.tool === "eraser" || p.tool === "hand" || p.tool === "pick") p.tool = "pen";
+  }
   abandon(): void { this.close(); }
 
   private close(): void {
     this.pad.detach();
+    window.removeEventListener("keydown", this.onKey);
+    this.unsubscribe?.(); this.unsubscribe = null;
     this.name?.remove(); this.name = null;
     this.note?.remove(); this.note = null;
   }
@@ -61,8 +104,10 @@ export class MapDrawScreen implements Screen {
       { id: "layer:drawing", x, y: 110, w: half, h: 70, text: "DRAWING", size: 28, checked: p.layer === "drawing" },
       { id: "layer:markup", x: x + half + 12, y: 110, w: half, h: 70, text: "NOTES", size: 28, checked: p.layer === "markup" },
     ];
-    TOOLS.forEach((t, i) => b.push({ id: `tool:${t.id}`, x: x + (i % 3) * ((w - 16) / 3 + 8), y: 200 + Math.floor(i / 3) * 70, w: (w - 16) / 3, h: 60, text: t.text, size: 26, disabled: t.id === "text" && p.layer !== "markup" }));
-    COLORS.forEach((c, i) => b.push({ id: `color:${c}`, x: x + (i % 4) * (w / 4), y: 350 + Math.floor(i / 4) * 70, w: w / 4 - 10, h: 60, text: "", custom: true }));
+    TOOLS().forEach((t, i) => b.push({ id: `tool:${t.id}`, x: x + (i % 3) * ((w - 16) / 3 + 8), y: 200 + Math.floor(i / 3) * 70, w: (w - 16) / 3, h: 60, text: t.text, size: 26, disabled: t.id === "text" && p.layer !== "markup" }));
+    const cols = settings.advanced ? 5 : 4;
+    COLORS.forEach((c, i) => b.push({ id: `color:${c}`, x: x + (i % cols) * (w / cols), y: 350 + Math.floor(i / cols) * 70, w: w / cols - 10, h: 60, text: "", custom: true }));
+    if (settings.advanced) b.push({ id: "wheel", x: x + (COLORS.length % cols) * (w / cols), y: 350 + Math.floor(COLORS.length / cols) * 70, w: w / cols - 10, h: 60, text: "", custom: true });
     MAP_SIZES.forEach((_, i) => b.push({ id: `size:${i}`, x: x + (i % 5) * (w / 5), y: 500 + Math.floor(i / 5) * 70, w: w / 5 - 8, h: 60, text: "", custom: true }));
     b.push(
       { id: "undo", x, y: 650, w: half, h: 64, text: "UNDO", size: 28, disabled: !p.canUndo },
@@ -71,7 +116,8 @@ export class MapDrawScreen implements Screen {
       { id: "fit", x: x + (w - 16) / 3 + 8, y: 730, w: (w - 16) / 3, h: 64, text: "FIT", size: 28 },
       { id: "zoomin", x: x + 2 * ((w - 16) / 3 + 8), y: 730, w: (w - 16) / 3, h: 64, text: "+", size: 40 },
       { id: "done", x, y: 830, w, h: 100, text: "DONE", size: 44, disabled: p.blank },
-      { id: "back", x, y: 945, w, h: 70, text: "BACK", size: 32 },
+      { id: "back", x, y: 945, w: half, h: 70, text: "BACK", size: 32 },
+      { id: "advanced", x: x + half + 12, y: 945, w: half, h: 70, text: "ADVANCED", size: 26, checked: settings.advanced },
     );
     return b;
   }
@@ -80,12 +126,16 @@ export class MapDrawScreen implements Screen {
     this.t += dt;
     if (this.next) { this.close(); return this.next; }
     const p = this.pad;
-    p.locked = this.step !== "draw" || !!this.note;
+    if (!settings.advanced) this.wheelOpen = false;
+    p.locked = this.step !== "draw" || !!this.note || this.wheelOpen;
     // the wheel zooms the pad around the pointer
     const wheel = wheelDelta();
     if (wheel && this.step === "draw" && inside(pointer, PAD)) p.zoomAt(Math.exp(-wheel / 600), pointer.x, pointer.y);
     this.openNote();
     const taps = this.note ? [] : consumeTaps();
+    // a tap away from the open wheel (and its swatch) closes it
+    const wheelCard = { x: WHEEL.cx - WHEEL.r - 30, y: WHEEL.cy - WHEEL.r - 30, w: WHEEL.r * 2 + 60, h: WHEEL.r * 2 + 60 };
+    if (this.wheelOpen && taps.some((t) => !inside(t, wheelCard) && !inside(t, this.buttons().find((b) => b.id === "wheel") ?? wheelCard))) this.wheelOpen = false;
     const pressed = this.note ? null : this.menu.update(this.buttons(), m, taps);
     if (this.step === "name") {
       if (pressed === "send") this.send();
@@ -103,8 +153,10 @@ export class MapDrawScreen implements Screen {
     }
     const [kind, value] = pressed.split(":");
     if (kind === "layer") { p.layer = value as Layer; if (p.layer === "drawing" && p.tool === "text") p.tool = "pen"; }
-    else if (kind === "tool") p.tool = value as MapTool;
-    else if (kind === "color") { if (p.layer === "markup") p.noteColor = value; else p.color = value; if (p.tool === "eraser" || p.tool === "hand") p.tool = "pen"; }
+    else if (kind === "tool") { if (value === "pick" && p.tool !== "pick") this.beforePick = p.tool; p.tool = value as MapTool; }
+    else if (kind === "color") { this.wheelOpen = false; this.choose(value); }
+    else if (pressed === "wheel") { this.wheelOpen = !this.wheelOpen; this.choose(this.custom ?? this.wheel.color); }
+    else if (pressed === "advanced") { settings.advanced = !settings.advanced; saveSettings(); if (!settings.advanced && p.tool === "pick") p.tool = this.beforePick; }
     else if (kind === "size") p.size = Number(value);
     else if (pressed === "undo") p.undo();
     else if (pressed === "redo") p.redo();
@@ -157,9 +209,17 @@ export class MapDrawScreen implements Screen {
       this.menu.draw(ctx, buttons);
       for (const b of buttons) {
         if (b.id.startsWith("color:")) {
-          const c = b.id.slice(6), on = (p.layer === "markup" ? p.noteColor : p.color) === c && p.tool !== "eraser";
+          const c = b.id.slice(6), on = (p.layer === "markup" ? p.noteColor : p.color) === c && p.tool !== "eraser" && p.tool !== "pick";
           ctx.fillStyle = c; ctx.fillRect(b.x + 6, b.y + 6, b.w - 12, b.h - 12);
           if (on) { ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2); }
+        } else if (b.id === "wheel") {
+          // the last custom color, under a rainbow edge so it reads as "any color"
+          const g = ctx.createConicGradient(0, b.x + b.w / 2, b.y + b.h / 2);
+          ["#f00", "#ff0", "#0f0", "#0ff", "#00f", "#f0f", "#f00"].forEach((c, i) => g.addColorStop(i / 6, c));
+          ctx.fillStyle = g; ctx.fillRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
+          ctx.fillStyle = this.custom ?? this.wheel.color; ctx.fillRect(b.x + 12, b.y + 12, b.w - 24, b.h - 24);
+          const cur = p.layer === "markup" ? p.noteColor : p.color;
+          if (this.wheelOpen || (this.custom === cur && !COLORS.includes(cur))) { ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2); }
         } else if (b.id === `tool:${p.tool}`) {
           ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeRect(b.x - 3, b.y - 3, b.w + 6, b.h + 6);
         } else if (b.id.startsWith("size:")) {
@@ -169,6 +229,10 @@ export class MapDrawScreen implements Screen {
         }
       }
       label(ctx, `${Math.round(p.zoom * 100)}%`, COL.x + COL.w / 2, 815, 22, PENCIL);
+    }
+    if (this.wheelOpen && this.step === "draw") {
+      card(ctx, WHEEL.cx - WHEEL.r - 30, WHEEL.cy - WHEEL.r - 30, WHEEL.r * 2 + 60, WHEEL.r * 2 + 60, INK, true);
+      this.wheel.draw(ctx);
     }
     if (this.note && p.editing) {
       const at = p.toView(p.editing.x, p.editing.y), w = 620, h = 70;
