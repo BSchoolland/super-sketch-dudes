@@ -70,7 +70,7 @@ export function menus(): Nav {
       return new LoadingScreen([you.bundleUrl, dummy.bundleUrl], make, back);
     },
     maps: () => new MapsScreen(nav),
-    mapDraw: () => new MapDrawScreen(nav),
+    mapDraw: (from) => new MapDrawScreen(nav, from),
     playMap: (stageId, device, back) => {
       const { mine, house } = allChoices();
       const you = mine[0] ?? house[0];

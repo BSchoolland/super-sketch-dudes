@@ -228,6 +228,14 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     if (job) res.sendFile(path.join(jobDir(job.id), "drawing.png"));
   });
 
+  // what the maker drew and wrote, to start a copy from
+  api.get("/map-forge/:id/source", (req, res) => {
+    const job = own(req, res);
+    if (!job) return;
+    const strokes = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(jobDir(job.id), "strokes.json.gz"))).toString("utf8"));
+    res.json({ name: job.name, description: job.description, strokes });
+  });
+
   api.post("/map-forge/:id/retry", (req, res) => {
     const job = own(req, res);
     if (!job) return;

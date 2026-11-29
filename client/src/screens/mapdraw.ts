@@ -4,7 +4,7 @@ import type { MenuInput } from "../input/devices";
 import { consumeTaps, pointer, wheelDelta } from "../input/pointer";
 import { sfx } from "../audio/audio";
 import { MapPad, MAP_SIZES, TEXT_SIZES, type Layer, type MapTool } from "../mapforge/pad";
-import { mapForgeApi, refreshForgedMaps } from "../mapforge/api";
+import { mapForgeApi, refreshForgedMaps, type MapSource } from "../mapforge/api";
 import { COLORS } from "./pad";
 import { bg, card, label, saveSettings, settings, title, type Screen, INK } from "./ui";
 import { ColorWheel } from "./colorwheel";
@@ -58,7 +58,12 @@ export class MapDrawScreen implements Screen {
     else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); this.pad.redo(); }
   };
 
-  constructor(private nav: Nav) {
+  /** `from`: a map to start from (COPY & EDIT): its drawing, notes, name and description. Sending makes a new map. */
+  constructor(private nav: Nav, from?: MapSource) {
+    if (from) {
+      this.pad.load(from.strokes);
+      this.kept = { name: from.name, description: from.description };
+    }
     this.pad.onPick = (r, g, b) => {
       this.wheel.setRgb(r, g, b);
       this.choose(this.wheel.color);

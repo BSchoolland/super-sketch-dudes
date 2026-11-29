@@ -3,6 +3,7 @@ import type { FighterChoice } from "../fighters";
 import type { DrawPad } from "./pad";
 import type { Screen } from "./ui";
 import type { DeviceId } from "../input/devices";
+import type { MapSource } from "../mapforge/api";
 
 export interface CharacterHint { name: string; description: string }
 
@@ -33,8 +34,8 @@ export interface Nav {
   practice(fighter: Pick<FighterChoice, "id" | "bundleUrl">, device: DeviceId, back: () => Screen): Screen;
   /** MAPS: the maps the player drew, and how each is coming along. */
   maps(): Screen;
-  /** DRAW A MAP: the map pad. */
-  mapDraw(): Screen;
+  /** DRAW A MAP: the map pad, empty or starting from a copy of a map (`from`). */
+  mapDraw(from?: MapSource): Screen;
   /** A match on a map the player drew (already loaded as stage `stageId`): their newest fighter against a CPU. */
   playMap(stageId: string, device: DeviceId, back: () => Screen): Screen;
 }

@@ -58,7 +58,8 @@ export class MapsScreen implements Screen {
     const maps = this.maps;
     const b: Button[] = maps.map((_, i) => this.scroll.button(`m${i}`, this.cell(i)));
     const f = this.menu.focus < maps.length ? maps[this.menu.focus] : null;
-    if (myForgedMaps.canMake) b.push({ id: "new", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "DRAW A MAP", size: 44 });
+    if (myForgedMaps.canMake) b.push({ id: "new", x: 320, y: VIEW_H - 150, w: 440, h: 110, text: "DRAW A MAP", size: 44 });
+    if (f && myForgedMaps.canMake) b.push({ id: "copy", x: VIEW_W - 960, y: VIEW_H - 130, w: 280, h: 90, text: "COPY & EDIT", size: 30, disabled: this.busy });
     if (f?.status === "ready") b.push({ id: "play", x: VIEW_W - 640, y: VIEW_H - 130, w: 280, h: 90, text: "PLAY", size: 38, disabled: this.busy });
     if (f?.status === "failed") b.push({ id: "retry", x: VIEW_W - 640, y: VIEW_H - 130, w: 280, h: 90, text: "TRY AGAIN", size: 34 });
     if (f) b.push({ id: "delete", x: VIEW_W - 320, y: VIEW_H - 130, w: 280, h: 90, text: this.t - this.deleteArmed < 3 ? "SURE?" : "DELETE", size: 34 });
@@ -90,6 +91,7 @@ export class MapsScreen implements Screen {
       else this.deleteArmed = this.t;
     }
     if (pressed === "retry" && focused) this.act(() => mapForgeApi.retry(focused.id));
+    if (pressed === "copy" && focused) this.copy(focused);
     if (pressed === "play" && focused?.bundleUrl) this.play(focused);
     return null;
   }
@@ -108,6 +110,19 @@ export class MapsScreen implements Screen {
   }
   /** Where PLAY goes once the map has loaded. */
   private nextScreen: Screen | null = null;
+
+  /** Opens the pad on a copy of the map: what it was drawn and written with. */
+  private copy(m: MapEntry): void {
+    this.busy = true;
+    mapForgeApi.source(m.id).then(
+      (source) => { this.busy = false; sfx.menuConfirm(); this.nextScreen = this.nav.mapDraw(source); },
+      (error: unknown) => {
+        this.busy = false;
+        console.error(`map ${m.id}: its drawing didn't load`, error);
+        this.problem = "That map's drawing didn't load. Try again in a moment.";
+      },
+    );
+  }
 
   private act(call: () => Promise<unknown>): void {
     this.deleteArmed = -Infinity;

@@ -113,6 +113,17 @@ export class MapPad {
     this.repaint("drawing");
   }
 
+  /** Starts from a map's strokes (a copy to edit): both layers and the notes' text, nothing to undo yet. */
+  load(s: MapStrokes): void {
+    this.marks = { drawing: [...s.layers.drawing], markup: [...s.layers.markup] };
+    this.texts.splice(0, this.texts.length, ...s.texts.map((t) => ({ ...t })));
+    this.done = { drawing: [], markup: [] };
+    this.undone = { drawing: [], markup: [] };
+    this.repaint("drawing");
+    this.repaint("markup");
+    this.revision++;
+  }
+
   attach(): void { if (!this.unsubscribe) this.unsubscribe = onPointer((s) => this.pointer(s)); }
   detach(): void { this.unsubscribe?.(); this.unsubscribe = null; this.finish(); }
 

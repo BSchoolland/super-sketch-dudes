@@ -12,6 +12,9 @@ export interface MapEntry {
   bundleUrl: string | null;
 }
 
+/** What a map was made from: to start a copy with. */
+export interface MapSource { name: string; description: string; strokes: MapStrokes }
+
 /** The signed-in player's maps, and whether they may make them; shared by every screen. */
 export const myForgedMaps: { maps: MapEntry[] | null; canMake: boolean; error: string } = { maps: null, canMake: false, error: "" };
 
@@ -20,6 +23,7 @@ export const mapForgeApi = {
   submit: (b: { name: string; description: string; drawing: string; markup: string; strokes: MapStrokes }) => api<{ id: string }>("/map-forge", { method: "POST", body: JSON.stringify(b) }),
   retry: (id: string) => api<MapEntry>(`/map-forge/${id}/retry`, { method: "POST", body: "{}" }),
   remove: (id: string) => api<void>(`/map-forge/${id}`, { method: "DELETE" }),
+  source: (id: string) => api<MapSource>(`/map-forge/${id}/source`),
 };
 
 export async function refreshForgedMaps(): Promise<void> {

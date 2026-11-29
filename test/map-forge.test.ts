@@ -86,6 +86,10 @@ describe("map forge", () => {
     expect(made.status).toBe(200);
     const { id } = await made.json();
     expect(id).toMatch(/^fmap-[0-9a-f]{10}$/);
+    // what it was drawn and written with comes back for a copy, to its maker only
+    const src = await (await s.call("GET", `/map-forge/${id}/source`, undefined, ben)).json();
+    expect(src).toMatchObject({ name: "SKY ISLAND", description: "a floating island; the tree can be chopped", strokes: { texts: [{ text: "this flies past" }] } });
+    expect((await s.call("GET", `/map-forge/${id}/source`, undefined, kid)).status).toBe(403);
     // the drawing is the maker's alone
     expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, ben)).status).toBe(200);
     expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, kid)).status).toBe(403);
