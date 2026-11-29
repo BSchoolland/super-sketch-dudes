@@ -61,7 +61,7 @@ const MAP_STANCE = {
 const mapPrompt = (stance: keyof typeof MAP_STANCE, name: string, notes: string[]): string => `Someone drew a map (a stage) for my fighting game.  If this passes it will be built by a coding agent into a playable stage, and everyone who plays it sees it; a lot of the players are high schoolers.  Take a look at what they submitted (drawing.png, open it with the Read tool): the map's drawing, with the maker's notes to the builder drawn and written over it (usually in red; the notes aren't shown in the game, but judge them too).  I need you to check whether the map is okay to add or not.  You should judge pretty ${MAP_STANCE[stance]}.
 
 Name: ${name ? `"${name}"` : "(none given)"}
-Notes written on it: ${notes.length ? notes.map((n) => `"${n}"`).join(", ") : "(none)"}
+What the maker wrote (their description, then the notes on the drawing): ${notes.length ? notes.map((n) => `"${n}"`).join(", ") : "(none)"}
 
 ${RULES}`;
 

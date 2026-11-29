@@ -25,6 +25,8 @@ export interface MapJob {
   owner: string;
   ownerName: string;
   name: string;
+  /** What the maker wrote about it, like a character's description: what it is, what it does. */
+  description: string;
   status: "queued" | "running" | "done" | "failed";
   /** What the worker is doing ("judging the drawing", "tracing the drawing", …), for the maker's list. */
   stage: string;
@@ -49,6 +51,8 @@ export interface MapEntry {
 
 /** Generous on purpose (developer tool): one payload, its files, one file. */
 export const MAP_PAYLOAD_MAX = { bytes: 60_000_000, files: 400, file: 25_000_000 };
+/** Generous (developer tool): a map can take more explaining than a character. */
+export const MAP_DESCRIPTION_MAX = 2000;
 const MAP_ID_RE = /^fmap-[0-9a-f]{10}$/;
 /** A payload's relative path: folders and a file name of plain characters, no dot-dot, no leading slash. */
 const FILE_RE = /^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)+$/;
@@ -68,6 +72,7 @@ function restore(): void {
     if (job.status === "queued") queue.push(job.id);
     // the worker outlives a server restart and may still be on it; the stale-claim check takes it back if not
     if (job.status === "running") job.claimedAt = Date.now();
+    job.description ??= "";
   }
 }
 
@@ -195,7 +200,9 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
   api.post("/map-forge", (req, res) => {
     const player = maker(req, res);
     if (!player) return;
-    const body = req.body as { name?: unknown; drawing?: unknown; markup?: unknown; strokes?: unknown } | null;
+    const body = req.body as { name?: unknown; description?: unknown; drawing?: unknown; markup?: unknown; strokes?: unknown } | null;
+    const description = typeof body?.description === "string" ? body.description.trim() : "";
+    if (description.length > MAP_DESCRIPTION_MAX) return res.status(400).json({ error: `the description is too long (at most ${MAP_DESCRIPTION_MAX} letters)` });
     const name = typeof body?.name === "string" ? body.name.trim().toUpperCase() : "";
     if (!name || name.length > MAP_NAME_MAX) return res.status(400).json({ error: `the map needs a name of up to ${MAP_NAME_MAX} letters` });
     if (badWordIn(name)) return res.status(400).json({ error: "pick a different name" });
@@ -211,7 +218,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     fs.writeFileSync(path.join(jobDir(id), "drawing.png"), drawing);
     fs.writeFileSync(path.join(jobDir(id), "markup.png"), markup);
     fs.writeFileSync(path.join(jobDir(id), "strokes.json.gz"), zlib.gzipSync(JSON.stringify(strokes), { level: 9 }));
-    const job: MapJob = { id, owner: player.id, ownerName: player.name, name, status: "queued", stage: "waiting in line", error: null, blocked: false, attempts: 0, claimedAt: 0, createdAt: now, updatedAt: now, moderation: null, version: null };
+    const job: MapJob = { id, owner: player.id, ownerName: player.name, name, description, status: "queued", stage: "waiting in line", error: null, blocked: false, attempts: 0, claimedAt: 0, createdAt: now, updatedAt: now, moderation: null, version: null };
     jobs.set(id, job); queue.push(id); persist();
     res.json({ id });
   });
@@ -256,7 +263,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     if (!job) return res.status(204).end();
     job.claimedAt = Date.now(); job.attempts++;
     set(job, "running", job.moderation ? "being made" : "being judged");
-    res.json({ id: job.id, mapId: job.id, name: job.name, playerName: job.ownerName, attempts: job.attempts, moderated: !!job.moderation });
+    res.json({ id: job.id, mapId: job.id, name: job.name, description: job.description, playerName: job.ownerName, attempts: job.attempts, moderated: !!job.moderation });
   });
   for (const file of ["drawing.png", "markup.png"]) {
     api.get(`/forge/map-jobs/:id/${file}`, (req, res) => {

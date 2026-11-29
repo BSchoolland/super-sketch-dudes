@@ -36,7 +36,8 @@ async function handle(io: MapWorkerIO, job: MapJobSpec): Promise<void> {
       files[f] = path.join(dir, f);
       fs.writeFileSync(files[f], Buffer.from(await res.arrayBuffer()));
     }
-    const notes = (JSON.parse(fs.readFileSync(files["strokes.json"], "utf8")) as { texts: { text: string }[] }).texts.map((t) => t.text);
+    // the judges read the description as well as every note written on it
+    const notes = [...(job.description ? [job.description] : []), ...(JSON.parse(fs.readFileSync(files["strokes.json"], "utf8")) as { texts: { text: string }[] }).texts.map((t) => t.text)];
     const submission: Submission = { jobId: job.id, fighterId: job.mapId, playerName: job.playerName, name: job.name, drawing: files["markup.png"] };
     let verdict: "judged" | "blocked" | "unjudged" = "judged";
     if (!job.moderated) {

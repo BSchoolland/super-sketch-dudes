@@ -75,11 +75,14 @@ describe("map forge", () => {
   it("only map makers may submit; a map goes through judging and making to served files", async () => {
     const s = await site(["dev-ben"]);
     const kid = await s.signIn("Kid");
+    // a description longer than the (generous) cap is refused
+    const ben0 = await s.signIn("Ben");
+    expect((await s.call("POST", "/map-forge", { name: "X", description: "x".repeat(2001), drawing: PNG, markup: PNG, strokes }, ben0)).status).toBe(400);
     expect((await s.call("POST", "/map-forge", { name: "X", drawing: PNG, markup: PNG, strokes }, kid)).status).toBe(403);
     expect(await (await s.call("GET", "/map-forge", undefined, kid)).json()).toEqual({ canMake: false, maps: [] });
 
     const ben = await s.signIn("Ben");
-    const made = await s.call("POST", "/map-forge", { name: "sky island", drawing: PNG, markup: PNG, strokes }, ben);
+    const made = await s.call("POST", "/map-forge", { name: "sky island", description: "a floating island; the tree can be chopped", drawing: PNG, markup: PNG, strokes }, ben);
     expect(made.status).toBe(200);
     const { id } = await made.json();
     expect(id).toMatch(/^fmap-[0-9a-f]{10}$/);
@@ -89,7 +92,7 @@ describe("map forge", () => {
 
     expect((await s.call("GET", "/forge/map-jobs/next")).status).toBe(401);
     const job = await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json();
-    expect(job).toMatchObject({ id, name: "SKY ISLAND", playerName: "Ben", moderated: false });
+    expect(job).toMatchObject({ id, name: "SKY ISLAND", description: "a floating island; the tree can be chopped", playerName: "Ben", moderated: false });
     expect((await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).status).toBe(204);
     expect((await s.call("GET", `/forge/map-jobs/${id}/strokes.json`, undefined, s.worker)).ok).toBe(true);
     expect((await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0]).toMatchObject({ status: "judging" });

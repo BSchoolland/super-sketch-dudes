@@ -17,7 +17,7 @@ export const myForgedMaps: { maps: MapEntry[] | null; canMake: boolean; error: s
 
 export const mapForgeApi = {
   list: () => api<{ canMake: boolean; maps: MapEntry[] }>("/map-forge"),
-  submit: (b: { name: string; drawing: string; markup: string; strokes: MapStrokes }) => api<{ id: string }>("/map-forge", { method: "POST", body: JSON.stringify(b) }),
+  submit: (b: { name: string; description: string; drawing: string; markup: string; strokes: MapStrokes }) => api<{ id: string }>("/map-forge", { method: "POST", body: JSON.stringify(b) }),
   retry: (id: string) => api<MapEntry>(`/map-forge/${id}/retry`, { method: "POST", body: "{}" }),
   remove: (id: string) => api<void>(`/map-forge/${id}`, { method: "DELETE" }),
 };

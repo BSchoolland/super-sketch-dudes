@@ -13,6 +13,8 @@ import { ButtonMenu, inside, type Button } from "./buttons";
 import { RED } from "./character";
 import { TextField } from "./textfield";
 import { MAP_NAME_MAX } from "../../../shared/maps";
+/** The server's MAP_DESCRIPTION_MAX. */
+const DESCRIPTION_MAX = 2000;
 import type { Nav } from "./nav";
 
 /** The pad on the left; the tools in a column on the right. */
@@ -37,6 +39,7 @@ export class MapDrawScreen implements Screen {
   private menu = new ButtonMenu();
   private step: "draw" | "name" | "leave" = "draw";
   private name: TextField | null = null;
+  private description: TextField | null = null;
   private note: TextField | null = null;
   private problem = "";
   private sending = false;
@@ -87,14 +90,15 @@ export class MapDrawScreen implements Screen {
     window.removeEventListener("keydown", this.onKey);
     this.unsubscribe?.(); this.unsubscribe = null;
     this.name?.remove(); this.name = null;
+    this.description?.remove(); this.description = null;
     this.note?.remove(); this.note = null;
   }
 
   private buttons(): Button[] {
     const x = COL.x, w = COL.w, half = (w - 12) / 2, p = this.pad;
     if (this.step === "name") return [
-      { id: "send", x: VIEW_W / 2 + 20, y: 700, w: 400, h: 120, text: this.sending ? "SENDING…" : "SEND IT", size: 44, disabled: this.sending },
-      { id: "keep", x: VIEW_W / 2 - 420, y: 700, w: 400, h: 120, text: "KEEP DRAWING", size: 38 },
+      { id: "send", x: VIEW_W / 2 + 20, y: 850, w: 400, h: 110, text: this.sending ? "SENDING…" : "SEND IT", size: 44, disabled: this.sending },
+      { id: "keep", x: VIEW_W / 2 - 420, y: 850, w: 400, h: 110, text: "KEEP DRAWING", size: 38 },
     ];
     if (this.step === "leave") return [
       { id: "keep", x: VIEW_W / 2 - 420, y: 640, w: 400, h: 120, text: "KEEP DRAWING", size: 38 },
@@ -139,7 +143,7 @@ export class MapDrawScreen implements Screen {
     const pressed = this.note ? null : this.menu.update(this.buttons(), m, taps);
     if (this.step === "name") {
       if (pressed === "send") this.send();
-      if (pressed === "keep" || m.back) { this.name?.remove(); this.name = null; this.step = "draw"; }
+      if (pressed === "keep" || m.back) this.backToDrawing();
       return null;
     }
     if (this.step === "leave") {
@@ -163,7 +167,11 @@ export class MapDrawScreen implements Screen {
     else if (pressed === "zoomin") p.zoomAt(1.5);
     else if (pressed === "zoomout") p.zoomAt(1 / 1.5);
     else if (pressed === "fit") p.fit();
-    else if (pressed === "done") { this.step = "name"; this.name = new TextField({ maxLength: MAP_NAME_MAX, upper: true, onSubmit: () => this.send(), onCancel: () => { this.name?.remove(); this.name = null; this.step = "draw"; } }); }
+    else if (pressed === "done") {
+      this.step = "name";
+      this.name = new TextField({ maxLength: MAP_NAME_MAX, upper: true, value: this.kept.name, onSubmit: () => this.description?.el.focus(), onCancel: () => this.backToDrawing() });
+      this.description = new TextField({ maxLength: DESCRIPTION_MAX, multiline: true, quiet: true, value: this.kept.description, onSubmit: () => this.send(), onCancel: () => this.backToDrawing() });
+    }
     else if (pressed === "back") { if (p.blank) { this.close(); return this.nav.maps(); } this.step = "leave"; }
     sfx.menuMove();
     return null;
@@ -184,12 +192,21 @@ export class MapDrawScreen implements Screen {
     this.note = new TextField({ maxLength: 200, value: old?.text ?? "", onSubmit: (v) => finish(v), onCancel: () => finish(null) });
   }
 
+  /** What was typed, kept for when they come back from more drawing. */
+  private kept = { name: "", description: "" };
+  private backToDrawing(): void {
+    this.kept = { name: this.name?.value ?? "", description: this.description?.value ?? "" };
+    this.name?.remove(); this.name = null;
+    this.description?.remove(); this.description = null;
+    this.step = "draw";
+  }
+
   private send(): void {
     const name = (this.name?.value ?? "").trim();
     if (!name || this.sending) { this.problem = name ? "" : "Give your map a name first."; return; }
     this.sending = true; this.problem = "";
     const p = this.pad;
-    mapForgeApi.submit({ name, drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
+    mapForgeApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
       () => { sfx.menuConfirm(); void refreshForgedMaps(); this.next = this.nav.maps(); },
       (error: unknown) => {
         this.sending = false;
@@ -242,12 +259,17 @@ export class MapDrawScreen implements Screen {
     }
     if (this.step !== "draw") {
       ctx.save(); ctx.fillStyle = "rgba(244,239,228,0.82)"; ctx.fillRect(0, 0, VIEW_W, VIEW_H); ctx.restore();
-      card(ctx, VIEW_W / 2 - 520, 300, 1040, 560, INK, false);
       if (this.step === "name") {
-        title(ctx, "NAME YOUR MAP", VIEW_W / 2, 400, 64);
-        card(ctx, VIEW_W / 2 - 400, 470, 800, 110, INK, true);
-        this.name?.place(VIEW_W / 2 - 380, 485, 760, 80, 52);
+        card(ctx, VIEW_W / 2 - 560, 130, 1120, 880, INK, false);
+        title(ctx, "NAME AND DESCRIBE IT", VIEW_W / 2, 220, 60);
+        label(ctx, "NAME", VIEW_W / 2 - 480, 285, 26, PENCIL, "left", 800);
+        card(ctx, VIEW_W / 2 - 480, 300, 960, 100, INK, document.activeElement === this.name?.el);
+        this.name?.place(VIEW_W / 2 - 460, 312, 920, 76, 48);
+        label(ctx, "WHAT IS IT? WHAT HAPPENS ON IT? (optional)", VIEW_W / 2 - 480, 455, 26, PENCIL, "left", 800);
+        card(ctx, VIEW_W / 2 - 480, 470, 960, 340, INK, document.activeElement === this.description?.el);
+        this.description?.place(VIEW_W / 2 - 460, 486, 920, 308, 34);
       } else {
+        card(ctx, VIEW_W / 2 - 520, 300, 1040, 560, INK, false);
         title(ctx, "THROW IT AWAY?", VIEW_W / 2, 420, 64);
         label(ctx, "Going back now loses this map.", VIEW_W / 2, 520, 34, INK);
       }

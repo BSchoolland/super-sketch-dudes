@@ -10,7 +10,7 @@ import { ForgeError, makeWorktree, removeWorktree, runAgent, runsTool, type Forg
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TIMEOUT_MS = Number(process.env.MAP_FORGE_TIMEOUT_MIN ?? MAP_FORGE_JOB_MINUTES) * 60_000;
 
-export interface MapJobSpec { id: string; mapId: string; name: string; playerName: string; attempts: number; moderated: boolean }
+export interface MapJobSpec { id: string; mapId: string; name: string; description: string; playerName: string; attempts: number; moderated: boolean }
 export interface MapPayload { name: string; files: Record<string, string>; report: MapReport }
 export interface MapReport { mapId: string; name: string; wallMs: number; costUsd: number; sessionId: string; check: unknown; notes: string }
 
@@ -29,10 +29,11 @@ function mapStage(tool: string, cmd: string): string | null {
   return null;
 }
 
-/** The maker's notes as the prompt gives them: every text they wrote on the markup layer. */
-export function notesLine(strokes: { texts: { text: string }[] }): string {
+/** The maker's words as the prompt gives them: their description, and every text they wrote on the notes layer. */
+export function notesLine(description: string, strokes: { texts: { text: string }[] }): string {
   const t = strokes.texts.map((x) => x.text.trim()).filter(Boolean);
-  return t.length ? `They wrote on it: ${t.map((x) => `"${x}"`).join(", ")} (\`{{WORK}}/art/notes.txt\` says where, once you've run art.py).` : "They didn't write anything on it.";
+  const said = description.trim() ? `They describe it: "${description.trim()}"` : "They didn't describe it.";
+  return `${said} ${t.length ? `They wrote on it: ${t.map((x) => `"${x}"`).join(", ")} (\`{{WORK}}/art/notes.txt\` says where, once you've run art.py).` : "They didn't write anything on it."}`;
 }
 
 export async function runMapForge(job: MapJobSpec, inputs: { drawing: string; markup: string; strokes: string }, dir: string, io: ForgeIO): Promise<MapPayload> {
@@ -48,7 +49,7 @@ export async function runMapForge(job: MapJobSpec, inputs: { drawing: string; ma
   const rel = path.relative(wt, work);
   // read per job, so a prompt edit reaches the next map without restarting the worker
   const prompt = fs.readFileSync(path.join(here, "MAP-PROMPT.md"), "utf8")
-    .replace("{{NOTES}}", notesLine(strokes))
+    .replace("{{NOTES}}", notesLine(job.description ?? "", strokes))
     .replace(/\{\{WORK\}\}/g, rel).replace(/\{\{ID\}\}/g, job.mapId).replace(/\{\{NAME\}\}/g, job.name.replace(/"/g, "'"))
     .replace(/\{\{PAD\}\}/g, `${strokes.size[0]}x${strokes.size[1]}`);
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt);
