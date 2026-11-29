@@ -4,8 +4,9 @@ import { activity } from "../activity";
 import { crazyGames, crazyGamesLogin, crazyGamesPlayer } from "../crazygames";
 import { allChoices, forgetLibrary, practiceDummy, refreshLibrary, type FighterChoice } from "../fighters";
 import { forgetMaps, refreshMaps } from "../maps";
+import { forgetForgedMaps } from "../mapforge/api";
 import { MapsScreen } from "./maps";
-import { MapEditorScreen } from "./mapeditor";
+import { MapDrawScreen } from "./mapdraw";
 import { settings } from "./ui";
 import type { Nav } from "./nav";
 import type { Screen } from "./ui";
@@ -39,7 +40,7 @@ export function menus(): Nav {
       if (mode === "library") return nav.library();
       if (mode === "maps") return nav.maps();
       if (mode === "feedback") return new FeedbackScreen(() => nav.title());
-      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetMaps(); return activity ? signInScreen(nav) : nav.guest(); });
+      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetMaps(); forgetForgedMaps(); return activity ? signInScreen(nav) : nav.guest(); });
     }, (id) => nav.community(id), () => (crazyGames ? new WaitScreen(crazyGamesLogin(), () => nav.title(), (error) => signInScreen(nav, error)) : signInScreen(nav))),
     // inside CrazyGames a lost session goes back to the CrazyGames user, if there is one
     guest: () => new WaitScreen(crazyGames ? crazyGamesPlayer() : guestSignIn(), () => nav.title(), (error) => signInScreen(nav, error)),
@@ -69,14 +70,7 @@ export function menus(): Nav {
       return new LoadingScreen([you.bundleUrl, dummy.bundleUrl], make, back);
     },
     maps: () => new MapsScreen(nav),
-    mapEditor: (doc) => new MapEditorScreen(nav, doc),
-    testMap: (doc, back) => {
-      const { mine, house } = allChoices();
-      const you = mine[0] ?? house[0];
-      const rival = house.find((h) => h.id !== you.id) ?? house[0];
-      const players: LocalPlayer[] = [{ fighter: you, source: { device: "kb1", cpu: 0 } }, { fighter: rival, source: { device: null, cpu: settings.cpuTier } }];
-      return localMatch(players, { stage: doc.id, stocks: 3, time: 0, map: doc }, back, false, "maptest");
-    },
+    mapDraw: () => new MapDrawScreen(nav),
   };
 
   return nav;

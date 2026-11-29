@@ -1,0 +1,194 @@
+import { VIEW_H, VIEW_W } from "../render/camera";
+import { PENCIL } from "../render/paper";
+import type { MenuInput } from "../input/devices";
+import { consumeTaps, pointer, wheelDelta } from "../input/pointer";
+import { sfx } from "../audio/audio";
+import { MapPad, MAP_SIZES, TEXT_SIZES, type Layer, type MapTool } from "../mapforge/pad";
+import { mapForgeApi, refreshForgedMaps } from "../mapforge/api";
+import { COLORS } from "./pad";
+import { bg, card, label, title, type Screen, INK } from "./ui";
+import { ButtonMenu, inside, type Button } from "./buttons";
+import { RED } from "./character";
+import { TextField } from "./textfield";
+import { MAP_NAME_MAX } from "../../../shared/maps";
+import type { Nav } from "./nav";
+
+/** The pad on the left; the tools in a column on the right. */
+const PAD = { x: 40, y: 110, w: 1440, h: 900 };
+const COL = { x: 1510, w: 380 };
+const TOOLS: { id: MapTool; text: string }[] = [
+  { id: "pen", text: "PEN" }, { id: "eraser", text: "ERASER" }, { id: "fill", text: "FILL" }, { id: "text", text: "TEXT" }, { id: "hand", text: "MOVE" },
+];
+
+/**
+ * DRAW A MAP: the map pad with its two layers, DRAWING (the map itself) and NOTES (how it should work, in strokes and
+ * words, for whoever builds it), the tools beside it, zoom by wheel, pinch or the buttons; DONE goes on to naming it
+ * and sending it. BACK asks before throwing a drawing away.
+ */
+export class MapDrawScreen implements Screen {
+  t = 0;
+  private pad = new MapPad(PAD);
+  private menu = new ButtonMenu();
+  private step: "draw" | "name" | "leave" = "draw";
+  private name: TextField | null = null;
+  private note: TextField | null = null;
+  private problem = "";
+  private sending = false;
+  private next: Screen | null = null;
+
+  constructor(private nav: Nav) {}
+
+  enter(): void { this.pad.attach(); }
+  abandon(): void { this.close(); }
+
+  private close(): void {
+    this.pad.detach();
+    this.name?.remove(); this.name = null;
+    this.note?.remove(); this.note = null;
+  }
+
+  private buttons(): Button[] {
+    const x = COL.x, w = COL.w, half = (w - 12) / 2, p = this.pad;
+    if (this.step === "name") return [
+      { id: "send", x: VIEW_W / 2 + 20, y: 700, w: 400, h: 120, text: this.sending ? "SENDING…" : "SEND IT", size: 44, disabled: this.sending },
+      { id: "keep", x: VIEW_W / 2 - 420, y: 700, w: 400, h: 120, text: "KEEP DRAWING", size: 38 },
+    ];
+    if (this.step === "leave") return [
+      { id: "keep", x: VIEW_W / 2 - 420, y: 640, w: 400, h: 120, text: "KEEP DRAWING", size: 38 },
+      { id: "leave", x: VIEW_W / 2 + 20, y: 640, w: 400, h: 120, text: "THROW IT AWAY", size: 38 },
+    ];
+    const b: Button[] = [
+      { id: "layer:drawing", x, y: 110, w: half, h: 70, text: "DRAWING", size: 28, checked: p.layer === "drawing" },
+      { id: "layer:markup", x: x + half + 12, y: 110, w: half, h: 70, text: "NOTES", size: 28, checked: p.layer === "markup" },
+    ];
+    TOOLS.forEach((t, i) => b.push({ id: `tool:${t.id}`, x: x + (i % 3) * ((w - 16) / 3 + 8), y: 200 + Math.floor(i / 3) * 70, w: (w - 16) / 3, h: 60, text: t.text, size: 26, disabled: t.id === "text" && p.layer !== "markup" }));
+    COLORS.forEach((c, i) => b.push({ id: `color:${c}`, x: x + (i % 4) * (w / 4), y: 350 + Math.floor(i / 4) * 70, w: w / 4 - 10, h: 60, text: "", custom: true }));
+    MAP_SIZES.forEach((_, i) => b.push({ id: `size:${i}`, x: x + (i % 5) * (w / 5), y: 500 + Math.floor(i / 5) * 70, w: w / 5 - 8, h: 60, text: "", custom: true }));
+    b.push(
+      { id: "undo", x, y: 650, w: half, h: 64, text: "UNDO", size: 28, disabled: !p.canUndo },
+      { id: "redo", x: x + half + 12, y: 650, w: half, h: 64, text: "REDO", size: 28, disabled: !p.canRedo },
+      { id: "zoomout", x, y: 730, w: (w - 16) / 3, h: 64, text: "−", size: 40 },
+      { id: "fit", x: x + (w - 16) / 3 + 8, y: 730, w: (w - 16) / 3, h: 64, text: "FIT", size: 28 },
+      { id: "zoomin", x: x + 2 * ((w - 16) / 3 + 8), y: 730, w: (w - 16) / 3, h: 64, text: "+", size: 40 },
+      { id: "done", x, y: 830, w, h: 100, text: "DONE", size: 44, disabled: p.blank },
+      { id: "back", x, y: 945, w, h: 70, text: "BACK", size: 32 },
+    );
+    return b;
+  }
+
+  update(dt: number, m: MenuInput): Screen | null {
+    this.t += dt;
+    if (this.next) { this.close(); return this.next; }
+    const p = this.pad;
+    p.locked = this.step !== "draw" || !!this.note;
+    // the wheel zooms the pad around the pointer
+    const wheel = wheelDelta();
+    if (wheel && this.step === "draw" && inside(pointer, PAD)) p.zoomAt(Math.exp(-wheel / 600), pointer.x, pointer.y);
+    this.openNote();
+    const taps = this.note ? [] : consumeTaps();
+    const pressed = this.note ? null : this.menu.update(this.buttons(), m, taps);
+    if (this.step === "name") {
+      if (pressed === "send") this.send();
+      if (pressed === "keep" || m.back) { this.name?.remove(); this.name = null; this.step = "draw"; }
+      return null;
+    }
+    if (this.step === "leave") {
+      if (pressed === "leave") { this.close(); return this.nav.maps(); }
+      if (pressed === "keep" || m.back) this.step = "draw";
+      return null;
+    }
+    if (!pressed) {
+      if (m.back && !this.note) { if (p.blank) { this.close(); return this.nav.maps(); } this.step = "leave"; }
+      return null;
+    }
+    const [kind, value] = pressed.split(":");
+    if (kind === "layer") { p.layer = value as Layer; if (p.layer === "drawing" && p.tool === "text") p.tool = "pen"; }
+    else if (kind === "tool") p.tool = value as MapTool;
+    else if (kind === "color") { if (p.layer === "markup") p.noteColor = value; else p.color = value; if (p.tool === "eraser" || p.tool === "hand") p.tool = "pen"; }
+    else if (kind === "size") p.size = Number(value);
+    else if (pressed === "undo") p.undo();
+    else if (pressed === "redo") p.redo();
+    else if (pressed === "zoomin") p.zoomAt(1.5);
+    else if (pressed === "zoomout") p.zoomAt(1 / 1.5);
+    else if (pressed === "fit") p.fit();
+    else if (pressed === "done") { this.step = "name"; this.name = new TextField({ maxLength: MAP_NAME_MAX, upper: true, onSubmit: () => this.send(), onCancel: () => { this.name?.remove(); this.name = null; this.step = "draw"; } }); }
+    else if (pressed === "back") { if (p.blank) { this.close(); return this.nav.maps(); } this.step = "leave"; }
+    sfx.menuMove();
+    return null;
+  }
+
+  /** The text tool tapped the notes: a field over the spot, to write a new note or change one (empty removes it). */
+  private openNote(): void {
+    const e = this.pad.editing;
+    if (!e || this.note) return;
+    const old = e.index === null ? null : this.pad.texts[e.index];
+    const finish = (value: string | null) => {
+      if (value !== null) {
+        const size = old?.size ?? TEXT_SIZES[this.pad.size];
+        this.pad.setText(e.index, { x: e.x, y: e.y, text: value.trim(), size, color: old?.color ?? this.pad.noteColor });
+      }
+      this.note?.remove(); this.note = null; this.pad.editing = null;
+    };
+    this.note = new TextField({ maxLength: 200, value: old?.text ?? "", onSubmit: (v) => finish(v), onCancel: () => finish(null) });
+  }
+
+  private send(): void {
+    const name = (this.name?.value ?? "").trim();
+    if (!name || this.sending) { this.problem = name ? "" : "Give your map a name first."; return; }
+    this.sending = true; this.problem = "";
+    const p = this.pad;
+    mapForgeApi.submit({ name, drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
+      () => { sfx.menuConfirm(); void refreshForgedMaps(); this.next = this.nav.maps(); },
+      (error: unknown) => {
+        this.sending = false;
+        console.error("map submit failed", error);
+        this.problem = "That didn't send. Try again in a moment.";
+      },
+    );
+  }
+
+  draw(ctx: CanvasRenderingContext2D): void {
+    bg(ctx, this.t);
+    const p = this.pad, buttons = this.buttons();
+    card(ctx, PAD.x - 6, PAD.y - 6, PAD.w + 12, PAD.h + 12, INK, false);
+    p.draw(ctx);
+    label(ctx, p.layer === "drawing" ? "draw your map" : "write how it works", PAD.x + PAD.w / 2, 70, 40, INK, "center", 900);
+    if (this.step === "draw") {
+      this.menu.draw(ctx, buttons);
+      for (const b of buttons) {
+        if (b.id.startsWith("color:")) {
+          const c = b.id.slice(6), on = (p.layer === "markup" ? p.noteColor : p.color) === c && p.tool !== "eraser";
+          ctx.fillStyle = c; ctx.fillRect(b.x + 6, b.y + 6, b.w - 12, b.h - 12);
+          if (on) { ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2); }
+        } else if (b.id === `tool:${p.tool}`) {
+          ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeRect(b.x - 3, b.y - 3, b.w + 6, b.h + 6);
+        } else if (b.id.startsWith("size:")) {
+          const i = Number(b.id.slice(5)), r = Math.max(1.5, Math.min(b.h / 2 - 6, MAP_SIZES[i] / 2.6));
+          ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h / 2, r, 0, Math.PI * 2); ctx.fill();
+          if (p.size === i) { ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2); }
+        }
+      }
+      label(ctx, `${Math.round(p.zoom * 100)}%`, COL.x + COL.w / 2, 815, 22, PENCIL);
+    }
+    if (this.note && p.editing) {
+      const at = p.toView(p.editing.x, p.editing.y), w = 620, h = 70;
+      const x = Math.min(PAD.x + PAD.w - w, Math.max(PAD.x, at.x - 20)), y = Math.min(PAD.y + PAD.h - h, Math.max(PAD.y, at.y - h));
+      card(ctx, x, y, w, h, RED, true);
+      this.note.place(x + 16, y + 10, w - 32, h - 20, 34);
+    }
+    if (this.step !== "draw") {
+      ctx.save(); ctx.fillStyle = "rgba(244,239,228,0.82)"; ctx.fillRect(0, 0, VIEW_W, VIEW_H); ctx.restore();
+      card(ctx, VIEW_W / 2 - 520, 300, 1040, 560, INK, false);
+      if (this.step === "name") {
+        title(ctx, "NAME YOUR MAP", VIEW_W / 2, 400, 64);
+        card(ctx, VIEW_W / 2 - 400, 470, 800, 110, INK, true);
+        this.name?.place(VIEW_W / 2 - 380, 485, 760, 80, 52);
+      } else {
+        title(ctx, "THROW IT AWAY?", VIEW_W / 2, 420, 64);
+        label(ctx, "Going back now loses this map.", VIEW_W / 2, 520, 34, INK);
+      }
+      this.menu.draw(ctx, buttons);
+    }
+    if (this.problem) label(ctx, this.problem, VIEW_W / 2, VIEW_H - 30, 30, RED);
+  }
+}

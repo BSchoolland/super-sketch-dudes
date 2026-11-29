@@ -231,6 +231,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+/** A binary the API serves to the signed-in player (a map's drawing), with their session. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const headers: Record<string, string> = { "x-trace-id": sessionTrace() };
+  if (account.session) headers[SESSION_HEADER] = account.session;
+  const res = await fetch(`${site.base}api${path}`, { headers });
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.blob();
+}
+
 export const library = {
   list: () => api<{ player: Player; characters: LibraryEntry[]; forge: ForgeStanding }>("/library"),
   /** `n` random contenders for the brawl, none of `not`; a house fighter comes with no bundleUrl. */

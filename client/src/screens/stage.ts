@@ -109,10 +109,11 @@ export class StagePicker {
   private artSince = 0;
   private foreign: MapDoc | null = null;
 
-  constructor(private readOnly: boolean, private onChange: (setup: MatchSetup) => void = () => {}) {}
+  /** `local`: a match on this machine, so the maps the player drew are on offer too. */
+  constructor(private readOnly: boolean, private onChange: (setup: MatchSetup) => void = () => {}, private local = false) {}
 
   private get choices(): StageChoice[] {
-    return stageChoices(this.foreign, this.readOnly || settings.extraStages);
+    return stageChoices(this.foreign, this.readOnly || settings.extraStages, this.local);
   }
 
   /** What's picked so far, RANDOM included; mirrored to anyone watching. */
@@ -126,7 +127,7 @@ export class StagePicker {
   rolled(): MatchSetup {
     const setup = this.setup;
     if (setup.stage !== RANDOM) return setup;
-    const shipped = this.choices.filter((c) => !c.map);
+    const shipped = this.choices.filter((c) => !c.map && !c.drawn);
     return { ...setup, stage: shipped[Math.floor(Math.random() * shipped.length)].stage.id };
   }
 
@@ -240,7 +241,7 @@ export class StagePicker {
 /** The stage pick as its own screen, for matches on this device. */
 export class StageScreen implements Screen {
   t = 0;
-  private picker = new StagePicker(false);
+  private picker = new StagePicker(false, undefined, true);
 
   constructor(private onStart: (setup: MatchSetup) => Screen, private onBack: () => Screen) {}
 

@@ -42,6 +42,7 @@ export default defineConfig({
     proxy: {
       [`${base}api/`]: { target: serverTarget, rewrite: unbased },
       [`${base}gen/`]: { target: serverTarget },
+      [`${base}map-gen/`]: { target: serverTarget },
       [`${base}games/`]: { target: serverTarget },
       [`${base}ws`]: { target: serverTarget, ws: true, rewrite: unbased },
     },

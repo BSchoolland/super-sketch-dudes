@@ -1,5 +1,4 @@
 import type { LibraryEntry } from "../../../shared/account";
-import type { MapDoc } from "../../../shared/maps";
 import type { FighterChoice } from "../fighters";
 import type { DrawPad } from "./pad";
 import type { Screen } from "./ui";
@@ -32,10 +31,8 @@ export interface Nav {
   bots(fighter?: FighterChoice): Screen;
   /** PRACTICE: Proving Ground against the practice dummy, which never fights back. `back`: where leaving it goes. */
   practice(fighter: Pick<FighterChoice, "id" | "bundleUrl">, device: DeviceId, back: () => Screen): Screen;
-  /** MAPS: the player's maps. */
+  /** MAPS: the maps the player drew, and how each is coming along. */
   maps(): Screen;
-  /** The editor on `doc`, or on a fresh map. */
-  mapEditor(doc: MapDoc | null): Screen;
-  /** A bot fight on a map straight from the editor; `back` is the editor to return to. */
-  testMap(doc: MapDoc, back: () => Screen): Screen;
+  /** DRAW A MAP: the map pad. */
+  mapDraw(): Screen;
 }
