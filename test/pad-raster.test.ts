@@ -61,7 +61,7 @@ describe("raster", () => {
     const r = new Raster(64);
     r.paper(PAPER);
     r.stroke([16, 16, 48, 16, 48, 48, 16, 48, 16, 16, 48, 16], 4, INK);
-    const px = fillPixels(r.data, 64, 32, 32, [228, 72, 63]);
+    const px = fillPixels(r.data, 64, 64, 32, 32, [228, 72, 63]);
     expect(px).not.toBeNull();
     r.fill(px!);
     expect(r.pixel(32, 32)).toEqual([228, 72, 63]);

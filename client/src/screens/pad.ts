@@ -222,7 +222,7 @@ export class DrawPad {
 
   /** Refused (null from fillPixels) when the region reaches the pad's edge: it would flood the background. */
   private fill(x: number, y: number): void {
-    const px = fillPixels(this.raster.data, PAD_PX, x, y, hexRgb(this.tool.color));
+    const px = fillPixels(this.raster.data, PAD_PX, PAD_PX, x, y, hexRgb(this.tool.color));
     if (!px) { this.leakedAt = performance.now(); return; }
     this.add({ kind: "fill", x, y, color: this.tool.color, px });
   }

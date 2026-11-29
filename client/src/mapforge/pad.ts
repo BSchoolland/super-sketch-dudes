@@ -1,6 +1,7 @@
 import { onPointer, type PointerStroke } from "../input/pointer";
 import { PAPER } from "../render/paper";
 import { FONT } from "../screens/ui";
+import { fillPixels } from "../screens/fill";
 import type { StrokesMark } from "../../../shared/strokes";
 import { MAP_PAD, MAP_STROKES_VERSION, type MapStrokes, type MapText } from "../../../shared/map-strokes";
 
@@ -56,24 +57,27 @@ function paint(g: CanvasRenderingContext2D, m: StrokesMark, layer: Layer): void 
   g.restore();
 }
 
-/** Fills the region of similar color around (x, y) on the layer. */
+/**
+ * Fills the region around (x, y) the way the character pad does (screens/fill.ts), so a line's soft edge is recolored
+ * instead of left as a pale seam; it may run off the page. The notes layer is read as if on paper, and what's filled
+ * is opaque.
+ */
 function flood(g: CanvasRenderingContext2D, x: number, y: number, color: string): void {
-  const img = g.getImageData(0, 0, W, H), d = img.data, [r, gg, b] = rgb(color);
-  const at = (i: number) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3]];
-  const seed = at(y * W + x);
-  const same = (i: number) => { const c = at(i); return Math.abs(c[0] - seed[0]) < 40 && Math.abs(c[1] - seed[1]) < 40 && Math.abs(c[2] - seed[2]) < 40 && Math.abs(c[3] - seed[3]) < 60; };
-  if (seed[0] === r && seed[1] === gg && seed[2] === b && seed[3] === 255) return;
-  const seen = new Uint8Array(W * H), stack = [y * W + x];
-  while (stack.length) {
-    const i = stack.pop()!;
-    if (seen[i] || !same(i)) continue;
-    seen[i] = 1;
-    d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
-    const px = i % W;
-    if (px > 0) stack.push(i - 1);
-    if (px < W - 1) stack.push(i + 1);
-    if (i >= W) stack.push(i - W);
-    if (i < W * (H - 1)) stack.push(i + W);
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  const flat = new Uint8ClampedArray(d.length), [pr, pg, pb] = rgb(PAPER);
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3] / 255;
+    flat[i] = d[i] * a + pr * (1 - a); flat[i + 1] = d[i + 1] * a + pg * (1 - a); flat[i + 2] = d[i + 2] * a + pb * (1 - a); flat[i + 3] = 255;
+  }
+  const px = fillPixels(flat, W, H, x, y, rgb(color), true);
+  if (!px) return;
+  for (let j = 0; j < px.h; j++) {
+    for (let i = 0; i < px.w; i++) {
+      const o = (j * px.w + i) * 4;
+      if (!px.data[o + 3]) continue;
+      const k = ((px.y + j) * W + px.x + i) * 4;
+      d[k] = px.data[o]; d[k + 1] = px.data[o + 1]; d[k + 2] = px.data[o + 2]; d[k + 3] = 255;
+    }
   }
   g.putImageData(img, 0, 0);
 }
