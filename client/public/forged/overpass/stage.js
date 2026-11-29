@@ -233,7 +233,7 @@ export default function make(api) {
       LANES.forEach((_, l) => {
         if (now < v[`L${l}next`]) return;
         if (!spawn(state, l)) { v[`L${l}next`] = now + 20; return; }
-        v[`L${l}next`] = now + (rnd(v, 100) < 22 ? 55 + rnd(v, 30) : 190 + rnd(v, 240));
+        v[`L${l}next`] = now + (rnd(v, 100) < 22 ? 110 + rnd(v, 60) : 380 + rnd(v, 480));
       });
       SLOTS.forEach((_, i) => stepVehicle(state, i));
     },
