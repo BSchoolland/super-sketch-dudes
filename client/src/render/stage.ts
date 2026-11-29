@@ -5,7 +5,6 @@ import { VIEW_H, VIEW_W } from "./camera";
 import { drawPaper, hatch, inkArc, inkLine, inkPath, inkRect, ICE, INK, PAD, PAPER, PENCIL, noise } from "./paper";
 import type { Platform } from "../../../shared/types";
 import { drawerOf } from "../mapforge/load";
-import { drawOverpass } from "./overpass";
 import { drawBackdropDoodles, drawStageDecor, SPRING } from "./stagedecor";
 
 const DEPTHS = [0.08, 0.22, 0.35];
@@ -84,7 +83,6 @@ export function drawBackdrop(ctx: CanvasRenderingContext2D, stage: Stage, cam: C
 export function drawStage(ctx: CanvasRenderingContext2D, state: State, stage: Stage): void {
   const forged = drawerOf(stage);
   if (forged) { forged.stage(ctx, state, stage); return; }
-  if (stage.theme === "overpass") { drawOverpass(ctx, state, stage); return; }
   drawStageDecor(ctx, state, stage);
   stage.platforms.forEach((p, i) => {
     const o = platformOffset(state, i);

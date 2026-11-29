@@ -15,12 +15,11 @@ import { forest } from "./forest";
 import { cliffs } from "./cliffs";
 import { finalStage } from "./final";
 import { menuStage } from "./menu";
-import { overpass } from "./overpass";
 
 /** The stages a match can be played on. */
 export const stageList: Stage[] = [rooftops, provingGround, playground, islands, elevators, fairground, ship, desk, moon, gym, snow, stadium, forest, cliffs, finalStage];
 /** Playable by id (`?stage=`) but not in the stage select yet. */
-export const previewStages: Stage[] = [overpass];
+export const previewStages: Stage[] = [];
 /** Every stage the sim knows, including the title screen's brawl stage. */
 export const stages: Record<StageId, Stage> = Object.fromEntries([...stageList, menuStage, ...previewStages].map((s) => [s.id, s]));
 

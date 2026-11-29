@@ -235,35 +235,6 @@ describe("Sky Island (a scripted stage)", () => {
 });
 
 
-describe("Overpass (traffic)", () => {
-  const over = (seed = 4) => createMatch({ stage: "overpass", seed, players: ["rocket", "wizard", "woodstove", "slugbert"].map((fighter) => ({ fighter, cpu: 9 })), rules: { stocks: 3, time: 0 } });
-  it("plays the same from a clone, traffic and all", () => {
-    const a = over();
-    let snap: State | null = null;
-    for (let i = 0; i < 2400; i++) { a.events.length = 0; step(a, a.fighters.map((f) => cpuInput(a, f.slot, 5))); if (i === 1199) snap = cloneState(a); }
-    const b = snap!;
-    for (let i = 1200; i < 2400; i++) { b.events.length = 0; step(b, b.fighters.map((f) => cpuInput(b, f.slot, 5))); }
-    expect(hashState(b)).toBe(hashState(a));
-  });
-  it("a car hit enough crashes, explodes and launches whoever is close", () => {
-    const s = over();
-    let i = 0;
-    while (!s.stageVars.v0 && i++ < 2000) step(s, s.fighters.map(() => EMPTY_INPUT));
-    expect(s.stageVars.v0).toBe(1);
-    const stage = stages.overpass;
-    s.stageVars.v0x = 0;
-    stage.script!.hit!(s, stage, "v0", s.fighters[0], { frames: [1, 1], x: 0, y: 0, r: 1, damage: 99, angle: 0, base: 0, growth: 0 }, 1);
-    expect(s.stageVars.v0).toBe(2);
-    const near = s.fighters[1];
-    for (let k = 0; k < 60 && s.stageVars.v0 !== 3; k++) {
-      near.x = s.stageVars.v0x + 60; near.y = topAt(stage.platforms[1], near.x); near.grounded = true; near.platform = 1; near.action = "idle"; near.percent = 0;
-      step(s, s.fighters.map(() => EMPTY_INPUT));
-    }
-    expect(s.stageVars.v0).toBe(3);
-    expect(near.percent).toBeGreaterThan(15);
-  });
-});
-
 describe("stage targets", () => {
   it("two blows on the tree in the frame it falls don't break anything", () => {
     const s = createMatch({ stage: "skyisland", seed: 1, players: [{ fighter: "rocket" }, { fighter: "wizard" }] });
