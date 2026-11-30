@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { registerFighter } from "../shared/fighters/index";
 import { buildGenerated, type GeneratedBundle } from "../shared/gen/load";
+import { loadForgedDir } from "../shared/gen/map-files";
+import { stages } from "../shared/stages/index";
 
 export const SITE = process.env.SSD_SITE ?? "https://supersketchdudes.com";
 
@@ -24,6 +26,17 @@ export async function community(ids: string[] = []): Promise<Listed[]> {
     list.push({ id: c.id, name: c.name, tagline: c.tagline ?? "", drawingUrl: c.drawingUrl, bundleUrl: c.bundleUrl, plays: 0, saves: 0 });
   }
   return list;
+}
+
+const FORGED = new URL("../client/public/forged/", import.meta.url).pathname;
+
+/** Makes each stage id playable offline: a built-in stage is; a drawn map is loaded from client/public/forged/<id>. */
+export async function loadStages(ids: string[]): Promise<void> {
+  for (const id of ids) {
+    if (stages[id]) continue;
+    if (!existsSync(join(FORGED, id, "bundle.json"))) throw new Error(`stage ${id}: not a built-in stage (${Object.keys(stages).join(", ")}) or a drawn map in ${FORGED}`);
+    await loadForgedDir(join(FORGED, id), id);
+  }
 }
 
 /** The most played, saves counting triple. */

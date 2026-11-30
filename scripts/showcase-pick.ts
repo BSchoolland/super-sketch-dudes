@@ -1,9 +1,10 @@
 // Simulates 1-stock CPU fights headless at full speed, scores them for a promo clip (a real KO by the opponent, close,
-// hits both ways, lots of different moves, specials and smashes used) and prints a summary per CPU tier plus the best
+// hits both ways, lots of different moves, specials and smashes used; a drawn map's hazards hitting someone are counted) and prints a summary per CPU tier plus the best
 // fights as JSON (with the moves each fighter used). Every tier fights the same matchups on the same seeds.
-// Usage: tsx scripts/showcase-pick.ts [--stage final,proving] [--fighters 16 | --fighters <id or name>,<id or name>,...]
+// Usage: tsx scripts/showcase-pick.ts [--stage final,overpass] [--fighters 16 | --fighters <id or name>,<id or name>,...]
 //          [--seeds 2] [--tiers 5,showman] [--top 8]
-// --stage is the map the clip will be on (stages differ in layout, so it is chosen first; showcase-stage.ts suggests one).
+// --stage is the map the clip will be on (stages differ in layout, so it is chosen first; showcase-stage.ts suggests one);
+// a drawn map (overpass, skyline, island, default) is loaded from client/public/forged/<id>.
 // --fighters is how many of the most played community characters, or exactly these. Fight k of a matchup has seed 1 + k * 7919.
 // A tier is 1-5 or "showman". The site is $SSD_SITE (default https://supersketchdudes.com).
 import { parseArgs } from "node:util";
@@ -12,8 +13,7 @@ import { cpuInput } from "../shared/cpu";
 import { SHOWMAN_TIER } from "../shared/cpu-skill";
 import { showOf } from "../shared/cpu-show";
 import { roster } from "../shared/fighters/index";
-import { stages } from "../shared/stages/index";
-import { community, load, mostPlayed, named } from "./showcase-lib";
+import { community, load, loadStages, mostPlayed, named } from "./showcase-lib";
 
 const { values: args } = parseArgs({ options: {
   stage: { type: "string", default: "final,proving" }, fighters: { type: "string", default: "16" },
@@ -21,7 +21,7 @@ const { values: args } = parseArgs({ options: {
 } });
 const SEEDS = Number(args.seeds), STAGES = args.stage!.split(","), TOP = Number(args.top);
 const TIERS = args.tiers!.split(",").map(tierOf);
-for (const st of STAGES) if (!stages[st]) throw new Error(`stage ${st}: one of ${Object.keys(stages).join(", ")}`);
+await loadStages(STAGES);
 const MAX_FRAMES = 60 * 90;
 /** A hit this big is one viewers should see land. */
 const HEAVY = 15;
@@ -41,7 +41,7 @@ const names: Record<string, string> = Object.fromEntries(list.map((c) => [c.id, 
 
 interface Fight {
   score: number; stage: string; seed: number; ids: string[]; names: string[]; secs: number;
-  real: boolean; selfKO: boolean; close: number; hits: number[]; moves: number[]; used: string[][]; bigKinds: number[]; bigUses: number[]; bigLands: number[]; heavy: number; blocked: number; winner: number;
+  real: boolean; selfKO: boolean; close: number; hits: number[]; moves: number[]; used: string[][]; bigKinds: number[]; bigUses: number[]; bigLands: number[]; heavy: number; blocked: number; mapHits: number; winner: number;
 }
 
 const isBig = (m: string) => /special|smash/i.test(m);
@@ -50,12 +50,13 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
   const s = createMatch({ stage, players: ids.map((fighter) => ({ fighter, cpu: tier })), rules: { stocks: 1, time: 0 }, seed });
   const shows = ids.map((id) => showOf(roster[id]).big);
   const moves = [new Set<string>(), new Set<string>()], bigKinds = [new Set<string>(), new Set<string>()], bigUses = [0, 0], hits = [0, 0], bigLands = [0, 0];
-  let ko: { slot: number; by: number } | null = null, heavy = 0, blocked = 0;
+  let ko: { slot: number; by: number } | null = null, heavy = 0, blocked = 0, mapHits = 0;
   while (!s.ended && s.frame < MAX_FRAMES) {
     step(s, [cpuInput(s, 0, tier), cpuInput(s, 1, tier)]);
     for (const e of s.events) {
       if (e.t === "move") { moves[e.slot].add(e.move); if (isBig(e.move)) { bigUses[e.slot]++; bigKinds[e.slot].add(e.move); } }
-      if (e.t === "hit" && e.victim >= 0) {
+      if (e.t === "hit" && e.victim >= 0 && e.attacker < 0) { mapHits++; if (e.damage >= HEAVY) heavy++; }
+      else if (e.t === "hit" && e.victim >= 0) {
         hits[e.attacker]++;
         const big = shows[e.attacker];
         if (s.fighters[e.attacker].move === big.id || e.damage >= big.power * 0.8) bigLands[e.attacker]++;
@@ -76,7 +77,7 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
   const score = real ? (variety * 3 + Math.min(...bigKinds.map((k) => k.size)) * 6 + Math.min(...bigLands) * 4 + Math.min(8, ...bigUses) + Math.min(...hits) * 0.3 + close * 10) * length : 0;
   return {
     score: +score.toFixed(1), stage, seed, ids, names: ids.map((x) => names[x]), secs: +secs.toFixed(1), real, selfKO: !!ko && !real,
-    close: +close.toFixed(2), hits, moves: moves.map((x) => x.size), used: moves.map((x) => [...x]), bigKinds: bigKinds.map((k) => k.size), bigUses, bigLands, heavy, blocked, winner: s.winner,
+    close: +close.toFixed(2), hits, moves: moves.map((x) => x.size), used: moves.map((x) => [...x]), bigKinds: bigKinds.map((k) => k.size), bigUses, bigLands, heavy, blocked, mapHits, winner: s.winner,
   };
 }
 
@@ -103,6 +104,7 @@ function summary(rs: Fight[]): Record<string, string> {
     "biggest move landed at least once": pct(fighters.filter(({ r, i }) => r.bigLands[i] > 0).length, fighters.length),
     [`${HEAVY}+ damage hits taken / fight`]: avg(rs.map((r) => r.heavy)).toFixed(1),
     [`${HEAVY}+ damage hits shielded / fight`]: avg(rs.map((r) => r.blocked)).toFixed(1),
+    "hits by the map / fight": avg(rs.map((r) => r.mapHits)).toFixed(1),
     "avg score": avg(rs.map((r) => r.score)).toFixed(1),
   };
 }
