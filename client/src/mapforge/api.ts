@@ -10,6 +10,8 @@ export interface MapEntry {
   /** Under the API root; the player's own, so it's fetched with their session. */
   drawingUrl: string;
   bundleUrl: string | null;
+  /** Starred by its maker: in their stage select, and in online rooms they host. */
+  favorite: boolean;
 }
 
 /** What a map was made from: to start a copy with. */
@@ -24,6 +26,7 @@ export const mapForgeApi = {
   retry: (id: string) => api<MapEntry>(`/map-forge/${id}/retry`, { method: "POST", body: "{}" }),
   remove: (id: string) => api<void>(`/map-forge/${id}`, { method: "DELETE" }),
   source: (id: string) => api<MapSource>(`/map-forge/${id}/source`),
+  favorite: (id: string, on: boolean) => api<MapEntry>(`/map-forge/${id}/favorite`, { method: "POST", body: JSON.stringify({ on }) }),
 };
 
 export async function refreshForgedMaps(): Promise<void> {
@@ -38,6 +41,12 @@ export async function refreshForgedMaps(): Promise<void> {
 
 export function forgetForgedMaps(): void {
   myForgedMaps.maps = null; myForgedMaps.canMake = false; myForgedMaps.error = "";
+}
+
+/** The card picture for a stage that's one of this maker's maps: its drawing. */
+export function madeThumb(stageId: string): HTMLImageElement | null {
+  const m = myForgedMaps.maps?.find((x) => x.id === stageId);
+  return m ? thumbOf(m) : null;
 }
 
 const thumbs = new Map<string, HTMLImageElement | "loading">();

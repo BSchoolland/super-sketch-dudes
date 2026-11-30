@@ -2,6 +2,7 @@ import type { FighterId, StageId } from "../../../shared/types";
 import { roster } from "../../../shared/fighters/index";
 import { stageList } from "../../../shared/stages/index";
 import { PICKABLE_MAPS } from "../mapforge/load";
+import { isForgedBundlePath } from "../../../shared/gen/map-load";
 import { checkMap, type MapDoc } from "../../../shared/maps";
 import { MAX_PLAYERS, type MatchConfig } from "../../../shared/sim";
 import { VIEW_W } from "../render/camera";
@@ -31,12 +32,14 @@ export function startConfig(value: unknown, seed: number): { match: MatchConfig;
   const raw = value as Record<string, unknown>;
   const stage = String(raw.stage ?? "") as StageId;
   let map: MapDoc | undefined;
+  const mapBundle = typeof raw.mapBundle === "string" ? raw.mapBundle : undefined;
+  if (mapBundle !== undefined && !isForgedBundlePath(mapBundle, stage)) throw new Error(`online start has a bad map bundle for ${stage}: ${mapBundle}`);
   if (raw.map !== undefined) {
     const problems = checkMap(raw.map);
     if (problems.length) throw new Error(`online start has a bad map: ${problems[0]}`);
     map = raw.map as MapDoc;
     if (map.id !== stage) throw new Error(`online start plays ${stage} but carries map ${map.id}`);
-  } else if (!stageList.some((s) => s.id === stage) && !PICKABLE_MAPS.includes(stage)) throw new Error(`online start has unknown stage ${stage}`);
+  } else if (!mapBundle && !stageList.some((s) => s.id === stage) && !PICKABLE_MAPS.includes(stage)) throw new Error(`online start has unknown stage ${stage}`);
   if (!Array.isArray(raw.players) || raw.players.length < 2 || raw.players.length > MAX_PLAYERS) throw new Error("online start has invalid players");
   const bundles: string[] = [];
   const players = raw.players.map((player) => {
@@ -53,7 +56,7 @@ export function startConfig(value: unknown, seed: number): { match: MatchConfig;
   if (!raw.rules || typeof raw.rules !== "object") throw new Error("online start has invalid rules");
   const rules = raw.rules as MatchConfig["rules"];
   const inputDelay = Math.max(1, Math.min(6, Number(raw.inputDelay ?? 2) | 0));
-  return { match: { stage, players, rules, seed, ...(map ? { map } : {}) }, inputDelay, bundles };
+  return { match: { stage, players, rules, seed, ...(map ? { map } : {}), ...(mapBundle ? { mapBundle } : {}) }, inputDelay, bundles };
 }
 
 /**

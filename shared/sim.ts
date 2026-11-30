@@ -20,6 +20,8 @@ export interface MatchConfig {
   seed: number;
   /** The player-made map `stage` names, so every client builds the same geometry. */
   map?: MapDoc;
+  /** A made map's bundle (isForgedBundlePath) when `stage` is one: every client loads it before the match. */
+  mapBundle?: string;
 }
 
 export const DEFAULT_RULES: Rules = { stocks: 3, time: 0, teams: false, damageRatio: 1 };

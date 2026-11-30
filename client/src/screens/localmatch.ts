@@ -19,7 +19,7 @@ export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () =
   let people = 0;
   const names = players.map((p, i) => (p.source.cpu ? null : people++ === 0 ? (account.player?.name ?? "P1") : `P${i + 1}`));
   const make = (): Screen => {
-    const cfg = { stage: setup.stage, players: players.map((p) => ({ fighter: p.fighter.id, cpu: p.source.cpu, team: p.team })), rules: { stocks: setup.stocks, time: setup.time, teams }, seed: (Math.random() * 0xffffffff) >>> 0, ...(setup.map ? { map: setup.map } : {}) };
+    const cfg = { stage: setup.stage, players: players.map((p) => ({ fighter: p.fighter.id, cpu: p.source.cpu, team: p.team })), rules: { stocks: setup.stocks, time: setup.time, teams }, seed: (Math.random() * 0xffffffff) >>> 0, ...(setup.map ? { map: setup.map } : {}), ...(setup.mapBundle ? { mapBundle: setup.mapBundle } : {}) };
     const driver = new LocalMatch(cfg, players.map((p) => ({ ...p.source })));
     const record = new LocalMatchRecord(cfg, names, players.map((p) => p.fighter.bundleUrl), driver.recorder, origin);
     const leave = (next: () => Screen) => (): Screen => { record.finish(driver.state, driver.state.ended ? "done" : "quit"); return next(); };

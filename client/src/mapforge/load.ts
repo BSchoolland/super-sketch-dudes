@@ -33,6 +33,22 @@ export function loadPickableMaps(): void {
   }
 }
 
+const made = new Map<string, "loading" | "ready" | "failed">();
+/**
+ * Whether a made map (a maker's favorite, or one a host picked) is loaded under its id, starting the load the first
+ * time it's asked. One that fails is said once in the console and stays unavailable for the session.
+ */
+export function madeMapReady(id: string, bundleUrl: string): boolean {
+  const key = `${id} ${bundleUrl}`, at = made.get(key);
+  if (at) return at === "ready";
+  made.set(key, "loading");
+  loadForgedMap(bundleUrl, id).then(
+    () => { made.set(key, "ready"); },
+    (error: unknown) => { made.set(key, "failed"); console.error(`map ${id} (${bundleUrl}) failed to load`, error); },
+  );
+  return false;
+}
+
 /** Whether shipped map `id` is ready to be picked. */
 export const pickable = (id: string): boolean => drawers.has(id) && thumbs.has(id);
 

@@ -40,6 +40,8 @@ export interface MapJob {
   moderation: Judgements | null;
   /** The live version's folder name under map-gen/<id>/, once one is made. Earlier versions stay on disk. */
   version: string | null;
+  /** The maker starred it: it's in their stage select, and in online rooms they host. */
+  favorite?: boolean;
 }
 
 export interface MapEntry {
@@ -48,6 +50,7 @@ export interface MapEntry {
   stage: string | null; error: string | null;
   createdAt: number; updatedAt: number;
   drawingUrl: string; bundleUrl: string | null;
+  favorite: boolean;
 }
 
 /** Generous on purpose (developer tool): one payload, its files, one file. */
@@ -89,6 +92,7 @@ export function entryOf(job: MapJob): MapEntry {
     // under the API root, like every /api path the client asks for
     drawingUrl: `/map-forge/${job.id}/drawing.png`,
     bundleUrl: job.status === "done" && job.version ? `${genBase}/${job.id}/${job.version}/bundle.json` : null,
+    favorite: !!job.favorite,
   };
 }
 
@@ -241,6 +245,16 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     if (!job) return;
     const strokes = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(jobDir(job.id), "strokes.json.gz"))).toString("utf8"));
     res.json({ name: job.name, description: job.description, strokes });
+  });
+
+  api.post("/map-forge/:id/favorite", (req, res) => {
+    const job = own(req, res);
+    if (!job) return;
+    if (typeof req.body?.on !== "boolean") return res.status(400).json({ error: "on must be true or false" });
+    if (req.body.on && job.status !== "done") return res.status(409).json({ error: "only a finished map can be a favorite" });
+    job.favorite = req.body.on;
+    touch(job);
+    res.json(entryOf(job));
   });
 
   api.post("/map-forge/:id/retry", (req, res) => {

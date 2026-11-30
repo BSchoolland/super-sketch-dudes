@@ -16,6 +16,9 @@ export interface StageModule { stage: Omit<Stage, "id" | "name" | "theme" | "scr
 export const FORGED_THEME = "forged";
 /** A forged map's stage id: its map id. */
 export const FORGED_ID = /^fmap-[0-9a-f]{10}$/;
+/** A made map's bundle as the site serves it; a match on one carries this so every client loads the same files. */
+const FORGED_BUNDLE = /^\/map-gen\/(fmap-[0-9a-f]{10})\/[0-9a-f]{8}\/bundle\.json$/;
+export const isForgedBundlePath = (url: string, stage: string): boolean => FORGED_BUNDLE.exec(url)?.[1] === stage;
 
 export function checkBundle(v: unknown): string[] {
   if (!v || typeof v !== "object") return ["bundle.json must be an object"];

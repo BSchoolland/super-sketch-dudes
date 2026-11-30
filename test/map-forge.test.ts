@@ -10,6 +10,7 @@ import { initMaps } from "../server/maps";
 import { attachMapForge } from "../server/map-forge";
 import { attachModeration } from "../server/moderation";
 import { MAP_PAD, parseMapStrokes } from "../shared/map-strokes";
+import { isForgedBundlePath } from "../shared/gen/map-load";
 
 /** The map forge's server side: the maker's endpoints behind map-makers.json, the worker's behind the forge token. */
 const TOKEN = "test-forge-token";
@@ -131,6 +132,14 @@ describe("map forge", () => {
     const served = await s.call("GET", ready.bundleUrl);
     expect(served.status).toBe(200);
     expect((await served.json()).stage).toBe("stage.js");
+
+    // its maker can star it (it's then in their stage select); nobody else can
+    expect((await s.call("POST", `/map-forge/${id}/favorite`, { on: true }, kid)).status).toBe(403);
+    expect((await (await s.call("POST", `/map-forge/${id}/favorite`, { on: true }, ben)).json()).favorite).toBe(true);
+    expect((await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0].favorite).toBe(true);
+    expect(isForgedBundlePath(ready.bundleUrl, id)).toBe(true);
+    expect(isForgedBundlePath(ready.bundleUrl, "fmap-0000000000")).toBe(false);
+    expect(isForgedBundlePath("/map-gen/../secrets/bundle.json", id)).toBe(false);
 
     // the token's holder can replace a finished map's files: a new version, the old one gone
     expect((await s.call("POST", `/forge/map-jobs/${id}/revise`, { files: files() }, ben)).status).toBe(401);

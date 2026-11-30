@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { isBundlePath, type Player } from "../shared/account";
 import { CPU_TIERS } from "../shared/cpu-skill";
 import { MAX_PLAYERS, TEAMS, smallestTeam } from "../shared/sim";
+import { isForgedBundlePath } from "../shared/gen/map-load";
 import { checkMap, MAP_JSON_MAX, type MapDoc } from "../shared/maps";
 import { matchTrace, TRACE_RE, type WideEvent } from "../shared/wide";
 import { finish, newTrace, openEvent } from "./events";
@@ -87,7 +88,7 @@ export const clients = new Map<number, Client>();
 export const rooms = new Map<string, Room>();
 const ROOM_SIZE = MAX_PLAYERS;
 /** `map` is the player-made map `stage` names, so guests can see and later play it. */
-export interface StagePick { stage: string; stocks: number; time: number; map?: MapDoc }
+export interface StagePick { stage: string; stocks: number; time: number; map?: MapDoc; mapBundle?: string }
 function stagePick(v: unknown): StagePick | null {
   if (!v || typeof v !== "object") return null;
   const p = v as Record<string, unknown>;
@@ -97,6 +98,10 @@ function stagePick(v: unknown): StagePick | null {
     const map = mapInMessage(p.map);
     if (!map || map.id !== pick.stage) return null;
     pick.map = map;
+  }
+  if (p.mapBundle !== undefined && p.mapBundle !== null) {
+    if (typeof p.mapBundle !== "string" || !isForgedBundlePath(p.mapBundle, pick.stage)) return null;
+    pick.mapBundle = p.mapBundle;
   }
   return pick;
 }
@@ -652,6 +657,9 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
             const map = mapInMessage(requested.map);
             if (!map || map.id !== requested.stage) { send(c, { t: "error", error: "invalid map" }); break; }
             requested.map = map;
+          }
+          if (requested.mapBundle !== undefined && (typeof requested.mapBundle !== "string" || !isForgedBundlePath(requested.mapBundle, String(requested.stage)))) {
+            send(c, { t: "error", error: "invalid map" }); break;
           }
           room.started = true;
           room.picking = null;

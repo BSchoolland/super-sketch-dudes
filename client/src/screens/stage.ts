@@ -10,11 +10,15 @@ import { bg, card, grow, keyHint, label, small, title, hover, clicked, arrows, b
 import { drawStageArtThumb, stageArt, stageArtThumb } from "../render/stageart";
 import { ScrollView } from "./scroll";
 import { shippedThumb } from "../mapforge/load";
+import { madeThumb, myForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { drawStageDecor } from "../render/stagedecor";
 import type { Stage } from "../../../shared/types";
 
-/** `time` is in frames; 0 is no limit. `map` is the player-made map `stage` names, if it is one. */
-export interface MatchSetup { stage: string; stocks: number; time: number; map: MapDoc | null }
+/**
+ * `time` is in frames; 0 is no limit. `map` is the player-made map `stage` names, if it is one; `mapBundle` the made
+ * map's bundle, if it's one of those.
+ */
+export interface MatchSetup { stage: string; stocks: number; time: number; map: MapDoc | null; mapBundle?: string }
 
 export type PickerAction = "fight" | "back" | null;
 
@@ -32,7 +36,7 @@ const CARD_W = (VIEW_W - 2 * 160 - (COLS - 1) * GAP) / COLS;
 export function drawStageThumb(ctx: CanvasRenderingContext2D, stage: Stage, x: number, y: number, w: number, h: number): void {
   ctx.save();
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.clip();
-  const drawn = shippedThumb(stage.id);
+  const drawn = shippedThumb(stage.id) ?? madeThumb(stage.id);
   const art = stageArtThumb(stage);
   if (drawn) {
     // the maker's drawing, filling the card
@@ -114,18 +118,24 @@ export class StagePicker {
   private artSel = -1;
   private artSince = 0;
   private foreign: MapDoc | null = null;
+  /** A made map a host picked, and the pick waiting for it to load. */
+  private made: { stage: string; bundle: string } | null = null;
+  private pending: MatchSetup | null = null;
 
-  constructor(private readOnly: boolean, private onChange: (setup: MatchSetup) => void = () => {}) {}
+  constructor(private readOnly: boolean, private onChange: (setup: MatchSetup) => void = () => {}) {
+    // a maker's favorites come from their maps
+    if (account.player && myForgedMaps.maps === null) void refreshForgedMaps();
+  }
 
   private get choices(): StageChoice[] {
-    return stageChoices(this.foreign, this.readOnly || settings.extraStages);
+    return stageChoices(this.foreign, this.readOnly || settings.extraStages, this.made);
   }
 
   /** What's picked so far, RANDOM included; mirrored to anyone watching. */
   get setup(): MatchSetup {
     const choices = this.choices;
     const c = choices[this.sel];
-    return { stage: c ? c.stage.id : RANDOM, stocks: this.stocks, time: this.minutes * 60 * 60, map: c ? c.map : null };
+    return { stage: c ? c.stage.id : RANDOM, stocks: this.stocks, time: this.minutes * 60 * 60, map: c ? c.map : null, ...(c?.bundle ? { mapBundle: c.bundle } : {}) };
   }
 
   /** The setup to start a match with: RANDOM becomes one of the shipped stages on offer. */
@@ -133,15 +143,20 @@ export class StagePicker {
     const setup = this.setup;
     if (setup.stage !== RANDOM) return setup;
     const shipped = this.choices.filter((c) => !c.map);
-    return { ...setup, stage: shipped[Math.floor(Math.random() * shipped.length)].stage.id };
+    const c = shipped[Math.floor(Math.random() * shipped.length)];
+    return { ...setup, stage: c.stage.id, ...(c.bundle ? { mapBundle: c.bundle } : {}) };
   }
 
   /** Mirror a pick made elsewhere. */
   show(setup: MatchSetup): void {
     if (setup.map) this.foreign = setup.map;
+    if (setup.mapBundle) this.made = { stage: setup.stage, bundle: setup.mapBundle };
     const i = setup.stage === RANDOM ? this.choices.length : this.choices.findIndex((c) => c.stage.id === setup.stage);
-    if (i < 0) throw new Error(`unknown stage ${setup.stage}`);
-    this.sel = i;
+    this.pending = null;
+    // a made map still loading here: shown once it has
+    if (i < 0 && setup.mapBundle) this.pending = setup;
+    else if (i < 0) throw new Error(`unknown stage ${setup.stage}`);
+    else this.sel = i;
     this.stocks = setup.stocks;
     this.minutes = Math.round(setup.time / 3600);
   }
@@ -177,6 +192,7 @@ export class StagePicker {
     bg(ctx, t);
     title(ctx, "STAGE", VIEW_W / 2, 90, 64);
     const edit = !this.readOnly;
+    if (this.pending) this.show(this.pending);
     const choices = this.choices;
     const cards = choices.length + 1;
     if (this.sel >= cards) this.sel = 0;
@@ -213,6 +229,7 @@ export class StagePicker {
       drawStageThumb(ctx, c.stage, x + 12, y + 12, CARD_W - 24, h - 70);
       title(ctx, c.stage.name, x + CARD_W / 2, y + h - 18, grow(30, 12), nameInk, "center", CARD_W - 30);
       if (c.map) label(ctx, c.map.owner === account.player?.id ? "your map" : `${c.map.ownerName}'s map`, x + CARD_W - 14, y + 30, grow(18, 10), PENCIL, "right");
+      else if (c.bundle) label(ctx, myForgedMaps.maps?.some((m) => m.id === c.stage.id) ? "your map" : "host's map", x + CARD_W - 14, y + 30, grow(18, 10), PENCIL, "right");
     }));
     const rowY = TOP + rowsShown * (h + GAP) + 20;
     // a small screen sets the two side by side, taller, each arrow's target its half of the value
