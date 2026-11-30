@@ -10,6 +10,7 @@ import { buildGenerated, lintGeneratedSource, validateGenerated, type GeneratedB
 import type { FighterDef, State } from "../shared/types";
 import type { HouseId } from "../shared/house";
 import { loadHouse } from "../test/house";
+import { probeTravel, stalled, stallMessage } from "./travel";
 
 export interface Failure { kind: "hard" | "hook"; msg: string }
 export interface CheckInput { bundle: GeneratedBundle }
@@ -166,6 +167,11 @@ export async function runChecks(input: CheckInput): Promise<CheckReport> {
       else if (bar.trip !== undefined && !b.tripped) r.soft.push(`bars.${k} (${bar.label}) never tripped its latch (trip ${bar.trip}): it ranged ${Math.round(b.lo)}..${Math.round(b.hi)} of ${bar.max}`);
       else if (b.hi < bar.max * 0.9 && (bar.start ?? 0) < bar.max * 0.9) r.soft.push(`bars.${k} (${bar.label}) never got near full: it peaked at ${Math.round(b.hi)} of ${bar.max}`);
     }
+  });
+
+  await timed("travel", async () => {
+    const d = await fresh();
+    guard("the travel check", () => { for (const p of stalled(probeTravel(d))) hard(stallMessage(p, d)); });
   });
 
   await timed("recovery", async () => {

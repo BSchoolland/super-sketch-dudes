@@ -13,7 +13,8 @@ forge/
   sheet.ts         gpt-image-2.5-sunburst images.edit from the drawing, SHEET-PROMPT.md with the nine cell poses
   img/normalize.py sheet -> nine keyed, scaled, aligned cells + cells.json content boxes
   img/tile.py      the drawing itself as a sheet (sheet.ts --from-drawing)
-  checks.ts        headless gate: lint/build/validate, determinism resim, ladder vs the house roster, recovery, KO
+  checks.ts        headless gate: lint/build/validate, determinism resim, ladder vs the house roster, recovery, KO, travel
+  travel.ts        the travel check: a move whose hook drives f.vx has to carry the fighter along the floor
   exemplar/        the example fighters (SWORD GUY, FIRE WIZARD) the agent reads before writing its own
 ```
 

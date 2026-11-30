@@ -34,6 +34,13 @@ describe("forge checks", () => {
     expect(r.ok).toBe(false);
   });
 
+  it("fails a fighter whose lunge reads f.vx back and adds to it, so it never leaves the spot on the ground", async () => {
+    const stalls = source.replace("f.vx = f.moveFacing * (9 + c * 7);", "f.vx = f.moveFacing * Math.min(9 + c * 7, Math.abs(f.vx) + 0.6);");
+    expect(stalls).not.toBe(source);
+    const r = await runChecks({ bundle: bundle("gen-forge-stall", stalls) });
+    expect(r.failures.map((f) => f.msg)).toEqual([expect.stringMatching(/^travel: sspecial goes nowhere on the ground\. Its hook drive writes f\.vx on \d+ frames and asks for \d+ units of travel, but started standing it moved -?\d+\./)]);
+  });
+
   it("stops at lint and build problems", async () => {
     const r = await runChecks({ bundle: bundle("gen-forge-lint", source.replace("const stats = {", "const r0 = Math.random();\n  const stats = {")) });
     expect(r.failures.map((f) => f.msg)).toEqual([expect.stringMatching(/^lint: line \d+: non-deterministic Math/)]);

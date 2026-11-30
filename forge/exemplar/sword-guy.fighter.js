@@ -33,8 +33,10 @@
 //   Hitboxes: hb([first,last], x, y, r, damage, angle, base, growth, extra); cap(...) is a capsule from
 //   (x,y) to (x2,y2). Angle 0 launches away from the attacker, 90 up, 270 down (a spike), 180 pulls in.
 //   Hooks run every frame of their move and may move the fighter (f.vx, f.vy), hold a frame to charge
-//   (f.frame = n - 1), or jump ahead. All mutable state lives in `special()`, every key present from
-//   the start, numbers only: the rollback hash walks it. A number the player should see is a bar
+//   (f.frame = n - 1), or jump ahead. On the ground the floor's friction comes off f.vx after the hook, so
+//   a move that speeds up keeps its speed in `special()` and sets f.vx from it (never f.vx += ...).
+//   All mutable state lives in `special()`, every key present from the start, numbers only: the
+//   rollback hash walks it. A number the player should see is a bar
 //   instead: declared in `bars`, read and written as f.bars.x, clamped to 0..max after each frame and
 //   drawn under the percent. `trip`/`rearm` give it a latch (heat that locks at 100 and frees at 75,
 //   ammo that runs dry at 0 and is back at 9), read with `tripped(f, "x")`; `show` draws it only
