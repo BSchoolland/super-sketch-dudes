@@ -51,13 +51,15 @@ function head(): string {
 }
 
 /** What a page tells search engines and link previews. `description` null leaves its tags out. `ld` is JSON-LD. */
-export interface PageMeta { title: string; description: string | null; url: string; image: string; imageType: string; imageAlt: string; ld: object }
+/** `searchDescription` is the search-result snippet, when it should say more than the link preview's `description`. */
+export interface PageMeta { title: string; description: string | null; searchDescription?: string; url: string; image: string; imageType: string; imageAlt: string; ld: object }
 
 export function metaTags(m: PageMeta): string {
-  const desc = m.description === null ? "" : `
-  <meta name="description" content="${esc(m.description)}" />
+  const search = m.searchDescription ?? m.description;
+  const desc = (search === null ? "" : `
+  <meta name="description" content="${esc(search)}" />`) + (m.description === null ? "" : `
   <meta property="og:description" content="${esc(m.description)}" />
-  <meta name="twitter:description" content="${esc(m.description)}" />`;
+  <meta name="twitter:description" content="${esc(m.description)}" />`);
   return `<title>${esc(m.title)}</title>${desc}
   <link rel="canonical" href="${esc(m.url)}" />
   <meta property="og:type" content="website" />

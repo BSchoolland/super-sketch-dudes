@@ -34,7 +34,7 @@ function characterHead(e: LibraryEntry): string {
     name, ...(e.tagline ? { description: e.tagline } : {}), url: pageUrl(e.id), image: cardUrl(e),
     isPartOf: { "@type": "VideoGame", name: HOME_COPY.name, url: SITE },
   };
-  return metaTags({ title: C.pageTitle(name), description: e.tagline || null, url: pageUrl(e.id), image: cardUrl(e), imageType: "image/png", imageAlt: C.cardAlt(name), ld });
+  return metaTags({ title: C.pageTitle(name), description: e.tagline || null, searchDescription: C.searchDescription(e.tagline), url: pageUrl(e.id), image: cardUrl(e), imageType: "image/png", imageAlt: C.cardAlt(name), ld });
 }
 
 /** The about sections' first part on a character's page: its name, tagline and picture (a listed one's, as the front page's strip has it). */
