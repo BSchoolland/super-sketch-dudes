@@ -69,9 +69,9 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
     s.events.length = 0;
   }
   const secs = s.frame / 60;
-  // a drawn map's hazard (a car, a wave) knocking someone out counts as much as the other fighter doing it
+  // a KO by a drawn map's hazard isn't one the Short can be cut around (plan.mjs needs a fighter's blow); it's counted, not picked
   const byMap = !!ko && ko.by < 0 && s.frame - mapHitAt[ko.slot] <= 180;
-  const real = !!ko && ((ko.by >= 0 && ko.by !== ko.slot) || byMap);
+  const real = !!ko && ko.by >= 0 && ko.by !== ko.slot;
   const dealt = s.fighters.map((f) => f.dealt);
   const close = Math.min(...dealt) / Math.max(1, ...dealt);
   const variety = Math.min(moves[0].size, moves[1].size) + 0.5 * Math.max(moves[0].size, moves[1].size);
