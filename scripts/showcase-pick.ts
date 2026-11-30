@@ -77,7 +77,7 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
   const variety = Math.min(moves[0].size, moves[1].size) + 0.5 * Math.max(moves[0].size, moves[1].size);
   const length = secs < 12 ? secs / 12 : secs > 45 ? 45 / secs : 1;
   // distinct showpieces and landed big hits count, raw special counts are capped so one spammed projectile can't win
-  const score = real ? (variety * 3 + Math.min(...bigKinds.map((k) => k.size)) * 6 + Math.min(...bigLands) * 4 + Math.min(8, ...bigUses) + Math.min(...hits) * 0.3 + close * 10 + Math.min(6, mapHits) * 2) * length : 0;
+  const score = real ? (variety * 3 + Math.min(...bigKinds.map((k) => k.size)) * 6 + Math.min(...bigLands) * 4 + Math.min(8, ...bigUses) + Math.min(...hits) * 0.3 + close * 10 + Math.min(2, mapHits) * 3) * length : 0;
   return {
     score: +score.toFixed(1), stage, seed, ids, names: ids.map((x) => names[x]), secs: +secs.toFixed(1), real, selfKO: !!ko && !real,
     close: +close.toFixed(2), hits, moves: moves.map((x) => x.size), used: moves.map((x) => [...x]), bigKinds: bigKinds.map((k) => k.size), bigUses, bigLands, heavy, blocked, mapHits, byMap, winner: s.winner,
