@@ -41,7 +41,7 @@ const names: Record<string, string> = Object.fromEntries(list.map((c) => [c.id, 
 
 interface Fight {
   score: number; stage: string; seed: number; ids: string[]; names: string[]; secs: number;
-  real: boolean; selfKO: boolean; close: number; hits: number[]; moves: number[]; used: string[][]; bigKinds: number[]; bigUses: number[]; bigLands: number[]; heavy: number; blocked: number; mapHits: number; winner: number;
+  real: boolean; selfKO: boolean; close: number; hits: number[]; moves: number[]; used: string[][]; bigKinds: number[]; bigUses: number[]; bigLands: number[]; heavy: number; blocked: number; mapHits: number; byMap: boolean; winner: number;
 }
 
 const isBig = (m: string) => /special|smash/i.test(m);
@@ -51,11 +51,12 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
   const shows = ids.map((id) => showOf(roster[id]).big);
   const moves = [new Set<string>(), new Set<string>()], bigKinds = [new Set<string>(), new Set<string>()], bigUses = [0, 0], hits = [0, 0], bigLands = [0, 0];
   let ko: { slot: number; by: number } | null = null, heavy = 0, blocked = 0, mapHits = 0;
+  const mapHitAt = [-1e9, -1e9];
   while (!s.ended && s.frame < MAX_FRAMES) {
     step(s, [cpuInput(s, 0, tier), cpuInput(s, 1, tier)]);
     for (const e of s.events) {
       if (e.t === "move") { moves[e.slot].add(e.move); if (isBig(e.move)) { bigUses[e.slot]++; bigKinds[e.slot].add(e.move); } }
-      if (e.t === "hit" && e.victim >= 0 && e.attacker < 0) { mapHits++; if (e.damage >= HEAVY) heavy++; }
+      if (e.t === "hit" && e.victim >= 0 && e.attacker < 0) { mapHits++; mapHitAt[e.victim] = s.frame; if (e.damage >= HEAVY) heavy++; }
       else if (e.t === "hit" && e.victim >= 0) {
         hits[e.attacker]++;
         const big = shows[e.attacker];
@@ -68,16 +69,18 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
     s.events.length = 0;
   }
   const secs = s.frame / 60;
-  const real = !!ko && ko.by >= 0 && ko.by !== ko.slot;
+  // a drawn map's hazard (a car, a wave) knocking someone out counts as much as the other fighter doing it
+  const byMap = !!ko && ko.by < 0 && s.frame - mapHitAt[ko.slot] <= 180;
+  const real = !!ko && ((ko.by >= 0 && ko.by !== ko.slot) || byMap);
   const dealt = s.fighters.map((f) => f.dealt);
   const close = Math.min(...dealt) / Math.max(1, ...dealt);
   const variety = Math.min(moves[0].size, moves[1].size) + 0.5 * Math.max(moves[0].size, moves[1].size);
   const length = secs < 12 ? secs / 12 : secs > 45 ? 45 / secs : 1;
   // distinct showpieces and landed big hits count, raw special counts are capped so one spammed projectile can't win
-  const score = real ? (variety * 3 + Math.min(...bigKinds.map((k) => k.size)) * 6 + Math.min(...bigLands) * 4 + Math.min(8, ...bigUses) + Math.min(...hits) * 0.3 + close * 10) * length : 0;
+  const score = real ? (variety * 3 + Math.min(...bigKinds.map((k) => k.size)) * 6 + Math.min(...bigLands) * 4 + Math.min(8, ...bigUses) + Math.min(...hits) * 0.3 + close * 10 + Math.min(6, mapHits) * 2) * length : 0;
   return {
     score: +score.toFixed(1), stage, seed, ids, names: ids.map((x) => names[x]), secs: +secs.toFixed(1), real, selfKO: !!ko && !real,
-    close: +close.toFixed(2), hits, moves: moves.map((x) => x.size), used: moves.map((x) => [...x]), bigKinds: bigKinds.map((k) => k.size), bigUses, bigLands, heavy, blocked, mapHits, winner: s.winner,
+    close: +close.toFixed(2), hits, moves: moves.map((x) => x.size), used: moves.map((x) => [...x]), bigKinds: bigKinds.map((k) => k.size), bigUses, bigLands, heavy, blocked, mapHits, byMap, winner: s.winner,
   };
 }
 
