@@ -8,12 +8,15 @@
 //   5. A tablet's match, and the settings page's touch view on the phone.
 //   6. A desktop with no touchscreen never shows the controls.
 //   7. The phone's page sessions say they played on touch.
+//   8. The facts (server/facts.ts) hold the VS BOTS win as a local match and QUICK MATCH as an online one.
+//   9. Both matches' replays were kept, and re-simulated headless they end exactly as they were played.
 // Usage: node scripts/touchcheck.mjs [--shots <dir>]   (screenshots default to /tmp/ssd-touch-shots)
 import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { startFakeDiscord } from "./fake-discord.mjs";
 import { signIn } from "./menu-nav.mjs";
 import { viewToCss } from "./lib/view.mjs";
@@ -398,6 +401,10 @@ try {
   if (await phone.evaluate(() => !!window.sketchbattle.touch.layout && window.sketchbattle.screen.match.sources[window.sketchbattle.screen.session.localSlot].device !== "kb1")) fail("the phone isn't playing as keyboard 1");
   await hashesAgree([phone, desk], "quick match");
   if (await desk.evaluate(() => window.sketchbattle.touch.shown || window.sketchbattle.touch.live)) fail("the desktop shows touch controls");
+  // the desktop quits mid-match (pause, QUIT TO MENU): leaving sends the replay of what's settled (checked in 9)
+  await desk.evaluate(() => { const s = window.sketchbattle.screen; s.match.paused = true; s.pauseSel = 1; });
+  await sleep(150); await desk.keyboard.press("Enter");
+  await desk.waitForFunction(() => window.sketchbattle.screen.constructor.name !== "NetVersusScreen", null, { timeout: 10000 });
 
   console.log("4. the Discord Activity on the phone");
   const call = (as) => `${base}?activity=stub&instance=touch&as=${as}`;
@@ -497,6 +504,25 @@ try {
   if (touchOf("Kit") || touchOf("Bob")) fail("a keyboard player's session says touch");
   console.log(`  Tess played ${touchOf("Tess")} matches on touch, Ann ${touchOf("Ann")}; Kit and Bob none`);
 
+  console.log("8. the facts: VS BOTS recorded as a local match, QUICK MATCH as an online one");
+  const facts = new DatabaseSync(path.join(data, "facts.db"), { readOnly: true });
+  const won = facts.prepare("SELECT m.id, m.winner, m.exit, m.stage, s.name, s.cpu, s.kos FROM matches m JOIN match_slots s ON s.match_id = m.id AND s.slot = 0 WHERE m.kind = 'local' AND m.origin = 'play' AND m.winner = 0").all();
+  if (!won.some((m) => m.name === "Tess" && m.cpu === 0 && m.kos >= 1 && m.stage === "proving" && m.exit === "done")) fail(`no local match Tess won by a KO, on proving, left by MENU: ${JSON.stringify(won)}`);
+  const bot = facts.prepare("SELECT stocks, cpu FROM match_slots WHERE match_id = ? AND slot = 1").get(won.find((m) => m.name === "Tess").id);
+  if (!(bot.cpu > 0) || bot.stocks !== 0) fail(`the bot in Tess's won match: ${JSON.stringify(bot)}`);
+  const online = facts.prepare("SELECT COUNT(*) n FROM matches m WHERE m.kind = 'online' AND (SELECT COUNT(*) FROM match_slots s WHERE s.match_id = m.id AND s.cpu = 0 AND s.session IS NOT NULL) >= 2").get().n;
+  if (!online) fail("no online match with both people's page sessions");
+  console.log(`  Tess's win over the bot is a local match (${won.length} won), and ${online} online matches have both page sessions`);
+
+  console.log("9. replays: the VS BOTS win and an online match were sent, and play back exactly as they were played");
+  const replays = facts.prepare("SELECT r.trace, m.kind FROM replays r JOIN matches m ON m.id = r.trace").all();
+  const localReplay = replays.find((r) => r.trace === won.find((m) => m.name === "Tess").id), onlineReplay = replays.find((r) => r.kind === "online");
+  if (!localReplay || !onlineReplay) fail(`replays kept: ${JSON.stringify(replays)}`);
+  const checked = execFileSync("npx", ["tsx", "scripts/replay-check.ts", "--data", data, localReplay.trace, onlineReplay.trace], { encoding: "utf8" });
+  if (!/2 of 2 replays end exactly as played/.test(checked)) fail(`replay-check:\n${checked}`);
+  console.log(`  ${replays.length} replays kept; ${checked.trim().split("\n").slice(0, 2).join(" / ")}`);
+  facts.close();
+
   if (errors.length) fail(`page errors:\n${errors.join("\n")}`);
   console.log(`PASS touchcheck (screenshots in ${shots})`);
 } catch (error) {
@@ -508,5 +534,6 @@ try {
   await browser?.close();
   fake.close();
   for (const { child } of children) process.kill(-child.pid);
-  fs.rmSync(data, { recursive: true, force: true });
+  // the killed server can still be closing its facts database as this runs
+  fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

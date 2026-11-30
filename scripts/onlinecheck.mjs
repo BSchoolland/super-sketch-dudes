@@ -3,6 +3,8 @@ import { openOnline as signInOnline } from "./menu-nav.mjs";
 
 const base = process.argv[2] ?? "http://localhost:5175/";
 const server = process.argv[3] ?? base;
+// --stage <id>: the host picks this stage (a drawn map included) instead of the first card
+const stage = process.argv.includes("--stage") ? process.argv[process.argv.indexOf("--stage") + 1] : null;
 const health = new URL("api/health", server.endsWith("/") ? server : `${server}/`);
 
 function fail(message) {
@@ -62,6 +64,10 @@ try {
   await pageB.waitForTimeout(400);
   await press(pageB, "Enter");
   await pageA.waitForFunction(() => !!window.sketchbattle.screen.picker);
+  if (stage) {
+    await pageA.waitForFunction((id) => window.sketchbattle.screen.picker.choices.some((c) => c.stage.id === id), stage, { timeout: 20_000 });
+    await pageA.evaluate((id) => { const p = window.sketchbattle.screen.picker; p.show({ ...p.setup, stage: id, map: null }); }, stage);
+  }
   await press(pageA, "Enter");
 
   await Promise.all([
@@ -69,6 +75,7 @@ try {
     pageB.waitForFunction(() => typeof window.sketchbattle.screen.netDebug === "function"),
   ]);
   await pageA.waitForTimeout(20_000);
+  if (stage) await pageB.screenshot({ path: `/tmp/onlinecheck-${stage}.png` });
 
   const currentA = await pageA.evaluate(() => window.sketchbattle.screen.netDebug());
   const currentB = await pageB.evaluate(() => window.sketchbattle.screen.netDebug());
@@ -81,7 +88,7 @@ try {
 
   console.log("PASS onlinecheck");
   console.log(`room ${code}`);
-  console.log(`frame ${frame}`);
+  console.log(`frame ${frame}${stage ? ` on ${stage}` : ""}`);
   console.log(`hash ${stateA.hash}`);
 } catch (error) {
   console.error("FAIL onlinecheck");

@@ -70,9 +70,14 @@ function checkBars(bars: unknown, p: string[]): void {
  * the only kind of in-memory script Discord's Activity CSP lets a page import; Node can't import blob:
  * and takes a data: URL.
  */
-export async function instantiateGenerated(src: string): Promise<(api: typeof generatedApi) => FighterDef> {
-  const lint = lintGeneratedSource(src);
-  if (lint.length) throw new Error(`generated fighter rejected:\n${lint.join("\n")}`);
+export function instantiateGenerated(src: string): Promise<(api: typeof generatedApi) => FighterDef> {
+  return importGenerated(src, lintGeneratedSource, "generated fighter");
+}
+
+/** Lints a generated module, then imports it and returns its default export (a factory). */
+export async function importGenerated<T>(src: string, lint: (src: string) => string[], what: string): Promise<T> {
+  const problems = lint(src);
+  if (problems.length) throw new Error(`${what} rejected:\n${problems.join("\n")}`);
   const blob = typeof window === "undefined" ? null : URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
   let mod: { default?: unknown };
   try {
@@ -80,8 +85,8 @@ export async function instantiateGenerated(src: string): Promise<(api: typeof ge
   } finally {
     if (blob) URL.revokeObjectURL(blob);
   }
-  if (typeof mod.default !== "function") throw new Error("generated module has no default export function");
-  return mod.default as (api: typeof generatedApi) => FighterDef;
+  if (typeof mod.default !== "function") throw new Error(`${what} has no default export function`);
+  return mod.default as T;
 }
 
 function toBase64(s: string): string {

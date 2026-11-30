@@ -1,6 +1,7 @@
 import { setSpriteScale } from "./render/sprite";
 import { FramePacer } from "./render/pacing";
 import "./style.css";
+import { loadPickableMaps } from "./mapforge/load";
 import { VIEW_H, VIEW_W } from "./render/camera";
 import { PAPER } from "./render/paper";
 import { connectedPads, endInputFrame, readMenu, type DeviceId, type MenuInput } from "./input/devices";
@@ -28,6 +29,7 @@ import { CreateScreen } from "./screens/create";
 import { ForgeScreen } from "./screens/forging";
 import { forgetLibrary, refreshLibrary } from "./fighters";
 import { forgetMaps, refreshMaps } from "./maps";
+import { forgetForgedMaps } from "./mapforge/api";
 import { loadFighters, quickMatch } from "./quick";
 import { site, setSiteBase } from "./base";
 import { swap, type Handoff } from "./handoff";
@@ -82,6 +84,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   if (!launch && !crazyLaunch && !shellSwap) startBars(canvas);
   const stopClassTime = watchClassTime();
   loadSettings();
+  loadPickableMaps();
   setVolume(settings.volume);
   setMusicVolume(settings.music);
 
@@ -218,6 +221,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
       shown.abandon?.();
       forgetLibrary();
       forgetMaps();
+      forgetForgedMaps();
       next = launch ? signInScreen(nav) : nav.guest();
     }
     if (next) { tourSaw(screen, next); screen = next; screen.enter?.(); noteScreen(screen.constructor.name); }

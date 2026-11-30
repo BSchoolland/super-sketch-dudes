@@ -7,8 +7,9 @@ import { site } from "../base";
 import { activity } from "../activity";
 import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
-import { forgeWords } from "./character";
-import { myMaps, refreshMaps } from "../maps";
+import { forgeWords, restWords } from "./character";
+import { refreshMaps } from "../maps";
+import { myForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
 import { pointer } from "../input/pointer";
 import { drawAvatar } from "./images";
@@ -140,7 +141,7 @@ export class TitleScreen implements Screen {
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
       { id: "create", name: "NEW CHARACTER", desc: this.forgeNote || "Draw a new character" },
       { id: "library", name: "CHARACTERS", desc: "Yours, and everyone else's to save" },
-      ...(myMaps.canCreate ? [{ id: "maps" as const, name: "MAPS", desc: "Build a stage to fight on" }] : []),
+      ...(myForgedMaps.canMake ? [{ id: "maps" as const, name: "MAPS", desc: "Draw a stage to fight on" }] : []),
       { id: "settings", name: "SETTINGS", desc: "Change settings" },
     ];
   }
@@ -163,6 +164,7 @@ export class TitleScreen implements Screen {
   enter(): void {
     void refreshLibrary();
     void refreshMaps();
+    void refreshForgedMaps();
     unseenResponses().then(
       (items) => { if (items.length) this.responses = new FeedbackResponseCard(items); },
       (error: unknown) => console.error("feedback responses failed", error),
@@ -213,7 +215,7 @@ export class TitleScreen implements Screen {
       title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK);
       // the forge's word on the card itself, not only under it when it's picked: resting, or none left
       const st = myLibrary.forge;
-      if (it.id === "create" && st && (st.wall || st.resting)) label(ctx, st.resting ? "paused" : "none left", x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
+      if (it.id === "create" && st && (st.wall || st.resting)) label(ctx, st.resting ? restWords(st.resting).tag : "none left", x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
       if (it.id === "library" && isNew("characters")) drawNewSticker(ctx, x + w - 20, y + 8);
     });
     // the brawl plays over the menu: fighters stand on the cards and the logo

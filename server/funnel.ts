@@ -24,16 +24,28 @@ export const UNRECORDED = "(unrecorded)";
 /** Local matches entered from these are practice against the dummy or a map test, not a match. */
 const NOT_A_MATCH_FROM = new Set(["LibraryScreen", "MapEditorScreen"]);
 
-const screensOf = (s: StoredEvent): string[] => ((s.business.screens as [string, number][] | undefined) ?? []).map(([name]) => name);
+export const screensOf = (s: StoredEvent): string[] => ((s.business.screens as [string, number][] | undefined) ?? []).map(([name]) => name);
 
-/** A local match that wasn't practice: what came before it, past the loading screen and rematches. */
-function playedLocal(screens: string[]): boolean {
-  return screens.some((name, i) => {
-    if (name !== "VersusScreen") return false;
-    let j = i - 1;
-    while (j >= 0 && (screens[j] === "LoadingScreen" || screens[j] === "VersusScreen")) j--;
-    return j >= 0 && !NOT_A_MATCH_FROM.has(screens[j]);
-  });
+/** Whether screen `i` is a local match that wasn't practice: by what came before it, past the loading screen and rematches. */
+export function isLocalMatch(screens: string[], i: number): boolean {
+  if (screens[i] !== "VersusScreen") return false;
+  let j = i - 1;
+  while (j >= 0 && (screens[j] === "LoadingScreen" || screens[j] === "VersusScreen")) j--;
+  return j >= 0 && !NOT_A_MATCH_FROM.has(screens[j]);
+}
+
+/** A local match that wasn't practice anywhere in the session. */
+export const playedLocal = (screens: string[]): boolean => screens.some((_, i) => isLocalMatch(screens, i));
+
+/** The page sessions that were in a relay match (either side's record), since `since`. */
+export function onlineSessions(events: StoredEvent[], since: number): Set<string> {
+  const online = new Set<string>();
+  for (const e of events) {
+    if (e.kind !== "match" || e.t0 < since) continue;
+    if (e.source === "client" && e.parent) online.add(e.parent);
+    if (e.source === "server") for (const m of e.business.members as { session?: string }[]) if (m.session) online.add(m.session);
+  }
+  return online;
 }
 
 /** `staff`: player ids of the people who run the game, left out of the count. */
@@ -42,15 +54,13 @@ export function funnel(events: StoredEvent[], since: number, timeZone: string, s
   const sessions = events.filter((e) => e.kind === "session" && e.t0 >= since);
   const { humans, all, excluded, visitorOf, adopters } = visitors(events, since, staff);
 
-  const forged = new Set<string>(), forgeDone = new Set<string>(), online = new Set<string>();
+  const forged = new Set<string>(), forgeDone = new Set<string>(), online = onlineSessions(events, 0);
   for (const e of events) {
     if (e.kind === "forge" && e.t0 >= since) {
       const owner = visitorOf((e.business.job as { owner: string }).owner);
       forged.add(owner);
       if (e.final && (e.business.result as { bundleUrl?: string } | undefined)?.bundleUrl) forgeDone.add(owner);
     }
-    if (e.kind === "match" && e.source === "client" && e.parent) online.add(e.parent);
-    if (e.kind === "match" && e.source === "server") for (const m of e.business.members as { session?: string }[]) if (m.session) online.add(m.session);
   }
 
   const zero = (): Counts => Object.fromEntries(STEPS.map((k) => [k, 0])) as Counts;

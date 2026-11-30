@@ -60,6 +60,8 @@ export interface LibraryEntry {
   public: boolean;
   /** In another player's library because they saved it, at this time; they can unsave it, not delete it. */
   saved?: number;
+  /** When this player starred it: favorites lead their library. */
+  favorite?: number;
   /** Its creator deleted it while others had it saved: gone from theirs and from COMMUNITY, kept for the savers. */
   deleted?: boolean;
   /** A moderator judge flagged it: kept out of COMMUNITY and the menu brawl, whatever `public` says, until Ben releases it. */
@@ -85,8 +87,8 @@ export interface ForgeStanding {
   wall: null | "day" | "guest" | "network" | "waiting";
   /** When "day" or "network": when the next forge comes back. */
   moreAt: number | null;
-  /** The forge isn't taking jobs: Ben paused it (`reason`), or this week's forges are spent (`until` the next week). */
-  resting: { reason: string | null; until: number | null } | null;
+  /** The forge isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, or this week's forges are spent (`until` the next week). */
+  resting: { kind: "paused"; reason: string } | { kind: "offline" } | { kind: "week"; until: number } | null;
   /** Their drawings queued for the forge (while it rests, waiting for it to open). */
   waiting: number;
   /** How many drawings one player may leave waiting while the forge rests. */
@@ -94,6 +96,13 @@ export interface ForgeStanding {
 }
 
 /** A character in COMMUNITY, as the caller sees it. */
+/** The library's order: favorites first, the last starred first; then the newest in, your own by when they were made and saved ones by when you saved them. */
+export function libraryOrder(a: LibraryEntry, b: LibraryEntry): number {
+  if ((a.favorite === undefined) !== (b.favorite === undefined)) return a.favorite === undefined ? 1 : -1;
+  if (a.favorite !== undefined && b.favorite !== undefined) return b.favorite - a.favorite;
+  return (b.saved ?? b.createdAt) - (a.saved ?? a.createdAt);
+}
+
 export interface CommunityCharacter extends Pick<LibraryEntry, "id" | "name" | "tagline" | "drawingUrl" | "createdAt"> {
   bundleUrl: string;
   creator: Pick<Player, "name">;
@@ -114,8 +123,8 @@ export interface SharedCharacter extends CommunityCharacter {
   saveable: boolean;
 }
 /** BEST: the hand-picked ones, newest pick first, then the rest by `bestScore`. */
-export type CommunitySort = "best" | "new";
-export const COMMUNITY_SORTS: readonly CommunitySort[] = ["best", "new"];
+export type CommunitySort = "best" | "saved" | "new";
+export const COMMUNITY_SORTS: readonly CommunitySort[] = ["best", "saved", "new"];
 export const COMMUNITY_PAGE = 36;
 
 /** A looks grade runs 1 to LOOK_MAX; LOOK_PLAIN neither helps nor hurts, and each point either side is worth LOOK_WEIGHT saves. */

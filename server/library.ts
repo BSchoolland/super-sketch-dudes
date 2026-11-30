@@ -7,8 +7,8 @@ import { FRESH_MS, compareVersions, releasesSince, type Fresh } from "../shared/
  * Every player's record (who they are, when they last played, their characters and saves), one JSON file per player under
  * <dataDir>/players/. `saved` are other players' characters this player keeps in their library: references by id, like starters.
  */
-interface PlayerRecord { player: Player | null; lastPlayed: LastPlayed | null; news?: News | null; characters: LibraryEntry[]; saved: Saved[] }
-/** Someone else's character in this player's library, and when they saved it. */
+interface PlayerRecord { player: Player | null; lastPlayed: LastPlayed | null; news?: News | null; characters: LibraryEntry[]; saved: Saved[]; favorites?: Saved[] }
+/** Someone else's character in this player's library, and when they saved it; or a favorite, and when it was starred. */
 interface Saved { id: string; at: number }
 let dir = "";
 const cache = new Map<string, PlayerRecord>();
@@ -206,9 +206,24 @@ export function unsaveCharacter(owner: string, id: string): boolean {
   lib.saved = lib.saved.filter((s) => s.id !== id);
   const left = saveCount(id) - 1;
   if (left > 0) saves.set(id, left); else saves.delete(id);
+  lib.favorites = lib.favorites?.filter((f) => f.id !== id);
   write(owner);
   const e = findCharacter(id);
   if (e?.deleted && !left) purge(e.owner, id);
+  return true;
+}
+
+/** When the player starred each of their favorites, by character id. */
+export function favoritesOf(owner: string): Map<string, number> {
+  return new Map((load(owner).favorites ?? []).map((f) => [f.id, f.at]));
+}
+
+/** Stars a character in the player's library, or takes the star off. False if it already was (or wasn't). */
+export function setFavorite(owner: string, id: string, on: boolean): boolean {
+  const lib = load(owner), favorites = lib.favorites ?? [];
+  if (favorites.some((f) => f.id === id) === on) return false;
+  lib.favorites = on ? [...favorites, { id, at: Date.now() }] : favorites.filter((f) => f.id !== id);
+  write(owner);
   return true;
 }
 
@@ -237,11 +252,13 @@ export function communityCharacters(): { entry: LibraryEntry; creator: Player | 
     .map((entry) => ({ entry, creator: lib.player, plays: playCount(entry.id), saves: saveCount(entry.id) })));
 }
 
-/** COMMUNITY in a sort's order: BEST leads with the picks, newest pick first, then by `bestScore`; NEWEST by creation. */
+/** COMMUNITY in a sort's order: BEST leads with the picks, newest pick first, then by `bestScore`; MOST SAVED by all-time saves; NEWEST by creation. Ties go newest first. */
 export function rankedCommunity(sort: CommunitySort): ReturnType<typeof communityCharacters> {
   const pick = (id: string): number => { const i = best.indexOf(id); return i < 0 ? best.length : i; };
   const score = (c: ReturnType<typeof communityCharacters>[number]): number => bestScore(c.saves, lookOf(c.entry.id));
-  return communityCharacters().sort((a, b) => (sort === "best" ? pick(a.entry.id) - pick(b.entry.id) || score(b) - score(a) : 0) || b.entry.createdAt - a.entry.createdAt);
+  const order = (a: ReturnType<typeof communityCharacters>[number], b: ReturnType<typeof communityCharacters>[number]): number =>
+    sort === "best" ? pick(a.entry.id) - pick(b.entry.id) || score(b) - score(a) : sort === "saved" ? b.saves - a.saves : 0;
+  return communityCharacters().sort((a, b) => order(a, b) || b.entry.createdAt - a.entry.createdAt);
 }
 
 /** Every library into the cache, once; from then on every owner is in it (new ones arrive through upsertCharacter). */
@@ -283,6 +300,8 @@ export function upsertCharacter(entry: LibraryEntry, player?: Player): LibraryEn
 export function removeCharacter(owner: string, id: string): boolean {
   const e = libraryOf(owner).find((c) => c.id === id);
   if (!e) return false;
+  const lib = load(owner);
+  lib.favorites = lib.favorites?.filter((f) => f.id !== id);
   if (saveCount(id)) { e.deleted = true; write(owner); }
   else purge(owner, id);
   return true;
@@ -334,6 +353,7 @@ export function moveLibrary(from: string, to: string): { characters: number; sav
     dst.saved.push(s);
     saved++;
   }
+  for (const f of src.favorites ?? []) if (!dst.favorites?.some((x) => x.id === f.id)) (dst.favorites ??= []).push(f);
   write(to);
   cache.delete(from);
   fs.rmSync(fileOf(from), { force: true });

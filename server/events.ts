@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import express from "express";
 import { recordProblem, TRACE_RE, WideEvent, type EventKind, type WideEventRecord } from "../shared/wide";
 import { EVENTS_FILE } from "./eventlog";
+import { ingestLive, initFacts } from "./facts";
+import { archiveRotated } from "./archive";
 import { playerOf } from "./auth";
 
 /**
@@ -21,16 +23,23 @@ const tier = { build: process.env.BUILD ?? "dev", pid: process.pid };
 export const newId = (): string => crypto.randomBytes(8).toString("hex");
 export const newTrace = (prefix: string): string => `${prefix}-${crypto.randomBytes(6).toString("hex")}`;
 
+/** Opens the event store in `dataDir`, and the facts (facts.ts) every record is projected into as it's written. */
 export function initEvents(dataDir: string): void {
   if (!file) setInterval(flushOpen, 30_000).unref();
   file = path.join(dataDir, EVENTS_FILE);
+  initFacts(dataDir);
 }
 
 function append(records: WideEventRecord[]): void {
   if (!file) throw new Error("initEvents was never called");
-  if (fs.existsSync(file) && fs.statSync(file).size > MAX_BYTES) fs.renameSync(file, file + ".1");
+  if (fs.existsSync(file) && fs.statSync(file).size > MAX_BYTES) {
+    // the older half goes to the archive, compressed, instead of being overwritten
+    if (fs.existsSync(file + ".1")) archiveRotated(file + ".1");
+    fs.renameSync(file, file + ".1");
+  }
   const at = new Date().toISOString();
   fs.appendFileSync(file, records.map((r) => JSON.stringify({ at, ...r })).join("\n") + "\n");
+  ingestLive(records);
 }
 
 const fingerprint = (e: WideEvent): string => JSON.stringify([e.level, e.issues, e.business]);

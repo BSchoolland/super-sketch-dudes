@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadForgeEnv } from "./env";
+import { pollMaps } from "./map-worker";
 import { runForge, ForgeError, type JobSpec } from "./forge";
 import { moderate, moderateName, ModerationUnavailable } from "./moderate";
 import { alertFlagged, alertFlaggedName, alertUnavailable, checkAlertConfig, queueReview, tellBen, type Submission } from "./mod-alerts";
@@ -144,8 +145,9 @@ async function pollNames(): Promise<void> {
 
 let running = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-log("forge", `polling ${SITE} with ${CONCURRENCY} slots, and for names`);
+log("forge", `polling ${SITE} with ${CONCURRENCY} slots, and for names and maps`);
 void pollNames();
+void pollMaps({ api, post, log, runs: RUNS });
 for (;;) {
   if (running >= CONCURRENCY) { await sleep(500); continue; }
   let job: Claimed | null = null;

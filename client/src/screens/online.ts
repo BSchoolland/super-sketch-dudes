@@ -19,6 +19,7 @@ import { WebSocketTransport, type PublicRoom, type RelayMessage, type RoomBot, t
 import { allChoices } from "../fighters";
 import { CPU_TIERS, DEFAULT_TIER } from "../../../shared/cpu-skill";
 import { localMatch } from "./localmatch";
+import { ensureStage, SHIPPED_MAPS } from "../mapforge/load";
 import { bindingsOf, keyName, type Keyboard } from "../input/bindings";
 import { NetVersusScreen, startConfig } from "./netversus";
 import { MatchTelemetry } from "../telemetry/match";
@@ -608,7 +609,18 @@ export class OnlineScreen implements Screen {
       const urls = config.bundles.filter(Boolean);
       const loads = urls.map((url) => fighterLoad(url));
       telemetry.loading(urls);
-      void Promise.all(loads.map((l) => l.promise)).then(() => {
+      // a drawn map in the stage select is loaded at startup; a client still loading it waits for it here
+      const stageReady = (SHIPPED_MAPS[config.match.stage] ? ensureStage(config.match.stage) : Promise.resolve()).then(
+        () => true,
+        (error: unknown) => { console.error(`stage ${config.match.stage} failed to load`, error); return false; },
+      );
+      void Promise.all([...loads.map((l) => l.promise), stageReady]).then(([...done]) => {
+        if (!done[done.length - 1]) {
+          telemetry.finish("load failed");
+          this.error = "THE MAP DIDN'T LOAD";
+          this.phase = "error";
+          return;
+        }
         telemetry.loaded(loads.map((l, i) => ({ url: urls[i], state: l.state, error: l.error, ms: l.ms })));
         const failed = loads.find((l) => l.state === "failed");
         if (failed) {

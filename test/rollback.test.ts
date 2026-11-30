@@ -6,6 +6,7 @@ import { NetLink, type RelayInputs } from "../client/src/net/link";
 import type { PeerMesh } from "../client/src/net/mesh";
 import type { HashCallback, InputsCallback, RelayMessage, Unsubscribe } from "../client/src/net/transport";
 import { loadAllHouse } from "./house";
+import { loadForgedDir } from "../shared/gen/map-files";
 import { liveRuns } from "../server/lobby";
 
 /**
@@ -279,6 +280,14 @@ describe("rollback session over links and the relay", () => {
     playTo(net, peers, 1800);
     sameAt(peers, 1800);
   });
+
+  // the drawn maps run scripts (traffic, a monster, waves, moving floors) that every rollback re-runs
+  it.each(["overpass", "skyline", "island", "default"])("keeps four players identical on the drawn map %s, links lossy", async (id) => {
+    await loadForgedDir(new URL(`../client/public/forged/${id}`, import.meta.url).pathname, id);
+    const { net, peers } = room({ ...makeConfig(4, true), stage: id }, 0x0d4a7 + id.length, { relay: [8, 20], link: [1, 9], loss: 0.25 });
+    playTo(net, peers, 3000);
+    sameAt(peers, 3000);
+  }, 120_000);
 
   it("stays identical with a third of link packets lost and reordered, four players", () => {
     const { net, peers } = room(makeConfig(4), 0x10551055, { relay: [8, 20], link: [1, 9], loss: 0.33 });

@@ -14,7 +14,7 @@ import type { ForgeStanding, Player } from "../shared/account";
  *   weekStartsAt     an ISO instant a window starts at; windows run 7 days from it in both directions
  *   paused           null, or why the forge is paused (the kill switch: nothing new is claimed)
  *   perPlayerPerDay  drawings a signed-in player may send in any 24 hours
- *   waitingPerPlayer drawings a player may leave waiting while the forge rests
+ *   waitingPerPlayer drawings a player may leave waiting while the forge rests (paused, offline or the week spent)
  *   guest            { lifetime: drawings one guest may ever send, perIpPerDay: guest drawings per network per 24 hours }
  * Missing, it is DEFAULT_BUDGET. <dataDir>/staff.json (a JSON array of player ids; missing means none) lists
  * players with no per-player limits; their forges still count toward the week.
@@ -131,11 +131,12 @@ export function claimsBetween(jobs: Iterable<BudgetJob>, start: number, end: num
   return n;
 }
 
-/** Why the forge isn't taking jobs, or null when it is. */
-export function restingOf(jobs: Iterable<BudgetJob>, now: number, b = budget): ForgeStanding["resting"] {
-  if (b.paused !== null) return { reason: b.paused, until: null };
+/** Why the forge isn't taking jobs, or null when it is. `offline`: since when the worker hasn't polled (forge-watch.ts), null while it's there. */
+export function restingOf(jobs: Iterable<BudgetJob>, now: number, offline: number | null, b = budget): ForgeStanding["resting"] {
+  if (b.paused !== null) return { kind: "paused", reason: b.paused };
+  if (offline !== null) return { kind: "offline" };
   const week = weekOf(b.weekStartsAt, now);
-  return claimsBetween(jobs, week.start, week.end) >= b.perWeek ? { reason: null, until: week.end } : null;
+  return claimsBetween(jobs, week.start, week.end) >= b.perWeek ? { kind: "week", until: week.end } : null;
 }
 
 export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): Allowance =>
@@ -153,11 +154,11 @@ function rolling(at: number[], limit: number, now: number): { used: number; more
   return { used: recent.length, moreAt: limit > 0 && recent.length >= limit ? recent[recent.length - limit] + DAY_MS : null };
 }
 
-export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, b = budget, s: ReadonlySet<string> = staff, r: ReadonlyMap<string, number> = resets): ForgeStanding {
+export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, offline: number | null, b = budget, s: ReadonlySet<string> = staff, r: ReadonlyMap<string, number> = resets): ForgeStanding {
   const kind = allowanceOf(player, s);
   const mine = jobs.filter((j) => j.owner === player.id);
   const waiting = mine.filter((j) => j.status === "queued").length;
-  const resting = restingOf(jobs, now, b);
+  const resting = restingOf(jobs, now, offline, b);
   const base = { kind, perPlayerPerDay: b.perPlayerPerDay, resting, waiting, waitingPerPlayer: b.waitingPerPlayer };
   let left: number, wall: ForgeStanding["wall"] = null, moreAt: number | null = null;
   if (kind !== "guest") {
@@ -183,8 +184,10 @@ const REFUSALS: Record<NonNullable<ForgeStanding["wall"]>, string> = {
   network: "guests on this network have made today's characters: sign in to draw more",
   waiting: "new characters are paused and your drawing is already waiting in line",
 };
+const OFFLINE_WAITING = "the forge is taking a break and your drawing is already saved for when it's back";
 
 /** May this player send a drawing now: the allowance it draws on, or why not. */
 export function admit(st: ForgeStanding): { allowance: Allowance } | { refused: string } {
-  return st.wall ? { refused: REFUSALS[st.wall] } : { allowance: st.kind };
+  if (!st.wall) return { allowance: st.kind };
+  return { refused: st.wall === "waiting" && st.resting?.kind === "offline" ? OFFLINE_WAITING : REFUSALS[st.wall] };
 }

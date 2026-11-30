@@ -18,6 +18,7 @@ import { roster } from "../../../shared/fighters/index";
 import { currentMove } from "../../../shared/fighter";
 import { knockback } from "../../../shared/hits";
 import { DEFAULT_TIER } from "../../../shared/cpu-skill";
+import type { LocalMatchRecord } from "../telemetry/localmatch";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -49,6 +50,8 @@ export class VersusScreen implements Screen {
   /** REMATCH / MENU on the result screen; a mode that moves on by itself turns them off. */
   endButtons = true;
   private touchNoted = false;
+  /** A local match's record (localmatch.ts): told when it ends. */
+  record: LocalMatchRecord | null = null;
   /** This match shows the touch controls (keyboard 1 plays in it and is on the touchscreen). */
   protected touchView = false;
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
@@ -89,6 +92,7 @@ export class VersusScreen implements Screen {
       return null;
     }
     if (st.ended) {
+      this.record?.ended(st);
       this.endedFor += dt;
       if (this.endedFor > 1.2 && (m.confirm || m.start)) { return this.onRematch(); }
       if (this.endedFor > 1.2 && m.back) { return this.onExit(); }
@@ -149,8 +153,9 @@ export class VersusScreen implements Screen {
         // victim -1: the attacker batted a projectile back
         const v = e.victim >= 0 ? this.match.sources[e.victim] : null;
         if (v?.device) rumble(v.device, Math.min(1, e.damage / 20), 0.5, 80 + e.damage * 8);
-        const a = this.match.sources[e.attacker];
-        if (a.device) rumble(a.device, 0.2, 0.6, 60);
+        // attacker -1: the stage itself
+        const a = e.attacker >= 0 ? this.match.sources[e.attacker] : null;
+        if (a?.device) rumble(a.device, 0.2, 0.6, 60);
       }
       if (e.t === "ko") for (const s of this.match.sources) if (s.device) rumble(s.device, 1, 1, 400);
     }

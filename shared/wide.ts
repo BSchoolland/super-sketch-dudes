@@ -11,8 +11,8 @@ import { sourceProblem } from "./source";
  * from the client or the server.
  */
 export type EventLevel = "info" | "warn" | "error";
-export type EventKind = "session" | "match" | "draw" | "request" | "connection" | "room" | "forge" | "process";
-export const CLIENT_KINDS: readonly EventKind[] = ["session", "match", "draw"];
+export type EventKind = "session" | "match" | "localmatch" | "draw" | "request" | "connection" | "room" | "forge" | "process";
+export const CLIENT_KINDS: readonly EventKind[] = ["session", "match", "localmatch", "draw"];
 const LEVEL_RANK: Record<EventLevel, number> = { info: 0, warn: 1, error: 2 };
 
 export interface Issue { level: "warn" | "error"; code: string; message: string; detail?: string; at: number; n: number }
@@ -122,6 +122,17 @@ export class WideEvent {
 }
 
 /** One match's trace, the same on every participant and the server: the room code and the seed the server picked. */
+/** How a match ended, as a match event's `result` carries it: per slot, what was left and what they did. */
+export interface MatchResult { winner: number; frames: number; stocks: number[]; slots: { stocks: number; kos: number; falls: number; dealt: number }[] }
+export function matchResult(state: { frame: number; winner: number; fighters: readonly { stocks: number; kos: number; falls: number; dealt: number }[] }): MatchResult {
+  return {
+    winner: state.winner,
+    frames: state.frame,
+    stocks: state.fighters.map((f) => f.stocks),
+    slots: state.fighters.map((f) => ({ stocks: f.stocks, kos: f.kos, falls: f.falls, dealt: Math.round(f.dealt) })),
+  };
+}
+
 export function matchTrace(code: string, seed: number): string {
   return `m-${code}-${(seed >>> 0).toString(16).padStart(8, "0")}`;
 }

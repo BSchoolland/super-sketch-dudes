@@ -39,13 +39,14 @@ for (const j of jobs) {
   o.forges += n;
   byOwner.set(j.owner, o);
 }
-const resting = restingOf(jobs, now, budget);
+// the worker's polls are in the server's memory, not its data: this is the budget's rest alone
+const resting = restingOf(jobs, now, null, budget);
 console.log(JSON.stringify({
   source: data ?? "ssd-server",
   budget: budgetText === null ? { ...budget, note: "no forge-budget.json: the default" } : budget,
   week: { from: new Date(week.start).toISOString(), to: new Date(week.end).toISOString() },
   used, remaining: Math.max(0, budget.perWeek - used),
-  resting: resting && { reason: resting.reason, until: resting.until && new Date(resting.until).toISOString() },
+  resting: resting && (resting.kind === "week" ? { until: new Date(resting.until).toISOString() } : resting),
   guests: { forges: guests, share: used ? +(guests / used).toFixed(3) : 0 },
   waiting: { drawings: jobs.filter((j) => j.status === "queued").length, players: new Set(jobs.filter((j) => j.status === "queued").map((j) => j.owner)).size, forTheForgeToReopen: !!resting },
   topSpenders: [...byOwner.values()].sort((a, b) => b.forges - a.forges).slice(0, top),

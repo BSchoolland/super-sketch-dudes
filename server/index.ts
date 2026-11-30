@@ -1,6 +1,8 @@
 import express from "express";
 import { attachSchool } from "./school";
 import { attachFeedback } from "./feedback";
+import { attachStats } from "./stats-api";
+import { attachReplays } from "./replays";
 import { FEEDBACK_ADMIN } from "../shared/feedback";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,8 +15,10 @@ import { applyName, attachAuth, playerFromSession } from "./auth";
 import { attachNameJudging } from "./name-requests";
 import { initLibrary } from "./library";
 import { attachForge } from "./forge";
+import { webhookAlert } from "./forge-watch";
 import { attachCharacters } from "./characters";
 import { attachMaps, initMaps } from "./maps";
+import { attachMapForge } from "./map-forge";
 import { attachBrawlStats } from "./brawl-stats";
 import { attachEvents, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
 import { iceConfigured } from "./ice";
@@ -43,7 +47,8 @@ const app = express();
 // which every JSON caller then fails to parse ("The string did not match the expected pattern")
 app.set("etag", false);
 // forge completions carry nine PNG cells + a sheet as base64; a new character carries its drawing
-app.use((req, res, next) => express.json({ limit: req.path.includes("/forge/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") || req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : req.path.includes("/maps") ? "80kb" : "8kb" })(req, res, next));
+// a forged map's files (MAP_PAYLOAD_MAX, base64) and a map maker's two drawings with their strokes: generous, a developer tool for now
+app.use((req, res, next) => express.json({ limit: req.path.includes("/forge/map-jobs/") ? "90mb" : req.path.endsWith("/map-forge") ? "24mb" : req.path.includes("/forge/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") ? "4mb" : req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : req.path.includes("/maps") ? "80kb" : "8kb" })(req, res, next));
 const api = express.Router();
 app.use(at("/api", `${PLAY}/api`), api);
 api.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
@@ -63,6 +68,9 @@ if (!DISCORD_CLIENT_SECRET) console.warn("DISCORD_CLIENT_SECRET unset: nobody ca
 if (process.env.CRAZYGAMES_JWKS && process.env.DEV_LOGIN !== "1") throw new Error("CRAZYGAMES_JWKS is set without DEV_LOGIN=1: only a dev server may trust a fake CrazyGames");
 const CRAZYGAMES_GAME_ID = process.env.CRAZYGAMES_GAME_ID || null;
 if (!CRAZYGAMES_GAME_ID) console.warn("CRAZYGAMES_GAME_ID unset: nobody can sign in with a CrazyGames account");
+// a Discord webhook URL (with ?thread_id= to post in a thread)
+const FORGE_ALERT_WEBHOOK = process.env.FORGE_ALERT_WEBHOOK || null;
+if (!FORGE_ALERT_WEBHOOK) console.warn("FORGE_ALERT_WEBHOOK unset: nobody is told when the forge worker stops polling");
 // sign-in, libraries, the forge queue, the creator
 initLibrary(DATA_DIR);
 attachAuth(api, {
@@ -70,7 +78,7 @@ attachAuth(api, {
   discord: { api: process.env.DISCORD_API ?? "https://discord.com/api", clientSecret: DISCORD_CLIENT_SECRET },
   crazygames: { jwks: process.env.CRAZYGAMES_JWKS ?? CRAZYGAMES_JWKS, gameId: CRAZYGAMES_GAME_ID },
 });
-attachForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen` });
+attachForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen`, alert: FORGE_ALERT_WEBHOOK ? webhookAlert(FORGE_ALERT_WEBHOOK) : null });
 // typed names wait for the moderator's judges, which the forge worker runs
 attachNameJudging(api, { token: FORGE_TOKEN, rename: applyName });
 // before the characters: their GET /characters/:id would take /characters/shared
@@ -79,6 +87,8 @@ attachCharacters(api, FORGE_TOKEN, DATA_DIR);
 // player-made maps, for the accounts in map-makers.json
 initMaps({ dataDir: DATA_DIR, devLogin: process.env.DEV_LOGIN === "1" });
 attachMaps(api);
+// forged maps: map makers' drawings in, the forge worker's stages out, served under map-gen/
+const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen` });
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {
   try {
@@ -98,12 +108,16 @@ const gamesDir = path.join(DATA_DIR, "games");
 app.use(at("/games", `${PLAY}/games`), express.static(gamesDir, { maxAge: "1y", immutable: true }));
 const genDir = path.join(DATA_DIR, "gen");
 app.use(at("/gen", `${PLAY}/gen`), express.static(genDir, { maxAge: "1y", immutable: true }));
+// each version of a map is its own folder, never rewritten
+app.use(at("/map-gen", `${PLAY}/map-gen`), express.static(mapGenDir, { maxAge: "1y", immutable: true }));
 
 attachEvents(api);
 attachBrawlStats(api, DATA_DIR);
 attachSchool(api);
 // on a DEV_LOGIN server, ?dev=ben reads and answers feedback
 attachFeedback(api, { dataDir: DATA_DIR, admins: [FEEDBACK_ADMIN, ...(process.env.DEV_LOGIN === "1" ? ["dev-ben"] : [])] });
+attachStats(api);
+attachReplays(api, DATA_DIR);
 // the one-line log that builds from before wide events still post to
 const LOG = path.join(DATA_DIR, "client-log.jsonl");
 const LOG_MAX = 8 * 1024 * 1024;

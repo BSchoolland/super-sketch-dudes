@@ -1,9 +1,9 @@
 import type { LibraryEntry } from "../../../shared/account";
-import type { MapDoc } from "../../../shared/maps";
 import type { FighterChoice } from "../fighters";
 import type { DrawPad } from "./pad";
 import type { Screen } from "./ui";
 import type { DeviceId } from "../input/devices";
+import type { MapSource } from "../mapforge/api";
 
 export interface CharacterHint { name: string; description: string }
 
@@ -18,7 +18,8 @@ export interface Nav {
   describe(pad: DrawPad, hint?: CharacterHint): Screen;
   /** Watching a character the forge is making (or has made). */
   forge(entry: LibraryEntry): Screen;
-  library(): Screen;
+  /** `focus`: the character to pick out (one just saved), wherever the library's order puts it. */
+  library(focus?: string): Screen;
   /** COMMUNITY: everyone's public characters, to save into your library. */
   community(open?: string): Screen;
   /** The Discord Activity's room: everyone in the voice channel who opened the game. */
@@ -31,10 +32,10 @@ export interface Nav {
   bots(fighter?: FighterChoice): Screen;
   /** PRACTICE: Proving Ground against the practice dummy, which never fights back. `back`: where leaving it goes. */
   practice(fighter: Pick<FighterChoice, "id" | "bundleUrl">, device: DeviceId, back: () => Screen): Screen;
-  /** MAPS: the player's maps. */
+  /** MAPS: the maps the player drew, and how each is coming along. */
   maps(): Screen;
-  /** The editor on `doc`, or on a fresh map. */
-  mapEditor(doc: MapDoc | null): Screen;
-  /** A bot fight on a map straight from the editor; `back` is the editor to return to. */
-  testMap(doc: MapDoc, back: () => Screen): Screen;
+  /** DRAW A MAP: the map pad, empty or starting from a copy of a map (`from`). */
+  mapDraw(from?: MapSource): Screen;
+  /** A match on a map the player drew (already loaded as stage `stageId`): their newest fighter against a CPU. */
+  playMap(stageId: string, device: DeviceId, back: () => Screen): Screen;
 }

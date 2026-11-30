@@ -1,0 +1,171 @@
+import { afterAll, describe, expect, it } from "vitest";
+import express from "express";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Server } from "node:http";
+import { attachAuth } from "../server/auth";
+import { initLibrary } from "../server/library";
+import { initMaps } from "../server/maps";
+import { attachMapForge } from "../server/map-forge";
+import { attachModeration } from "../server/moderation";
+import { MAP_PAD, parseMapStrokes } from "../shared/map-strokes";
+
+/** The map forge's server side: the maker's endpoints behind map-makers.json, the worker's behind the forge token. */
+const TOKEN = "test-forge-token";
+const servers: Server[] = [];
+const dirs: string[] = [];
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const strokes = {
+  version: 1, size: [MAP_PAD.w, MAP_PAD.h],
+  layers: { drawing: [{ kind: "pen", color: "#329854", width: 12, points: [100, 600, 900, 610, 1500, 590] }], markup: [{ kind: "pen", color: "#e4483f", width: 6, points: [800, 300, 820, 200] }] },
+  texts: [{ x: 830, y: 190, text: "this flies past", size: 40, color: "#e4483f" }],
+};
+const files = (extra: Record<string, string> = {}) => ({
+  "bundle.json": Buffer.from(JSON.stringify({ format: 1, id: "x", name: "X", stage: "stage.js", draw: "draw.js", art: ["art/a.json"] })).toString("base64"),
+  "stage.js": Buffer.from("export default function make(api) { return {}; }").toString("base64"),
+  "draw.js": Buffer.from("export default function make(kit) { return { stage() {} }; }").toString("base64"),
+  "art/a.json": Buffer.from("{}").toString("base64"),
+  ...extra,
+});
+
+async function site(makers: string[] | "dev") {
+  const app = express();
+  const api = express.Router();
+  api.use(express.json({ limit: "80mb" }));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "map-forge-"));
+  dirs.push(dataDir);
+  if (makers !== "dev") fs.writeFileSync(path.join(dataDir, "map-makers.json"), JSON.stringify(makers));
+  initLibrary(dataDir);
+  attachModeration(dataDir);
+  initMaps({ dataDir, devLogin: makers === "dev" });
+  attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
+  const genDir = attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen" });
+  app.use("/api", api);
+  app.use("/map-gen", express.static(genDir));
+  const server = app.listen(0, "127.0.0.1");
+  servers.push(server);
+  await new Promise<void>((r) => server.once("listening", () => r()));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const call = (method: string, p: string, body?: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${base}${p.startsWith("/map-gen") ? "" : "/api"}${p}`, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const signIn = async (name: string) => {
+    const { session } = await (await call("POST", "/auth/dev", { name })).json();
+    return { "x-session": session as string };
+  };
+  const worker = { "x-forge-token": TOKEN };
+  return { call, signIn, worker, dataDir };
+}
+
+afterAll(() => {
+  for (const s of servers) s.close();
+  for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+});
+
+describe("map strokes", () => {
+  it("keeps both layers and the notes' text, and says what's wrong with a bad one", () => {
+    const ok = parseMapStrokes(strokes);
+    expect(typeof ok).toBe("object");
+    expect(parseMapStrokes({ ...strokes, texts: [{ x: 1, y: 2, text: "x", size: 10, color: "red" }] })).toMatch(/color must be #rrggbb/);
+    expect(parseMapStrokes({ ...strokes, layers: { drawing: [{ kind: "pen", color: "#000000", width: 3, points: [1] }], markup: [] } })).toMatch(/^drawing: mark 0/);
+  });
+});
+
+describe("map forge", () => {
+  it("the forge token's holder can put a map back on a maker's account from its files", async () => {
+    const s = await site(["dev-ben"]);
+    const body = { owner: "dev-ben", ownerName: "Ben", name: "default", description: "keep it boring", drawing: PNG, markup: PNG, strokes };
+    const ben = await s.signIn("Ben");
+    expect((await s.call("POST", "/forge/map-jobs/import", body, ben)).status).toBe(401);
+    const { id } = await (await s.call("POST", "/forge/map-jobs/import", body, s.worker)).json();
+    const mine = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps;
+    expect(mine).toMatchObject([{ id, name: "DEFAULT", status: "queued" }]);
+    // the queue is the module's own, shared with the next tests: leave it empty
+    expect((await s.call("DELETE", `/map-forge/${id}`, undefined, ben)).status).toBe(204);
+  });
+
+  it("only map makers may submit; a map goes through judging and making to served files", async () => {
+    const s = await site(["dev-ben"]);
+    const kid = await s.signIn("Kid");
+    // a description longer than the (generous) cap is refused
+    const ben0 = await s.signIn("Ben");
+    expect((await s.call("POST", "/map-forge", { name: "X", description: "x".repeat(2001), drawing: PNG, markup: PNG, strokes }, ben0)).status).toBe(400);
+    expect((await s.call("POST", "/map-forge", { name: "X", drawing: PNG, markup: PNG, strokes }, kid)).status).toBe(403);
+    expect(await (await s.call("GET", "/map-forge", undefined, kid)).json()).toEqual({ canMake: false, maps: [] });
+
+    const ben = await s.signIn("Ben");
+    const made = await s.call("POST", "/map-forge", { name: "sky island", description: "a floating island; the tree can be chopped", drawing: PNG, markup: PNG, strokes }, ben);
+    expect(made.status).toBe(200);
+    const { id } = await made.json();
+    expect(id).toMatch(/^fmap-[0-9a-f]{10}$/);
+    // what it was drawn and written with comes back for a copy, to its maker only
+    const src = await (await s.call("GET", `/map-forge/${id}/source`, undefined, ben)).json();
+    expect(src).toMatchObject({ name: "SKY ISLAND", description: "a floating island; the tree can be chopped", strokes: { texts: [{ text: "this flies past" }] } });
+    expect((await s.call("GET", `/map-forge/${id}/source`, undefined, kid)).status).toBe(403);
+    // the drawing is the maker's alone
+    expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, ben)).status).toBe(200);
+    expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, kid)).status).toBe(403);
+
+    expect((await s.call("GET", "/forge/map-jobs/next")).status).toBe(401);
+    const job = await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json();
+    expect(job).toMatchObject({ id, name: "SKY ISLAND", description: "a floating island; the tree can be chopped", playerName: "Ben", moderated: false });
+    expect((await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).status).toBe(204);
+    expect((await s.call("GET", `/forge/map-jobs/${id}/strokes.json`, undefined, s.worker)).ok).toBe(true);
+    expect((await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0]).toMatchObject({ status: "judging" });
+
+    // not before the judges have seen it
+    expect((await s.call("POST", `/forge/map-jobs/${id}/complete`, { name: "SKY ISLAND", files: files(), report: {} }, s.worker)).status).toBe(409);
+    const pass = { verdict: "pass", reason: "fine" };
+    const verdict = await (await s.call("POST", `/forge/map-jobs/${id}/moderation`, { harsh: pass, lenient: pass }, s.worker)).json();
+    expect(verdict.blocked).toBe(false);
+    await s.call("POST", `/forge/map-jobs/${id}/progress`, { stage: "tracing the drawing" }, s.worker);
+    expect((await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0]).toMatchObject({ status: "forging", stage: "tracing the drawing" });
+
+    // a payload that reaches outside its folder, or lacks what bundle.json names, is refused
+    expect((await s.call("POST", `/forge/map-jobs/${id}/complete`, { files: files({ "../evil.js": "eA==" }) }, s.worker)).status).toBe(400);
+    expect((await s.call("POST", `/forge/map-jobs/${id}/complete`, { files: { ...files(), "art/a.json": undefined } }, s.worker)).status).toBe(400);
+    expect((await s.call("POST", `/forge/map-jobs/${id}/complete`, { name: "SKY ISLAND", files: files(), report: {} }, s.worker)).status).toBe(204);
+
+    const ready = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0];
+    expect(ready).toMatchObject({ status: "ready", error: null });
+    const served = await s.call("GET", ready.bundleUrl);
+    expect(served.status).toBe(200);
+    expect((await served.json()).stage).toBe("stage.js");
+
+    // the token's holder can replace a finished map's files: a new version, the old one gone
+    expect((await s.call("POST", `/forge/map-jobs/${id}/revise`, { files: files() }, ben)).status).toBe(401);
+    const revised = await (await s.call("POST", `/forge/map-jobs/${id}/revise`, { files: files() }, s.worker)).json();
+    expect(revised.bundleUrl).not.toBe(ready.bundleUrl);
+    expect((await s.call("GET", revised.bundleUrl)).status).toBe(200);
+    expect((await s.call("GET", ready.bundleUrl)).status).toBe(404);
+  });
+
+  it("a map both judges flag is blocked with the reason, and can't be tried again", async () => {
+    const s = await site(["dev-ben"]);
+    const ben = await s.signIn("Ben");
+    const { id } = await (await s.call("POST", "/map-forge", { name: "RUDE", drawing: PNG, markup: PNG, strokes }, ben)).json();
+    await s.call("GET", "/forge/map-jobs/next", undefined, s.worker);
+    const flag = { verdict: "inappropriate", reason: "no" };
+    expect((await (await s.call("POST", `/forge/map-jobs/${id}/moderation`, { harsh: flag, lenient: flag }, s.worker)).json()).blocked).toBe(true);
+    const entry = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0];
+    expect(entry.status).toBe("blocked");
+    expect(entry.error).toMatch(/blocked your map/);
+    expect((await s.call("POST", `/map-forge/${id}/retry`, {}, ben)).status).toBe(409);
+  });
+
+  it("a failed map shows the maker a plain sorry, and goes back in line on retry or the token's requeue", async () => {
+    const s = await site("dev");
+    const ben = await s.signIn("Ben");
+    const { id } = await (await s.call("POST", "/map-forge", { name: "OOPS", drawing: PNG, markup: PNG, strokes }, ben)).json();
+    await s.call("GET", "/forge/map-jobs/next", undefined, s.worker);
+    await s.call("POST", `/forge/map-jobs/${id}/fail`, { error: "agent stopped: stage.js lint line 3" }, s.worker);
+    const entry = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0];
+    expect(entry.status).toBe("failed");
+    expect(entry.error).not.toMatch(/lint/);
+    expect((await (await s.call("POST", `/forge/map-jobs/${id}/requeue`, {}, s.worker)).json()).status).toBe("queued");
+    expect((await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json()).id).toBe(id);
+    // and deleting it takes everything with it
+    expect((await s.call("DELETE", `/map-forge/${id}`, undefined, ben)).status).toBe(204);
+    expect(fs.existsSync(path.join(s.dataDir, "map-forge", id))).toBe(false);
+  });
+});

@@ -1,104 +1,225 @@
 import { VIEW_H, VIEW_W } from "../render/camera";
 import { PENCIL } from "../render/paper";
-import type { MenuInput } from "../input/devices";
+import type { DeviceId, MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { sfx } from "../audio/audio";
-import { mapsApi, myMaps, refreshMaps } from "../maps";
-import { stageFromMap, type MapDoc } from "../../../shared/maps";
-import { drawStageThumb } from "./stage";
+import { mapForgeApi, myForgedMaps, refreshForgedMaps, thumbOf, type MapEntry } from "../mapforge/api";
+import { loadForgedMap } from "../mapforge/load";
 import { backRect, bg, card, grow, label, small, title, type Screen, INK } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
 import { RED } from "./character";
+import { wrapped } from "./text";
 import type { Nav } from "./nav";
 import { ScrollView, type Rect } from "./scroll";
 
-const COLS = 4, W = 400, H = 260, GAP = 40, TOP = 140, BOTTOM = VIEW_H - 180;
+const COLS = 4, W = 400, H = 340, GAP = 40, TOP = 140, BOTTOM = VIEW_H - 180;
 const X0 = (VIEW_W - (COLS * W + (COLS - 1) * GAP)) / 2;
+/** How often the list is asked again while a map is being made. */
+const POLL_S = 3;
 
-/** MAPS: the player's maps as cards, NEW MAP, and a long-press DELETE on the focused one. */
+/** A drawing of any shape (the page can be grown) inside a box, whole and centered. */
+function contain(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+  const k = Math.min(w / img.width, h / img.height);
+  ctx.drawImage(img, x + (w - img.width * k) / 2, y + (h - img.height * k) / 2, img.width * k, img.height * k);
+}
+
+/** Where a map is at, in the game's own words (never the plumbing). */
+function statusWords(m: MapEntry): { text: string; color: string } {
+  switch (m.status) {
+    case "queued": return { text: "waiting in line", color: PENCIL };
+    case "judging": return { text: "being checked", color: PENCIL };
+    case "forging": return { text: m.stage ? `being made: ${m.stage}` : "being made", color: PENCIL };
+    case "ready": return { text: "ready to play", color: INK };
+    case "blocked": return { text: m.error ?? "this map can't be made", color: RED };
+    default: return { text: m.error ?? "something went wrong", color: RED };
+  }
+}
+
+/**
+ * MAPS, the way CHARACTERS works: the maps this player drew as a grid, newest first, with DRAW A MAP; picking one
+ * opens it on its own (its drawing big, its name, description and how it's coming along), with PLAY, TRY AGAIN,
+ * COPY & EDIT, DELETE (asks twice) and BACK. Everything on that page acts on that map and no other, whatever
+ * happens to the list meanwhile.
+ */
 export class MapsScreen implements Screen {
   t = 0;
   private menu = new ButtonMenu();
+  private detailMenu = new ButtonMenu();
+  /** The map open on its own page, by id: the list can change under it (a new map arrives first). */
+  private selectedId: string | null = null;
   private scroll = new ScrollView({ x: X0, y: TOP, w: COLS * W + (COLS - 1) * GAP, h: BOTTOM - TOP });
-  /** The focus the scroll last followed: scrolling away from it leaves it be until it moves. */
   private followed = -1;
-  private deleteArmed = -Infinity;
+  private deleteArmed = -1;
+  private polledAt = 0;
   private problem = "";
+  private busy = false;
+  /** Whatever the player is pressing buttons with, so PLAY hands them the same controls. */
+  private device: DeviceId = "kb1";
+  private next: Screen | null = null;
 
   constructor(private nav: Nav) {}
 
-  enter(): void {
-    void refreshMaps();
-  }
+  enter(): void { void refreshForgedMaps(); }
 
-  private get docs(): MapDoc[] {
-    return myMaps.docs ?? [];
-  }
+  private get maps(): MapEntry[] { return myForgedMaps.maps ?? []; }
+  private get selected(): MapEntry | null { return this.selectedId ? this.maps.find((m) => m.id === this.selectedId) ?? null : null; }
 
-  /** Map `i`'s card in the scroll's content. */
   private cell(i: number): Rect {
     return { x: X0 + (i % COLS) * (W + GAP), y: GAP / 2 + Math.floor(i / COLS) * (H + GAP), w: W, h: H };
   }
 
-  private buttons(): Button[] {
-    const docs = this.docs;
-    const b: Button[] = docs.map((_, i) => this.scroll.button(`m${i}`, this.cell(i)));
-    const armed = this.t - this.deleteArmed < 3;
-    if (myMaps.canCreate) b.push({ id: "new", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "NEW MAP", size: 44 });
-    if (docs.length && this.menu.focus < docs.length) b.push({ id: "delete", x: VIEW_W - 320, y: VIEW_H - 130, w: 280, h: 90, text: armed ? "SURE?" : "DELETE", size: 34 });
+  private gridButtons(): Button[] {
+    const b: Button[] = this.maps.map((_, i) => this.scroll.button(`m${i}`, this.cell(i)));
+    if (myForgedMaps.canMake) b.push({ id: "new", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "DRAW A MAP", size: 44 });
     b.push(small() ? { id: "back", ...backRect(), text: "BACK", size: 40 } : { id: "back", x: 40, y: VIEW_H - 130, w: 240, h: 90, text: "BACK", size: 40 });
+    return b;
+  }
+
+  private detailButtons(m: MapEntry): Button[] {
+    const y = VIEW_H - 150, w = 320, gap = 24;
+    const armed = this.deleteArmed >= 0 && this.t - this.deleteArmed < 3;
+    const b: Button[] = [];
+    if (m.status === "ready") b.push({ id: "play", x: 0, y, w, h: 110, text: "PLAY", size: 44, disabled: this.busy });
+    if (m.status === "failed") b.push({ id: "retry", x: 0, y, w, h: 110, text: "TRY AGAIN", size: 44 });
+    if (myForgedMaps.canMake) b.push({ id: "copy", x: 0, y, w, h: 110, text: "COPY & EDIT", size: 38, disabled: this.busy });
+    b.push({ id: "delete", x: 0, y, w, h: 110, text: armed ? "SURE?" : "DELETE", size: 44 });
+    b.push({ id: "back", x: 0, y, w, h: 110, text: "BACK", size: 44 });
+    const x0 = (VIEW_W - (b.length * w + (b.length - 1) * gap)) / 2;
+    b.forEach((btn, i) => { btn.x = x0 + i * (w + gap); });
     return b;
   }
 
   update(dt: number, m: MenuInput): Screen | null {
     this.t += dt;
-    const buttons = this.buttons();
-    const focusedMap = this.menu.focus < this.docs.length ? this.docs[this.menu.focus] : null;
-    const pressed = this.menu.update(buttons, this.menu.grid(m, COLS, this.docs.length, buttons.length), consumeTaps());
-    this.scroll.tick(dt, Math.ceil(this.docs.length / COLS) * (H + GAP));
+    if (this.next) { const n = this.next; this.next = null; return n; }
+    if (m.from) this.device = m.from;
+    if (this.maps.some((x) => x.status === "queued" || x.status === "judging" || x.status === "forging") && this.t - this.polledAt > POLL_S) {
+      this.polledAt = this.t;
+      void refreshForgedMaps();
+    }
+    const taps = consumeTaps();
+    if (this.selectedId) {
+      const sel = this.selected;
+      // gone (deleted, or swept): back to the grid
+      if (!sel) { if (myForgedMaps.maps) this.selectedId = null; return null; }
+      return this.updateDetail(sel, m, taps);
+    }
+    const buttons = this.gridButtons();
+    const pressed = this.menu.update(buttons, this.menu.grid(m, COLS, this.maps.length, buttons.length), taps);
+    this.scroll.tick(dt, Math.ceil(this.maps.length / COLS) * (H + GAP));
     const f = this.menu.focus;
     if (f !== this.followed || m.up || m.down || m.left || m.right) {
       this.followed = f;
-      if (f < this.docs.length) { const c = this.cell(f); this.scroll.reveal(c.y, c.y + H); }
+      if (f < this.maps.length) { const c = this.cell(f); this.scroll.reveal(c.y, c.y + H); }
     }
-    if (pressed === "new") return this.nav.mapEditor(null);
+    if (pressed === "new") return this.nav.mapDraw();
     if (pressed === "back" || m.back) { sfx.menuBack(); return this.nav.title(); }
-    if (pressed === "delete" && focusedMap) {
-      if (this.t - this.deleteArmed < 3) this.remove(focusedMap);
-      else this.deleteArmed = this.t;
+    if (pressed?.startsWith("m")) {
+      const picked = this.maps[Number(pressed.slice(1))];
+      if (picked) { sfx.menuConfirm(); this.selectedId = picked.id; this.deleteArmed = -1; this.detailMenu.focus = 0; this.problem = ""; }
     }
-    if (pressed?.startsWith("m")) return this.nav.mapEditor(this.docs[Number(pressed.slice(1))]);
     return null;
   }
 
-  private remove(doc: MapDoc): void {
-    this.deleteArmed = -Infinity;
-    mapsApi.remove(doc.id).then(
-      () => { sfx.menuBack(); void refreshMaps(); },
+  private updateDetail(sel: MapEntry, m: MenuInput, taps: ReturnType<typeof consumeTaps>): Screen | null {
+    const pressed = this.detailMenu.update(this.detailButtons(sel), m, taps);
+    const id = sel.id;
+    if (pressed === "play" && sel.bundleUrl) this.play(sel);
+    if (pressed === "copy") this.copy(id);
+    if (pressed === "retry") this.act(() => mapForgeApi.retry(id));
+    if (pressed === "delete") {
+      if (this.deleteArmed >= 0 && this.t - this.deleteArmed < 3) this.remove(id);
+      else this.deleteArmed = this.t;
+    }
+    if (pressed === "back" || m.back) {
+      sfx.menuBack();
+      this.selectedId = null;
+      const i = this.maps.findIndex((x) => x.id === id);
+      if (i >= 0) this.menu.focus = i;
+    }
+    return null;
+  }
+
+  /** Loads the map and starts a match on it straight away: the player's newest fighter against a CPU. */
+  private play(sel: MapEntry): void {
+    this.busy = true;
+    loadForgedMap(sel.bundleUrl!, sel.id).then(
+      () => { this.busy = false; sfx.menuConfirm(); this.next = this.nav.playMap(sel.id, this.device, () => this.nav.maps()); },
       (error: unknown) => {
-        console.error(`delete map ${doc.id} failed`, error);
-        this.problem = error instanceof Error ? error.message : String(error);
+        this.busy = false;
+        console.error(`map ${sel.id} failed to load`, error);
+        this.problem = "That map didn't load. Try again in a moment.";
       },
+    );
+  }
+
+  /** Opens the pad on a copy of the map: what it was drawn and written with. */
+  private copy(id: string): void {
+    this.busy = true;
+    mapForgeApi.source(id).then(
+      (source) => { this.busy = false; sfx.menuConfirm(); this.next = this.nav.mapDraw(source); },
+      (error: unknown) => {
+        this.busy = false;
+        console.error(`map ${id}: its drawing didn't load`, error);
+        this.problem = "That map's drawing didn't load. Try again in a moment.";
+      },
+    );
+  }
+
+  private remove(id: string): void {
+    this.deleteArmed = -1;
+    mapForgeApi.remove(id).then(
+      () => { sfx.menuBack(); this.selectedId = null; void refreshForgedMaps(); },
+      (error: unknown) => { console.error(`delete map ${id} failed`, error); this.problem = "That didn't delete. Try again in a moment."; },
+    );
+  }
+
+  private act(call: () => Promise<unknown>): void {
+    call().then(
+      () => { sfx.menuConfirm(); void refreshForgedMaps(); },
+      (error: unknown) => { console.error("map action failed", error); this.problem = "That didn't work. Try again in a moment."; },
     );
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
     bg(ctx, this.t);
+    const sel = this.selected;
+    if (sel) this.drawDetail(ctx, sel);
+    else this.drawGrid(ctx);
+    const error = this.problem || myForgedMaps.error;
+    if (error) label(ctx, error, VIEW_W / 2, VIEW_H - 170, grow(24, 11), RED);
+  }
+
+  private drawGrid(ctx: CanvasRenderingContext2D): void {
     title(ctx, "MAPS", VIEW_W / 2, 100, 72);
-    const buttons = this.buttons();
-    if (!myMaps.docs) label(ctx, "…", VIEW_W / 2, 500, 60, PENCIL);
-    else if (!this.docs.length) label(ctx, myMaps.canCreate ? "nothing here yet: build your first map" : "no maps yet", VIEW_W / 2, 480, 40, PENCIL);
+    const buttons = this.gridButtons();
+    if (!myForgedMaps.maps) label(ctx, "…", VIEW_W / 2, 500, 60, PENCIL);
+    else if (!this.maps.length) label(ctx, "nothing here yet: draw your first map", VIEW_W / 2, 480, 40, PENCIL);
     const focus = this.menu.focus;
-    this.scroll.draw(ctx, () => this.docs.forEach((doc, i) => {
+    this.scroll.draw(ctx, () => this.maps.forEach((m, i) => {
       const c = this.cell(i);
       if (!this.scroll.shows(c.y, H)) return;
       const y = this.scroll.at(c.y);
       card(ctx, c.x, y, W, H, INK, i === focus);
-      drawStageThumb(ctx, stageFromMap(doc), c.x + 12, y + 12, W - 24, H - 70);
-      title(ctx, doc.name, c.x + W / 2, y + H - 18, grow(30, 12), INK, "center", W - 30);
+      const img = thumbOf(m), tw = W - 24, th = tw / 1.6;
+      if (img) contain(ctx, img, c.x + 12, y + 12, tw, th);
+      title(ctx, m.name, c.x + W / 2, y + th + 50, grow(28, 12), INK, "center", W - 30);
+      const s = statusWords(m);
+      label(ctx, s.text, c.x + W / 2, y + th + 84, grow(22, 10), s.color, "center", 500, W - 30);
     }));
     this.menu.draw(ctx, buttons);
-    const error = this.problem || myMaps.error;
-    if (error) label(ctx, error, VIEW_W / 2, VIEW_H - 170, grow(24, 11), RED);
+  }
+
+  private drawDetail(ctx: CanvasRenderingContext2D, m: MapEntry): void {
+    const img = thumbOf(m), x = 100, y = 110, w = 1040, h = w / 1.6;
+    card(ctx, x - 6, y - 6, w + 12, h + 12, INK, false);
+    if (img) contain(ctx, img, x, y, w, h);
+    const rx = x + w + 60, rw = VIEW_W - rx - 80;
+    title(ctx, m.name, rx, y + 70, 72, INK, "left", rw);
+    const s = statusWords(m);
+    const used = wrapped(ctx, s.text, rx, y + 150, rw, grow(32, 13), s.color, 4, "left");
+    const description = m.description?.trim();
+    if (description) wrapped(ctx, description, rx, y + 150 + used + 40, rw, grow(28, 12), INK, 12, "left");
+    this.detailMenu.draw(ctx, this.detailButtons(m));
   }
 }

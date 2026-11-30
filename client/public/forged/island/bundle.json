@@ -1,0 +1,1 @@
+{ "format": 1, "id": "fmap-accdaa169c", "name": "ISLAND", "stage": "stage.js", "draw": "draw.js", "art": ["art/strokes.json", "art/sky.webp"] }

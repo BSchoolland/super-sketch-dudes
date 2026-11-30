@@ -1,6 +1,7 @@
 import { site } from "./base";
 import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type ForgeStanding, type LastPlayed, type NameStanding, type News, type Player, type LibraryEntry, isGuest } from "../../shared/account";
 import { FRESH_MS, releasesSince, type Fresh, type Release } from "../../shared/releases";
+import type { Strokes } from "../../shared/strokes";
 import { sessionTrace } from "./telemetry/events";
 
 /**
@@ -230,6 +231,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+/** A binary the API serves to the signed-in player (a map's drawing), with their session. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const headers: Record<string, string> = { "x-trace-id": sessionTrace() };
+  if (account.session) headers[SESSION_HEADER] = account.session;
+  const res = await fetch(`${site.base}api${path}`, { headers });
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.blob();
+}
+
 export const library = {
   list: () => api<{ player: Player; characters: LibraryEntry[]; forge: ForgeStanding }>("/library"),
   /** `n` random contenders for the brawl, none of `not`; a house fighter comes with no bundleUrl. */
@@ -239,6 +249,7 @@ export const library = {
   setPublic: (id: string, pub: boolean) => api<{ character: LibraryEntry }>(`/library/${id}`, { method: "PATCH", body: JSON.stringify({ public: pub }) }),
   save: (id: string) => api<{ saved: boolean }>(`/library/saved/${id}`, { method: "POST" }),
   unsave: (id: string) => api<{ saved: boolean }>(`/library/saved/${id}`, { method: "DELETE" }),
+  favorite: (id: string, on: boolean) => api<{ favorite: boolean }>(`/library/favorites/${id}`, { method: on ? "POST" : "DELETE" }),
   /** One shareable character, by id (a share link's, or one clicked in the brawl): 404 once it's private, held or gone. */
   shared: (id: string) => api<{ character: SharedCharacter }>(`/characters/shared/${encodeURIComponent(id)}`),
   /** `picker`: the caller may pick what leads BEST. */
@@ -246,7 +257,7 @@ export const library = {
   setBest: (id: string, best: boolean) => api<{ best: boolean }>(`/characters/community/${id}/best`, { method: "POST", body: JSON.stringify({ best }) }),
   featured: () => api<{ characters: FeaturedCharacter[]; made: number }>("/characters/featured"),
   /** `hint` is what the player typed on the describe page; the forge's design pass reads it. */
-  create: (png: string, hint: { name: string; description: string }, pub: boolean) => api<{ character: LibraryEntry; forge: ForgeStanding }>("/characters", { method: "POST", body: JSON.stringify({ png, ...hint, public: pub }) }),
+  create: (png: string, strokes: Strokes | null, hint: { name: string; description: string }, pub: boolean) => api<{ character: LibraryEntry; forge: ForgeStanding }>("/characters", { method: "POST", body: JSON.stringify({ png, strokes, ...hint, public: pub }) }),
   /** TRY AGAIN on a character that failed through no fault of the player's (`retryable`): free, once. */
   retry: (id: string) => api<{ character: LibraryEntry; forge: ForgeStanding }>(`/characters/${id}/retry`, { method: "POST" }),
   get: (id: string) => api<{ character: LibraryEntry }>(`/characters/${id}`),

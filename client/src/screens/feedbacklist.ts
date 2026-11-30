@@ -120,7 +120,7 @@ export class FeedbackDetailScreen implements Screen {
     const pad = this.pad!;
     this.loadingImage = true;
     feedbackSketchBlob(name).then(picturePixels).then(
-      (pixels) => { pad.startFrom(pixels); this.sentRevision = pad.revision; this.loadingImage = false; },
+      (pixels) => { pad.startFrom(pixels, null); this.sentRevision = pad.revision; this.loadingImage = false; },
       (e: unknown) => { console.error(`response image ${name} failed`, e); this.problem = `your image failed to load: ${e instanceof Error ? e.message : String(e)}`; },
     );
   }

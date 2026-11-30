@@ -186,6 +186,7 @@ export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
 const eta = (): string => {
   const e = fighterEntry();
   if (!e) return "";
+  if (e.status === "queued" && myLibrary.forge?.resting?.kind === "offline") return "saved for when the forge is back from its break";
   const p = forgeProgress(e);
   return p.etaS === null ? "waiting in line" : etaWords(p.etaS);
 };

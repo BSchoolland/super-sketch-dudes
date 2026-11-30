@@ -31,7 +31,7 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen" });
+  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN);
   server = http.createServer(app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -124,6 +124,26 @@ describe("the auto moderator", () => {
   });
 });
 
+describe("COMMUNITY's MOST SAVED", () => {
+  it("lists characters by how many players saved them, most first", async () => {
+    const dev = await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Sav" }) })).json();
+    const fan = await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Fan" }) })).json();
+    const cells = Object.fromEntries(SPRITE_CELLS.map((c) => [c, png1x1]));
+    const forge = async () => {
+      const created = (await (await api("/characters", { method: "POST", headers: { "x-session": dev.session }, body: JSON.stringify({ png: `data:image/png;base64,${png1x1}`, public: true }) })).json()).character;
+      const job = await (await api("/forge/jobs/next")).json();
+      await api(`/forge/jobs/${job.id}/moderation`, { method: "POST", body: JSON.stringify({ harsh: { verdict: "pass", reason: "r" }, lenient: { verdict: "pass", reason: "r" } }) });
+      expect((await api(`/forge/jobs/${job.id}/complete`, { method: "POST", body: JSON.stringify({ name: "SAV", tagline: "t", description: "d", source, cpu: STUDY, sprite: { px: 512, feetPx: 448, heightPx: 360, anims: {} }, cells }) })).status).toBe(204);
+      return created.id as string;
+    };
+    const older = await forge(), newer = await forge();
+    expect((await api(`/library/saved/${older}`, { method: "POST", headers: { "x-session": fan.session } })).status).toBe(200);
+    const ids = (await (await api("/characters/community?sort=saved")).json()).characters.map((c: { id: string }) => c.id);
+    expect(ids.indexOf(older)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(older)).toBeLessThan(ids.indexOf(newer));
+  });
+});
+
 describe("a character one judge flagged", () => {
   it("forges but stays out of COMMUNITY and the menu brawl until it's released; a private one never shows there", async () => {
     const dev = await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Hel" }) })).json();
@@ -187,7 +207,7 @@ describe("the forge queue survives a restart", () => {
     const express2 = (await import("express")).default;
     const app2 = express2(); app2.use(express2.json({ limit: "12mb" }));
     const r2 = express2.Router(); app2.use("/api", r2);
-    init2(dir); attach2(r2, { token: "t2", dataDir: dir, genBase: "/gen" });
+    init2(dir); attach2(r2, { token: "t2", dataDir: dir, genBase: "/gen", alert: null });
     const srv = http.createServer(app2); await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
     const p2 = (srv.address() as { port: number }).port;
     const call = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${p2}/api${p}`, { ...init, headers: { "x-forge-token": "t2", "content-type": "application/json", ...(init?.headers ?? {}) } });
@@ -203,7 +223,7 @@ describe("the forge queue survives a restart", () => {
     fs.writeFileSync(path.join(dir3, "forge-jobs.json"), JSON.stringify(saved.filter((j) => j.fighterId === "gen-restart-1")));
     init2(dir3);
     const r3 = express2.Router(); app2.use("/api3", r3);
-    attach2(r3, { token: "t2", dataDir: dir3, genBase: "/gen" });
+    attach2(r3, { token: "t2", dataDir: dir3, genBase: "/gen", alert: null });
     const api3 = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${p2}/api3${p}`, { ...init, headers: { "x-forge-token": "t2", "content-type": "application/json", ...(init?.headers ?? {}) } });
     // not handed out again: that's how one character got forged twice and failed on the second
     expect((await api3("/forge/jobs/next")).status).toBe(204);

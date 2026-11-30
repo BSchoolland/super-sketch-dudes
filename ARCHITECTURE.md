@@ -143,8 +143,11 @@ stops the server; a change takes a restart, which hands off like a deploy):
 - A player's allowance is charged when they send a drawing: `perPlayerPerDay` in any 24 hours for a signed-in
   player; a guest (`guest-…` id) gets `lifetime` ever, and guests from one address (`clientIp`, kept only as a
   hash, `ipKey`) get `perIpPerDay` between them. Staff (`<data>/staff.json`) have no per-player limit.
-- Resting: `paused` (the kill switch, with the reason players read) or the week spent. Nothing is claimed; drawings
-  are still taken, `waitingPerPlayer` each, and forged when it reopens. `nextFairJob` puts players with nothing
+- Resting: `paused` (the kill switch, with the reason players read), the worker offline, or the week spent. Nothing
+  is claimed; drawings are still taken, `waitingPerPlayer` each, and forged when it reopens.
+- Offline: `server/forge-watch.ts` takes the worker's polls as its heartbeat; five minutes without one and players
+  read that the forge is taking a break. `FORGE_ALERT_WEBHOOK` (a Discord webhook URL, in the server's .env) gets one
+  message when it goes offline and one when it has been back two minutes; unset, nobody is told. `nextFairJob` puts players with nothing
   forging first, then whoever has had fewer forges this week, then the queue order, so a backlog is taken a
   player at a time.
 - TRY AGAIN on a failed forge (`retryable`, not one the moderator blocked) requeues the same job once without

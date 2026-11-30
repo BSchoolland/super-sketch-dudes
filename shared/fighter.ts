@@ -310,7 +310,7 @@ export function airControl(f: Fighter, def: FighterDef, input: InputFrame, mul =
 }
 
 /** A fighter's gravity and fall-speed cap on this stage: a low-gravity stage scales the caps by the root of its pull. */
-function pull(def: FighterDef, stage: Stage): { gravity: number; fallSpeed: number; fastFall: number } {
+export function pull(def: FighterDef, stage: Stage): { gravity: number; fallSpeed: number; fastFall: number } {
   const k = stage.gravity ?? 1, s = def.stats;
   if (k === 1) return s;
   const r = Math.sqrt(k);

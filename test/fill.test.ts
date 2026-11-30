@@ -21,7 +21,7 @@ function ring(width: number): Uint8ClampedArray {
 }
 
 function fill(img: Uint8ClampedArray, x: number, y: number, rgb: [number, number, number]): void {
-  const px = fillPixels(img, N, x, y, rgb)!;
+  const px = fillPixels(img, N, N, x, y, rgb)!;
   expect(px).not.toBeNull();
   for (let j = 0; j < px.h; j++) {
     for (let i = 0; i < px.w; i++) {
@@ -71,7 +71,25 @@ describe("fill", () => {
 
   it("refuses a fill that reaches the edge, and one in the colour already there", () => {
     const img = ring(3);
-    expect(fillPixels(img, N, 2, 2, [255, 0, 0])).toBeNull();
-    expect(fillPixels(img, N, 32, 32, PAPER as [number, number, number])).toBeNull();
+    expect(fillPixels(img, N, N, 2, 2, [255, 0, 0])).toBeNull();
+    expect(fillPixels(img, N, N, 32, 32, PAPER as [number, number, number])).toBeNull();
+  });
+
+  it("on a wide page (a map) it may run off the edge, and leaves no paper in a line's fringe", () => {
+    // 64 px of the ring beside 32 px of paper: the outside reaches every edge
+    const W = N + 32, img = new Uint8ClampedArray(W * N * 4), src = ring(3);
+    for (let y = 0; y < N; y++) for (let x = 0; x < W; x++) {
+      const k = (y * W + x) * 4, from = (y * N + Math.min(x, N - 1)) * 4;
+      for (let c = 0; c < 4; c++) img[k + c] = x < N ? src[from + c] : c < 3 ? PAPER[c] : 255;
+    }
+    const px = fillPixels(img, W, N, W - 2, 2, COLORS[1], true)!;
+    expect(px).toMatchObject({ x: 0, y: 0, w: W, h: N });
+    expect(fillPixels(img, W, N, W - 2, 2, COLORS[1])).toBeNull();
+    // the outer fringe of the ring's top edge, just above the ink: blue and ink, no paper
+    const at = (x: number, y: number) => [...px.data.slice((y * W + x) * 4, (y * W + x) * 4 + 3)];
+    for (const [x, y] of [[32, 14], [80, 10]]) {
+      const p = at(x, y);
+      expect(Math.hypot(p[0] - PAPER[0], p[1] - PAPER[1], p[2] - PAPER[2]), `${x},${y}: ${p}`).toBeGreaterThan(60);
+    }
   });
 });

@@ -14,12 +14,15 @@ import type { WideEvent } from "../shared/wide";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
 import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob } from "./budget";
+import { checkForge, initForgeWatch, workerOfflineSince, workerPolled, type Alert } from "./forge-watch";
 import type { ForgeStanding } from "../shared/account";
+import { forgetStrokes, storeStrokes } from "./strokes";
 
 /**
  * The forge job queue. A job is one drawing becoming one fighter; it belongs to a player and
  * lands in their library whatever started it. The forge
- * worker on Ben's machine polls /forge/jobs/next with FORGE_TOKEN; nothing here calls out to it.
+ * worker on Ben's machine polls /forge/jobs/next with FORGE_TOKEN; nothing here calls out to it (forge-watch.ts
+ * notices when it stops).
  */
 export interface ForgeJob extends BudgetJob {
   id: string;
@@ -55,7 +58,7 @@ const jobs = new Map<string, ForgeJob>();
 const queue: string[] = [];
 /** Each job's wide event, from queued to done or failed. A restart starts a new one on the same trace. */
 const events = new Map<string, WideEvent>();
-let genDir = "", genBase = "", jobsFile = "";
+let genDir = "", genBase = "", jobsFile = "", strokesDir = "";
 
 /** Every job change is written out, so a restart mid-character picks it back up instead of stranding it. */
 function persist(): void {
@@ -153,7 +156,7 @@ const PER_PLAYER = 2, PER_PLAYER_QUIET = 3;
  */
 function nextFairJob(): ForgeJob | null {
   const now = Date.now();
-  if (restingOf(jobs.values(), now)) return null;
+  if (restingOf(jobs.values(), now, workerOfflineSince(now))) return null;
   for (let i = queue.length - 1; i >= 0; i--) if (jobs.get(queue[i])?.status !== "queued") queue.splice(i, 1);
   const running = new Map<string, number>(), thisWeek = new Map<string, number>();
   const week = weekOf(currentBudget().weekStartsAt, now);
@@ -173,7 +176,7 @@ function nextFairJob(): ForgeJob | null {
 
 /** Where a player stands with the forge budget; `ip` is their address (the per-network cap on guests). */
 export function standingOf(player: Player, ip: string, now = Date.now()): ForgeStanding {
-  return standing(player, ip, [...jobs.values()], now);
+  return standing(player, ip, [...jobs.values()], now, workerOfflineSince(now));
 }
 
 /**
@@ -194,9 +197,12 @@ export function retryJob(player: Player | null, fighterId: string, parent: strin
   return job;
 }
 
-/** Stores the drawing and queues the job; the library gets the entry at once, as "queued". */
-/** `parent` is the trace the job came from: the creator's request. */
-export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): ForgeJob {
+/**
+ * Stores the drawing (and its strokes, when the pad sent them) and queues the job; the library gets the entry at once,
+ * as "queued". Strokes that can't be kept don't stop the character. `parent` is the trace the job came from: the
+ * creator's request.
+ */
+export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): ForgeJob {
   const drawingPath = path.join(genDir, "drawings", `${spec.fighterId}.png`);
   fs.mkdirSync(path.dirname(drawingPath), { recursive: true });
   fs.writeFileSync(drawingPath, spec.png);
@@ -207,7 +213,16 @@ export function enqueueJob(spec: { fighterId: string; player: Player; ip: string
   };
   jobs.set(job.id, job);
   queue.push(job.id);
-  openJobEvent(job, spec.parent).set("bytes", spec.png.length);
+  const event = openJobEvent(job, spec.parent).set("bytes", spec.png.length);
+  if (spec.strokes == null) event.issue("warn", "strokes", "the drawing came without its strokes");
+  else {
+    try { event.set("strokes", storeStrokes(strokesDir, spec.fighterId, spec.strokes)); }
+    catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      console.error(`forge: ${spec.fighterId}'s strokes weren't kept: ${why}`);
+      event.issue("error", "strokes", `strokes weren't kept: ${why}`);
+    }
+  }
   changed(job, spec.player);
   return job;
 }
@@ -314,14 +329,15 @@ export function moveJobs(from: string, to: Player): void {
 /** Whether the forge still has work of this owner's queued or running. */
 export const hasOpenJobs = (owner: string): boolean => [...jobs.values()].some((j) => j.owner === owner && (j.status === "queued" || j.status === "running"));
 
-/** Deletes an owner's jobs and these characters' drawings and forged files. */
+/** Deletes an owner's jobs and these characters' drawings, strokes and forged files. */
 export function forgetForged(owner: string, fighterIds: string[]): void {
   if (hasOpenJobs(owner)) throw new Error(`${owner} still has forge jobs open`);
-  for (const [id, job] of jobs) if (job.owner === owner) { jobs.delete(id); fs.rmSync(job.drawingPath, { force: true }); }
+  for (const [id, job] of jobs) if (job.owner === owner) { jobs.delete(id); fs.rmSync(job.drawingPath, { force: true }); forgetStrokes(strokesDir, job.fighterId); }
   for (const f of fighterIds) {
     if (!/^gen-[\w-]+$/.test(f)) throw new Error(`not a forged fighter id: ${f}`);
     fs.rmSync(path.join(genDir, f), { recursive: true, force: true });
     fs.rmSync(path.join(genDir, "drawings", `${f}.png`), { force: true });
+    forgetStrokes(strokesDir, f);
   }
   persist();
 }
@@ -330,16 +346,20 @@ export function newFighterId(prefix: string): string {
   return `gen-${prefix}-${crypto.randomBytes(3).toString("hex")}`;
 }
 
-export interface ForgeOptions { token: string; dataDir: string; genBase: string }
+/** `alert`: where an outage of the worker is reported (forge-watch.ts), or null for nowhere. */
+export interface ForgeOptions { token: string; dataDir: string; genBase: string; alert: Alert | null }
 
 export function attachForge(api: express.Router, opts: ForgeOptions): void {
   genDir = path.join(opts.dataDir, "gen");
   genBase = opts.genBase;
   fs.mkdirSync(genDir, { recursive: true });
   jobsFile = path.join(opts.dataDir, "forge-jobs.json");
+  strokesDir = path.join(opts.dataDir, "strokes");
   attachModeration(opts.dataDir);
   loadBudget(opts.dataDir);
   restore();
+  initForgeWatch(opts.dataDir, opts.alert, Date.now());
+  setInterval(() => checkForge(Date.now(), [...jobs.values()].filter((j) => j.status === "queued").length), 15_000).unref();
 
   const setStatus = (job: ForgeJob, status: ForgeJob["status"], stage: string, error: string | null = null): void => {
     if (stage !== job.stage) job.stageAt = Date.now();
@@ -361,6 +381,7 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
   const forgeAuth = (req: express.Request, res: express.Response): boolean => {
     const t = req.get("x-forge-token") ?? String(req.query.token ?? "");
     if (!opts.token || t !== opts.token) { res.status(401).json({ error: "bad forge token" }); return false; }
+    workerPolled();
     return true;
   };
   api.get("/forge/jobs/next", (req, res) => {

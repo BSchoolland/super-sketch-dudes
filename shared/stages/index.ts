@@ -18,11 +18,13 @@ import { menuStage } from "./menu";
 
 /** The stages a match can be played on. */
 export const stageList: Stage[] = [rooftops, provingGround, playground, islands, elevators, fairground, ship, desk, moon, gym, snow, stadium, forest, cliffs, finalStage];
+/** Playable by id (`?stage=`) but not in the stage select yet. */
+export const previewStages: Stage[] = [];
 /** Every stage the sim knows, including the title screen's brawl stage. */
-export const stages: Record<StageId, Stage> = Object.fromEntries([...stageList, menuStage].map((s) => [s.id, s]));
+export const stages: Record<StageId, Stage> = Object.fromEntries([...stageList, menuStage, ...previewStages].map((s) => [s.id, s]));
 
 /** Makes a player-made stage playable; its id must not be one of the shipped stages. */
 export function registerStage(stage: Stage): void {
-  if (stageList.some((s) => s.id === stage.id) || stage.id === menuStage.id) throw new Error(`stage ${stage.id} is built in`);
+  if (stageList.some((s) => s.id === stage.id) || stage.id === menuStage.id || previewStages.some((s) => s.id === stage.id)) throw new Error(`stage ${stage.id} is built in`);
   stages[stage.id] = stage;
 }

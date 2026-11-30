@@ -9,10 +9,11 @@ import { HINT_DESCRIPTION_MAX, HINT_NAME_MAX } from "../../../shared/account";
 import { library, playingAsGuest } from "../account";
 import { bg, card, label, title, type Screen, INK } from "./ui";
 import { ButtonMenu, inside, type Button } from "./buttons";
-import { forgeOpens, RED } from "./character";
+import { RED, restWords } from "./character";
 import { myLibrary } from "../fighters";
 import type { DrawPad } from "./pad";
 import { padPng } from "./padtools";
+import { STROKES_MAX_BYTES } from "../../../shared/strokes";
 import { TextField } from "./textfield";
 import type { CharacterHint, Nav } from "./nav";
 import { tourBegin } from "./tour";
@@ -154,7 +155,7 @@ export class DescribeScreen implements Screen {
     const buttons = this.buttons();
     this.menu.draw(ctx, buttons);
     const resting = myLibrary.forge?.resting;
-    if (resting) wrapped(ctx, `New characters are paused: this one waits in line until they're back${resting.until ? ` ${forgeOpens(resting.until)}` : ""}`, L.resting.x, L.resting.y, L.resting.w, L.resting.size, PENCIL, 2, "left");
+    if (resting) wrapped(ctx, restWords(resting).sent, L.resting.x, L.resting.y, L.resting.w, L.resting.size, PENCIL, 2, "left");
     if (this.problem) label(ctx, this.problem, VIEW_W / 2, VIEW_H - 40, L === TOUCH ? 36 : 28, RED);
   }
 
@@ -192,7 +193,10 @@ export class DescribeScreen implements Screen {
     (async () => {
       const out = await padPng(this.pad);
       if ("problem" in out) throw new Error(out.problem);
-      return library.create(out.png, hint, this.pub);
+      const strokes = this.pad.strokes();
+      const bytes = JSON.stringify(strokes).length;
+      if (bytes > STROKES_MAX_BYTES) console.error(`the drawing's strokes are ${bytes} bytes, over ${STROKES_MAX_BYTES}: sent without them`);
+      return library.create(out.png, bytes > STROKES_MAX_BYTES ? null : strokes, hint, this.pub);
     })().then(
       ({ character, forge }) => {
         const hadOwn = (myLibrary.entries ?? []).some((e) => !e.starter && !e.saved);
