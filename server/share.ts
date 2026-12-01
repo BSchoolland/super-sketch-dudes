@@ -26,7 +26,7 @@ export function shareableCharacter(id: string): LibraryEntry | null {
 const pageUrl = (id: string): string => `${SITE}${characterPath(id)}`;
 const cardUrl = (e: LibraryEntry): string => `${pageUrl(e.id)}/card.png?v=${cardVersion(e)}`;
 
-/** The head, with no creator anywhere: many players are children. */
+/** The head, with no creator anywhere: player names stay off public pages. */
 function characterHead(e: LibraryEntry): string {
   const name = e.name ?? "?";
   const ld = {

@@ -58,7 +58,7 @@ const MAP_STANCE = {
 };
 
 /** A map: its drawing with the maker's notes over it (drawing.png), its name, and every note's text. */
-const mapPrompt = (stance: keyof typeof MAP_STANCE, name: string, notes: string[]): string => `Someone drew a map (a stage) for my fighting game.  If this passes it will be built by a coding agent into a playable stage, and everyone who plays it sees it; a lot of the players are high schoolers.  Take a look at what they submitted (drawing.png, open it with the Read tool): the map's drawing, with the maker's notes to the builder drawn and written over it (usually in red; the notes aren't shown in the game, but judge them too).  I need you to check whether the map is okay to add or not.  You should judge pretty ${MAP_STANCE[stance]}.
+const mapPrompt = (stance: keyof typeof MAP_STANCE, name: string, notes: string[]): string => `Someone drew a map (a stage) for my fighting game.  If this passes it will be built by a coding agent into a playable stage, and everyone who plays it sees it.  Take a look at what they submitted (drawing.png, open it with the Read tool): the map's drawing, with the maker's notes to the builder drawn and written over it (usually in red; the notes aren't shown in the game, but judge them too).  I need you to check whether the map is okay to add or not.  You should judge pretty ${MAP_STANCE[stance]}.
 
 Name: ${name ? `"${name}"` : "(none given)"}
 What the maker wrote (their description, then the notes on the drawing): ${notes.length ? notes.map((n) => `"${n}"`).join(", ") : "(none)"}
@@ -70,7 +70,7 @@ const NAME_STANCE = {
   lenient: "leniently, the player is someone I'd give the benefit of the doubt to",
 };
 
-const namePrompt = (stance: keyof typeof NAME_STANCE, name: string): string => `A player of my fighting game asked to change their player name.  Everyone sees it: on their characters, their maps, in lobbies and in matches.  A lot of the players are high schoolers.  I need you to check whether the name is okay.  You should judge pretty ${NAME_STANCE[stance]}.
+const namePrompt = (stance: keyof typeof NAME_STANCE, name: string): string => `A player of my fighting game asked to change their player name.  Everyone sees it: on their characters, their maps, in lobbies and in matches.   I need you to check whether the name is okay.  You should judge pretty ${NAME_STANCE[stance]}.
 
 Name: "${name}"
 
