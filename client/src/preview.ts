@@ -1,5 +1,5 @@
 import type { VersusScreen } from "./screens/versus";
-import type { GameEvent } from "../../shared/types";
+import type { GameEvent, Stage } from "../../shared/types";
 import { drawClipOverlay, type ClipOverlay } from "./render/clipfx";
 import { renderSfx, type TimedEvent } from "./audio/offline";
 import { stageArtReady } from "./render/stageart";
@@ -14,7 +14,8 @@ export interface PreviewApi {
   /** Resolves once everything the match draws has loaded (a painted stage's art). */
   ready(): Promise<void>;
   moves(slot: number): Record<string, { total: number; first: number | null; last: number | null; aerial: boolean }>;
-  stage(): { floorY: number; cx: number };
+  /** The main platform's top and middle, and the stage's camera bounds (world units). */
+  stage(): { floorY: number; cx: number; camera: Stage["camera"] };
   pose(slot: number, x: number, y: number, facing: 1 | -1, airborne: boolean): void;
   start(slot: number, move: string): void;
   step(n: number): void;
@@ -54,7 +55,7 @@ export function previewApi(v: VersusScreen): PreviewApi {
     stage() {
       const s = stageOf(st());
       const main = s.platforms.find((p) => p.solid) ?? s.platforms[0];
-      return { floorY: main.y, cx: (main.x1 + main.x2) / 2 };
+      return { floorY: main.y, cx: (main.x1 + main.x2) / 2, camera: { ...s.camera } };
     },
     pose(slot, x, y, facing, airborne) {
       const s = st(), f = s.fighters[slot];
