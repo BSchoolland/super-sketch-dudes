@@ -1,5 +1,6 @@
 import type { PointerStroke } from "../input/pointer";
 import { INK } from "../render/paper";
+import { canvasEpoch } from "../render/canvasloss";
 
 /** Ring and disc radii as fractions of the outer radius. */
 const RING_IN = 0.8, DISC = 0.68;
@@ -37,17 +38,24 @@ export class ColorWheel {
   hue = 0;
   sat = 1;
   val = 1;
-  private ring: HTMLCanvasElement;
-  private disc: HTMLCanvasElement;
+  private ring!: HTMLCanvasElement;
+  private disc!: HTMLCanvasElement;
   private discHue = -1;
+  private epoch = -1;
   private drag: { id: number; part: "ring" | "disc" } | null = null;
 
   constructor(private cx: number, private cy: number, private r: number) {
+    this.makeCanvases();
+  }
+
+  private makeCanvases(): void {
     this.ring = document.createElement("canvas");
-    this.ring.width = this.ring.height = r * 2;
+    this.ring.width = this.ring.height = this.r * 2;
     this.disc = document.createElement("canvas");
-    this.disc.width = this.disc.height = Math.ceil(r * DISC) * 2;
+    this.disc.width = this.disc.height = Math.ceil(this.r * DISC) * 2;
     this.paintRing();
+    this.discHue = -1;
+    this.epoch = canvasEpoch();
   }
 
   get color(): string {
@@ -88,6 +96,7 @@ export class ColorWheel {
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
+    if (this.epoch !== canvasEpoch()) this.makeCanvases();
     const { cx, cy, r } = this, rd = this.disc.width / 2;
     if (this.discHue !== this.hue) this.paintDisc();
     ctx.save();

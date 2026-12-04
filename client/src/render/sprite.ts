@@ -3,6 +3,7 @@ import { PAPER, PENCIL } from "./paper";
 import { roster } from "../../../shared/fighters/index";
 import { drawHealth } from "./health";
 import { site } from "../base";
+import { onCanvasReset } from "./canvasloss";
 
 /**
  * Drawn fighters: one image per sheet cell, tinted variants built once. Cells are square PNGs
@@ -49,6 +50,16 @@ function ensureSize(e: CellImages, size: number): void {
   e.flash = resampled(e.src, Math.ceil(size / 2), "#ffffff");
   e.ghost = resampled(e.src, Math.ceil(size / 2), PENCIL);
 }
+
+// eagerly, at the size each was: looks and brush marks draw `base` without going through ensureSize
+onCanvasReset(() => {
+  for (const e of cache.values()) {
+    e.card = null;
+    const size = e.size;
+    e.size = 0;
+    ensureSize(e, size);
+  }
+});
 
 function inkBounds(img: HTMLImageElement): [number, number, number, number] {
   const c = document.createElement("canvas");

@@ -1,3 +1,5 @@
+import { onCanvasReset } from "./canvasloss";
+
 export const PAPER = "#f4efe4";
 export const INK = "#292722";
 export const PENCIL = "#777267";
@@ -61,8 +63,13 @@ export function canvas2d(w: number, h: number): [HTMLCanvasElement, CanvasRender
 let paper: { canvas: HTMLCanvasElement; w: number; h: number; s: number } | undefined;
 /** Paper above this canvas scale is resampled from a smaller texture rather than cached at full size (memory). */
 const PAPER_MAX_SCALE = 1.5;
-const patterns = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
+let patterns = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
 const hatchTiles = new Map<string, HTMLCanvasElement>();
+onCanvasReset(() => {
+  paper = undefined;
+  patterns = new WeakMap();
+  hatchTiles.clear();
+});
 
 /**
  * Pencil hatching over the rect. With `onPaper` the tile carries the paper under it and the hatch

@@ -1,5 +1,6 @@
 import { setSpriteScale } from "./render/sprite";
 import { FramePacer } from "./render/pacing";
+import { watchCanvasLoss } from "./render/canvasloss";
 import "./style.css";
 import { loadPickableMaps } from "./mapforge/load";
 import { VIEW_H, VIEW_W } from "./render/camera";
@@ -89,6 +90,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   setMusicVolume(settings.music);
 
   const ctx = canvas.getContext("2d", { alpha: false })!;
+  const stopCanvasLoss = watchCanvasLoss(canvas);
   let scale = 1, offX = 0, offY = 0;
   const pacer = new FramePacer(() => resize());
   function resize(): void {
@@ -297,6 +299,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
       running = false;
       ticker.terminate();
       stopStage();
+      stopCanvasLoss();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pageshow", onPageShow);
       detachPointer();

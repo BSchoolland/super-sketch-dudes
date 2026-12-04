@@ -1,5 +1,6 @@
 import { onPointer, type PointerStroke } from "../input/pointer";
 import { PAPER, INK } from "../render/paper";
+import { canvasEpoch } from "../render/canvasloss";
 import { fillPixels, type FillPixels } from "./fill";
 import { encodePng, type Pixels } from "./png";
 import { Raster, type Patch, type Rgb } from "./raster";
@@ -83,17 +84,24 @@ export class DrawPad {
   private current: { id: number; stroke: Stroke } | null = null;
   private raster = new Raster(PAD_PX);
   /** The raster on screen: written to, never read back. */
-  private committed: HTMLCanvasElement;
-  private cg: CanvasRenderingContext2D;
-  private live: HTMLCanvasElement;
-  private lg: CanvasRenderingContext2D;
+  private committed!: HTMLCanvasElement;
+  private cg!: CanvasRenderingContext2D;
+  private live!: HTMLCanvasElement;
+  private lg!: CanvasRenderingContext2D;
+  private epoch = -1;
   private liveDirty = true;
   private unsubscribe: (() => void) | null = null;
 
   constructor(public rect: { x: number; y: number; w: number; h: number }) {
+    this.raster.paper(hexRgb(PAPER));
+    this.makeCanvases();
+  }
+
+  /** The drawing itself is the raster: the canvases showing it are remade from it after a lost context. */
+  private makeCanvases(): void {
     [this.committed, this.cg] = canvas();
     [this.live, this.lg] = canvas();
-    this.raster.paper(hexRgb(PAPER));
+    this.epoch = canvasEpoch();
     this.show();
   }
 
@@ -172,6 +180,7 @@ export class DrawPad {
   }
 
   draw(ctx: CanvasRenderingContext2D, at = this.rect): void {
+    if (this.epoch !== canvasEpoch()) this.makeCanvases();
     if (this.liveDirty) {
       this.lg.drawImage(this.committed, 0, 0);
       if (this.current) paintLive(this.lg, this.current.stroke);

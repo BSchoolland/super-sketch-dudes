@@ -3,6 +3,7 @@ import type { State } from "../../../shared/types";
 import { roster } from "../../../shared/fighters/index";
 import { tierName } from "../../../shared/cpu-skill";
 import { VIEW_H, VIEW_W } from "./camera";
+import { canvasEpoch } from "./canvasloss";
 
 export const SLOT_COLORS = ["#e4483f", "#287ad4", "#ddb51d", "#329854", "#e98a2d", "#7b4fb8"];
 /** Red, blue and green: TEAMS of them. */
@@ -73,7 +74,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State, hud: HudSta
     const dead = f.stocks <= 0;
     ctx.globalAlpha = dead ? 0.35 : 1;
     const name = names[i] ?? `P${i + 1}`;
-    const card = playerCard(hud, i, `${name}|${def.name}|${f.stocks}|${s}`, s, name, def.name, f.stocks, colors[i]);
+    const card = playerCard(hud, i, `${name}|${def.name}|${f.stocks}|${s}|${canvasEpoch()}`, s, name, def.name, f.stocks, colors[i]);
     ctx.drawImage(card, x - CARD_PAD, y - CARD_PAD, CARD_W + CARD_PAD * 2, CARD_H + CARD_PAD * 2);
     // percent
     const shake = b * 6;

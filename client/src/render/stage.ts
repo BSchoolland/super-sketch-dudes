@@ -6,9 +6,11 @@ import { drawPaper, hatch, inkArc, inkLine, inkPath, inkRect, ICE, INK, PAD, PAP
 import type { Platform } from "../../../shared/types";
 import { drawerOf } from "../mapforge/load";
 import { drawBackdropDoodles, drawStageDecor, SPRING } from "./stagedecor";
+import { onCanvasReset } from "./canvasloss";
 
 const DEPTHS = [0.08, 0.22, 0.35];
 const buildings = new Map<string, { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
+onCanvasReset(() => buildings.clear());
 
 /**
  * One backdrop building drawn once into a bitmap at the canvas's pixel scale, in layer space.

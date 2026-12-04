@@ -2,6 +2,7 @@ import type { Stage, State } from "../../../shared/types";
 import { platformOffset } from "../../../shared/physics";
 import { VIEW_H, VIEW_W, type Camera } from "./camera";
 import { inkPath, noise, PAPER } from "./paper";
+import { onCanvasReset } from "./canvasloss";
 
 /**
  * Stages drawn from art rather than pencil boxes: `public/stages/<theme>/stage.json` and the images next to it,
@@ -52,6 +53,8 @@ const full = new Map<string, Entry>();
 /** Picker thumbnails: the same art kept only at THUMB_PX and smaller. */
 const thumbs = new Map<string, Entry>();
 const THUMB_PX = 512;
+// loaded again from the (HTTP-cached) images; a load in flight finishes into an entry that is no longer asked for
+onCanvasReset(() => { full.clear(); thumbs.clear(); });
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((ok, fail) => {

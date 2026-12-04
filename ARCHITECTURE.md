@@ -322,6 +322,12 @@ Pencil stages draw their platforms as boxes plus scenery (`render/stagedecor.ts`
 (`render/stageart.ts`, `ART_THEMES`; Settings > EXTRA STAGES) draw WebP layers from `public/stages/<theme>/`, with
 one stage's full art in memory at a time, and stand each fighter on a paper cut-out of its drawing.
 
+Every bitmap drawn once and kept (the paper, sprite cells, HUD cards, hatch tiles and their patterns, backdrop
+buildings, stage art, the draw pad's view) is blank after Chrome loses the GPU context, while the main canvas comes back
+and is redrawn. `render/canvasloss.ts` rebuilds them on the main canvas's `contextrestored`: a module-level cache
+registers with `onCanvasReset`, an object's own cache compares `canvasEpoch()`. A new cache of canvas pixels needs one
+or the other.
+
 ## Audio
 
 Everything is synthesised in WebAudio (Kessler's approach): hits are noise bursts filtered by
@@ -496,6 +502,8 @@ sqlite dependency to lean on; `server/eventlog.ts` reads it back, newest snapsho
 - URL params for testing: `?quick=1&p2=cpu&cpu=9&f=brick,wick&stage=rooftops&seed=3&boxes=1`
   skips the menus; `&training=1` starts training mode; `?sheet=sable` opens the pose sheet.
 - `npm run check`: typecheck + lint-determinism + vitest.
+- `node scripts/ctxlosscheck.mjs [base url]`: a lost and restored 2D context mid-match on a few stages, simulated; the
+  frame must come back as it was (paper, fighters, HUD).
 - `scripts/stagecheck.ts`: CPU matches per stage, with the share of KOs that were self-destructs.
 - `tsx scripts/showcase-pick.ts [fighters] [seeds] [stages] [tiers=5,showman]`: 1-stock CPU fights between the most played
   community characters, scored for a promo clip; a summary per tier on the same matchups and seeds, the best fights as JSON.

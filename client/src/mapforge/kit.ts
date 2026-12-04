@@ -1,6 +1,7 @@
 import type { Stage, State } from "../../../shared/types";
 import { noise, PAPER } from "../render/paper";
 import { VIEW_H, VIEW_W, type Camera } from "../render/camera";
+import { onCanvasReset } from "../render/canvasloss";
 
 /**
  * What a forged map's draw module (draw.js) draws with: `export default function make(kit) { … }`. Pulled out of Sky
@@ -33,6 +34,7 @@ export function wash(c: string, light = 0.84): string {
 }
 
 const hatches = new Map<string, CanvasPattern>();
+onCanvasReset(() => hatches.clear());
 /** Marker coloring-in: faint diagonal strokes of a color, to lay over its wash. */
 export function hatch(ctx: CanvasRenderingContext2D, c: string): CanvasPattern {
   const key = ink(c);
