@@ -52,10 +52,13 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
   const moves = [new Set<string>(), new Set<string>()], bigKinds = [new Set<string>(), new Set<string>()], bigUses = [0, 0], hits = [0, 0], bigLands = [0, 0];
   let ko: { slot: number; by: number } | null = null, heavy = 0, blocked = 0, mapHits = 0;
   const mapHitAt = [-1e9, -1e9];
+  /** Who landed the last hit on each fighter (-1: the map). */
+  const lastHitBy = [-2, -2];
   while (!s.ended && s.frame < MAX_FRAMES) {
     step(s, [cpuInput(s, 0, tier), cpuInput(s, 1, tier)]);
     for (const e of s.events) {
       if (e.t === "move") { moves[e.slot].add(e.move); if (isBig(e.move)) { bigUses[e.slot]++; bigKinds[e.slot].add(e.move); } }
+      if (e.t === "hit" && e.victim >= 0) lastHitBy[e.victim] = e.attacker < 0 ? -1 : e.attacker;
       if (e.t === "hit" && e.victim >= 0 && e.attacker < 0) { mapHits++; mapHitAt[e.victim] = s.frame; if (e.damage >= HEAVY) heavy++; }
       else if (e.t === "hit" && e.victim >= 0) {
         hits[e.attacker]++;
@@ -70,8 +73,9 @@ function fight(ids: string[], stage: string, seed: number, tier: number): Fight 
   }
   const secs = s.frame / 60;
   // a KO by a drawn map's hazard isn't one the Short can be cut around (plan.mjs needs a fighter's blow); it's counted, not picked
-  const byMap = !!ko && ko.by < 0 && s.frame - mapHitAt[ko.slot] <= 180;
-  const real = !!ko && ko.by >= 0 && ko.by !== ko.slot;
+  // the game credits a KO to the last fighter who hit them, even when a car sent them off afterwards
+  const byMap = !!ko && (lastHitBy[ko.slot] === -1 || ko.by < 0) && s.frame - mapHitAt[ko.slot] <= 180;
+  const real = !!ko && ko.by >= 0 && ko.by !== ko.slot && !byMap;
   const dealt = s.fighters.map((f) => f.dealt);
   const close = Math.min(...dealt) / Math.max(1, ...dealt);
   const variety = Math.min(moves[0].size, moves[1].size) + 0.5 * Math.max(moves[0].size, moves[1].size);
