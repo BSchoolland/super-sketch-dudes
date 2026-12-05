@@ -12,7 +12,7 @@ const top = Number(arg("--top") ?? 10);
 /** A data file's text, or null when it doesn't exist. */
 function read(file: string): string | null {
   if (data) return fs.existsSync(path.join(data, file)) ? fs.readFileSync(path.join(data, file), "utf8") : null;
-  const out = execFileSync("ssh", ["ssd-server", `f=~/sketch-battle/server-data/${file}; if [ -f $f ]; then cat $f; else echo MISSING; fi`], { encoding: "utf8" });
+  const out = execFileSync("ssh", ["ssd-server", `f=~/sketch-battle/server-data/${file}; if [ -f $f ]; then cat $f; else echo MISSING; fi`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   return out.trim() === "MISSING" ? null : out;
 }
 
