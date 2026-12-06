@@ -108,6 +108,10 @@ export function attachTouch(canvas: HTMLCanvasElement): () => void {
   const up = (e: PointerEvent) => { if (e.pointerType === "touch") pad.up(e.pointerId); };
   canvas.addEventListener("pointerup", up, { signal });
   canvas.addEventListener("pointercancel", up, { signal });
+  // iOS can swallow a lift while the page is away (Control Center, a notification, the app switcher): a thumb with no lift holds the stick for good
+  const away = () => pad.clear();
+  window.addEventListener("blur", away, { signal });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) away(); }, { signal });
   // touch-action: none keeps the browser's gestures off the canvas; in a match nothing else gets a say either
   // (iOS's pinch, a long press's callout, the double-tap zoom)
   const hold = (e: Event) => { if (inMatch()) e.preventDefault(); };
