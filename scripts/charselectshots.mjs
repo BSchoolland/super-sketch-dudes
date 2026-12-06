@@ -104,7 +104,7 @@ class Player {
     await this.screen(async (entry) => {
       const online = await import("/src/screens/online.ts"), flow = await import("/src/screens/flow.ts"), ui = await import("/src/screens/ui.ts"), fighters = await import("/src/fighters.ts");
       await fighters.refreshLibrary();
-      ui.goTo(new online.OnlineScreen(() => flow.menus().battle(), entry, null));
+      ui.goTo(new online.OnlineScreen({ exit: () => flow.menus().battle(), create: () => flow.menus().create() }, entry, null));
     }, entry);
     await this.page.waitForFunction(() => ["lobby", "create", "join"].includes(window.sketchbattle.screen.phase), null, { timeout: 15000 });
   }

@@ -43,6 +43,9 @@ const joinLayout = (): { rowH: number; rows: number; codeY: number } => {
  * How BATTLE sent you here. VS BOTS ("bots") and SAME KEYBOARD ("local") are private rooms that never show their code;
  * "call" is the Discord Activity's room. CrazyGames opens a new private room ("private") or the room of an invite ({ join }).
  */
+/** Where a room leads: `exit` when it's left, `create` from DRAW YOUR OWN FIGHTER on a bots match's result screen. */
+export interface RoomDoors { exit: () => Screen; create: () => Screen }
+
 export type OnlineEntry = "call" | "quick" | "create" | "join" | "bots" | "local" | "private" | { join: string };
 
 type RoomState = Extract<RelayMessage, { t: "room" }>;
@@ -98,19 +101,19 @@ export class OnlineScreen implements Screen {
   private codeField: TextField | null = null;
 
   /** Pick up where another bundle left off: back in its room, and in its match if there was one. */
-  static resume(onExit: () => Screen, h: Handoff): Screen {
+  static resume(doors: RoomDoors, h: Handoff): Screen {
     const context: OnlineContext = { transport: h.transport, mesh: null, id: h.id, room: h.room };
     context.mesh = adoptMesh(h, context);
-    const screen = new OnlineScreen(onExit, null, null, context);
+    const screen = new OnlineScreen(doors, null, null, context);
     if (!h.match) return screen;
     const m = h.match;
     screen.dispose();
     if (!h.room) throw new Error("handed a match without its room");
     const telemetry = new MatchTelemetry({ room: { code: h.room.code, trace: h.room.trace ?? null }, config: m.config, members: m.members, localSlot: m.localSlot, inputDelay: m.inputDelay, bundles: m.bundles, resumedAt: m.session.frame });
-    return OnlineScreen.matchScreen(onExit, context, { config: m.config, bundles: m.bundles, members: m.members, localSlot: m.localSlot, device: m.device, inputDelay: m.inputDelay, resume: m.session, telemetry });
+    return OnlineScreen.matchScreen(doors, context, { config: m.config, bundles: m.bundles, members: m.members, localSlot: m.localSlot, device: m.device, inputDelay: m.inputDelay, resume: m.session, telemetry });
   }
 
-  private static matchScreen(onExit: () => Screen, context: OnlineContext, m: { config: MatchConfig; bundles: string[]; members: Pick<RoomMember, "id" | "name" | "slot">[]; localSlot: number; device: DeviceId; inputDelay: number; resume?: SessionHandoff; telemetry: MatchTelemetry }): Screen {
+  private static matchScreen(doors: RoomDoors, context: OnlineContext, m: { config: MatchConfig; bundles: string[]; members: Pick<RoomMember, "id" | "name" | "slot">[]; localSlot: number; device: DeviceId; inputDelay: number; resume?: SessionHandoff; telemetry: MatchTelemetry }): Screen {
     for (const p of m.config.players) if (!roster[p.fighter]) throw new Error(`online match fighter ${p.fighter} isn't loaded`);
     let over = false;
     return new NetVersusScreen({
@@ -131,18 +134,18 @@ export class OnlineScreen implements Screen {
       // the host ending the match (leaving the result screen or quitting) reopens the room, and that takes everyone back to it
       finished: () => over,
       exit: (reason) => {
-        if (reason === "closed") { context.mesh?.close(); return onExit(); }
+        if (reason === "closed") { context.mesh?.close(); return doors.exit(); }
         const host = context.room?.host === context.id;
         // a guest quitting mid-match leaves the relay: the others see them drop instead of waiting on inputs that never come
-        if (reason === "quit" && !host) { context.mesh?.close(); context.transport.close(); return onExit(); }
+        if (reason === "quit" && !host) { context.mesh?.close(); context.transport.close(); return doors.exit(); }
         if (host) context.transport.sendLobby({ t: "end" });
-        return new OnlineScreen(onExit, null, null, context);
+        return new OnlineScreen(doors, null, null, context);
       },
     });
   }
 
   /** `fighter` is the one to bring into the room; a room that's resumed keeps whatever was picked there. */
-  constructor(private onExit: () => Screen, entry: OnlineEntry | null, fighter: FighterChoice | null, context?: OnlineContext) {
+  constructor(private doors: RoomDoors, entry: OnlineEntry | null, fighter: FighterChoice | null, context?: OnlineContext) {
     this.bring = fighter;
     this.select = new CharacterSelect(() => this.selectRoom(), {
       pick: (seat, choice) => (seat.bot ? this.pickBot(seat.bot.index, choice) : this.pick(choice)),
@@ -547,11 +550,15 @@ export class OnlineScreen implements Screen {
     }));
     this.context.transport.sendLobby({ t: "local" });
     sfx.go();
-    const context = this.context, onExit = this.onExit;
+    const context = this.context, doors = this.doors;
     this.nextScreen = localMatch([{ fighter: mine, source: { device: this.device, cpu: 0 }, team: me.team }, ...bots], setup, () => {
       context.transport.sendLobby({ t: "end" });
-      return new OnlineScreen(onExit, null, null, context);
-    }, room.teams);
+      return new OnlineScreen(doors, null, null, context);
+    }, room.teams, "play", () => {
+      context.mesh?.close();
+      context.transport.close();
+      return doors.create();
+    });
   }
 
   /** Follows the room onto and off the stage screen; the host's own picker is the one being mirrored. */
@@ -630,7 +637,7 @@ export class OnlineScreen implements Screen {
           this.phase = "error";
           return;
         }
-        this.nextScreen = OnlineScreen.matchScreen(this.onExit, this.context, { config: config.match, bundles: config.bundles, members: message.members, localSlot: local.slot, device: this.device, inputDelay: config.inputDelay, telemetry });
+        this.nextScreen = OnlineScreen.matchScreen(this.doors, this.context, { config: config.match, bundles: config.bundles, members: message.members, localSlot: local.slot, device: this.device, inputDelay: config.inputDelay, telemetry });
       });
     }
     // bundle switches outside a match: the host answers at once, everyone swaps carrying the room
@@ -758,7 +765,7 @@ export class OnlineScreen implements Screen {
     this.dispose();
     this.context.mesh?.close();
     this.context.transport.close();
-    return this.onExit();
+    return this.doors.exit();
   }
 
   private dispose(): void {

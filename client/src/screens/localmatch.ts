@@ -13,9 +13,10 @@ export interface LocalPlayer { fighter: FighterChoice; source: SlotSource; team?
 
 /**
  * A local match: loads every fighter, then fights; REMATCH replays the same setup with a new seed. Each fight is recorded
- * (LocalMatchRecord): the first person at the keyboard is the signed-in player, any other is P2, P3…
+ * (LocalMatchRecord): the first person at the keyboard is the signed-in player, any other is P2, P3… `draw`: where the
+ * result screen's DRAW YOUR OWN FIGHTER goes.
  */
-export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () => Screen, teams = false, origin: LocalOrigin = "play"): Screen {
+export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () => Screen, teams = false, origin: LocalOrigin = "play", draw?: () => Screen): Screen {
   let people = 0;
   const names = players.map((p, i) => (p.source.cpu ? null : people++ === 0 ? (account.player?.name ?? "P1") : `P${i + 1}`));
   const make = (): Screen => {
@@ -25,6 +26,7 @@ export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () =
     const leave = (next: () => Screen) => (): Screen => { record.finish(driver.state, driver.state.ended ? "done" : "quit"); return next(); };
     const v: VersusScreen = new VersusScreen(cfg, driver.sources, leave(exit), leave(make), false, driver);
     v.record = record;
+    if (draw) v.onDraw = leave(draw);
     return v;
   };
   return new LoadingScreen(players.map((p) => p.fighter.bundleUrl), make, exit);

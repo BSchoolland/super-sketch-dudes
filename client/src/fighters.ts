@@ -37,6 +37,12 @@ export function choiceDef(c: FighterChoice): { def: FighterDef | null; load: Fig
  */
 export const myLibrary: { entries: LibraryEntry[] | null; error: string; loading: boolean; forge: ForgeStanding | null } = { entries: null, error: "", loading: false, forge: null };
 
+/** A player who has no character they drew, and may send a drawing now. */
+export function couldDrawFirst(lib: Pick<typeof myLibrary, "entries" | "forge">): boolean {
+  if (!lib.entries || !lib.forge) return false;
+  return !lib.entries.some((e) => !e.starter && !e.saved) && lib.forge.wall === null;
+}
+
 export async function refreshLibrary(): Promise<void> {
   myLibrary.loading = true;
   try {

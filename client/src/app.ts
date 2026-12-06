@@ -167,7 +167,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   let screen: Screen;
   if (opts.resume) {
     for (const u of opts.resume.match?.bundles ?? []) if (u) await loadGeneratedFighter(u);
-    screen = OnlineScreen.resume(() => home(), opts.resume);
+    screen = OnlineScreen.resume({ exit: () => home(), create: () => nav.create() }, opts.resume);
   } else if (params.get("sheet")) {
     await loadFighters([params.get("sheet")!]);
     screen = new SheetScreen(params.get("sheet")!, Number(params.get("page") ?? 0));

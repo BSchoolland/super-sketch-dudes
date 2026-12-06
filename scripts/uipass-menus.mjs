@@ -271,11 +271,11 @@ async function signedInPass(d) {
     }
   }
   if (want("lobby-create")) {
-    await d.open((m) => new m.online.OnlineScreen(() => m.flow.menus().title(), "create", null), "OnlineScreen");
+    await d.open((m) => new m.online.OnlineScreen({ exit: () => m.flow.menus().title(), create: () => m.flow.menus().create() }, "create", null), "OnlineScreen");
     await d.shot("lobby-create");
   }
   if (want("lobby-join")) {
-    await d.open((m) => new m.online.OnlineScreen(() => m.flow.menus().title(), "join", null), "OnlineScreen");
+    await d.open((m) => new m.online.OnlineScreen({ exit: () => m.flow.menus().title(), create: () => m.flow.menus().create() }, "join", null), "OnlineScreen");
     await d.shot("lobby-join", 2600);
     // a phone types the code: a tap on the boxes raises the keyboard (an <input> over them), the letters fill them, JOIN joins
     if (d.spec.phone) {
@@ -295,12 +295,12 @@ async function signedInPass(d) {
     }
   }
   if (want("lobby-room")) {
-    await d.open((m) => new m.online.OnlineScreen(() => m.flow.menus().title(), "quick", null), "OnlineScreen");
+    await d.open((m) => new m.online.OnlineScreen({ exit: () => m.flow.menus().title(), create: () => m.flow.menus().create() }, "quick", null), "OnlineScreen");
     await d.page.waitForFunction(() => window.sketchbattle.screen.phase === "lobby", null, { timeout: 15000 });
     await d.shot("lobby-room", 2500);
   }
   if (want("lobby-error")) {
-    await d.open((m) => { const s = new m.online.OnlineScreen(() => m.flow.menus().title(), "create", null); s.phase = "error"; s.error = "COULD NOT CONNECT"; return s; }, "OnlineScreen");
+    await d.open((m) => { const s = new m.online.OnlineScreen({ exit: () => m.flow.menus().title(), create: () => m.flow.menus().create() }, "create", null); s.phase = "error"; s.error = "COULD NOT CONNECT"; return s; }, "OnlineScreen");
     await d.shot("lobby-error", 400);
   }
   if (want("library")) {
@@ -381,7 +381,7 @@ try {
   await helper.waitForFunction(() => window.sketchbattle?.screen?.constructor.name === "TitleScreen", null, { timeout: 30000 });
   await helper.evaluate(async () => {
     const online = await import("/src/screens/online.ts"), flow = await import("/src/screens/flow.ts"), ui = await import("/src/screens/ui.ts");
-    ui.goTo(new online.OnlineScreen(() => flow.menus().title(), "create", null));
+    ui.goTo(new online.OnlineScreen({ exit: () => flow.menus().title(), create: () => flow.menus().create() }, "create", null));
   });
   await helper.waitForFunction(() => window.sketchbattle.screen.phase === "create");
   await helper.evaluate(() => window.sketchbattle.screen.create(true));

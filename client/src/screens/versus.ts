@@ -19,6 +19,7 @@ import { currentMove } from "../../../shared/fighter";
 import { knockback } from "../../../shared/hits";
 import { DEFAULT_TIER } from "../../../shared/cpu-skill";
 import type { LocalMatchRecord } from "../telemetry/localmatch";
+import { couldDrawFirst, myLibrary } from "../fighters";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -47,6 +48,8 @@ export class VersusScreen implements Screen {
   preview: PreviewApi | null = null;
   /** REMATCH / MENU on the result screen; a mode that moves on by itself turns them off. */
   endButtons = true;
+  /** Where DRAW YOUR OWN FIGHTER goes: the result screen offers it to a player who has drawn none. */
+  onDraw: (() => Screen) | null = null;
   private touchNoted = false;
   /** A local match's record (localmatch.ts): told when it ends. */
   record: LocalMatchRecord | null = null;
@@ -286,27 +289,31 @@ export class VersusScreen implements Screen {
    * thumb still mashing ATTACK as the last stock goes is no vote for a rematch.
    */
   private drawEndButtons(ctx: CanvasRenderingContext2D): void {
-    const { rematch, menu } = this.endButtonRects();
+    const { rematch, menu, draw } = this.endButtonRects();
+    const offer = this.onDraw && couldDrawFirst(myLibrary) ? this.onDraw : null;
     if (!this.touchView) {
       if (button(ctx, rematch.x, rematch.y, rematch.w, rematch.h, "REMATCH", { key: "Enter", size: 28 })) goTo(this.onRematch());
       if (button(ctx, menu.x, menu.y, menu.w, menu.h, "MENU", { key: "Esc", size: 28 })) goTo(this.onExit());
+      if (offer && button(ctx, draw.x, draw.y, draw.w, draw.h, "DRAW YOUR OWN FIGHTER", { size: 26 })) goTo(offer());
       return;
     }
     const disabled = this.endedFor < END_TAPS_AFTER;
     if (button(ctx, rematch.x, rematch.y, rematch.w, rematch.h, "REMATCH", { size: 52, disabled })) goTo(this.onRematch());
     if (button(ctx, menu.x, menu.y, menu.w, menu.h, "MENU", { size: 52, disabled })) goTo(this.onExit());
+    if (offer && button(ctx, draw.x, draw.y, draw.w, draw.h, "DRAW YOUR OWN FIGHTER", { size: 44, disabled })) goTo(offer());
   }
 
-  /** Where REMATCH and MENU are on the result screen, in view pixels. */
-  endButtonRects(): { rematch: Rect; menu: Rect } {
+  /** Where REMATCH, MENU and DRAW YOUR OWN are on the result screen, in view pixels. */
+  endButtonRects(): { rematch: Rect; menu: Rect; draw: Rect } {
     if (!this.touchView) {
       const y = VIEW_H / 2 + 90 + 160;
-      return { rematch: { x: VIEW_W / 2 - 330, y, w: 300, h: 70 }, menu: { x: VIEW_W / 2 + 30, y, w: 300, h: 70 } };
+      return { rematch: { x: VIEW_W / 2 - 330, y, w: 300, h: 70 }, menu: { x: VIEW_W / 2 + 30, y, w: 300, h: 70 }, draw: { x: VIEW_W / 2 - 330, y: y + 80, w: 660, h: 56 } };
     }
     const l = pad.layout, w = 440, h = 150, y = l.buttons.attack.y - h / 2;
     return {
       menu: { x: Math.max(l.stick.x - l.stick.r, l.stick.x - w / 2), y, w, h },
       rematch: { x: Math.min(l.buttons.attack.x + l.buttons.attack.r, l.buttons.attack.x + w / 2) - w, y, w, h },
+      draw: { x: VIEW_W / 2 - 300, y: VIEW_H / 2 - 290, w: 600, h: 140 },
     };
   }
 }
