@@ -167,7 +167,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   let screen: Screen;
   if (opts.resume) {
     for (const u of opts.resume.match?.bundles ?? []) if (u) await loadGeneratedFighter(u);
-    screen = OnlineScreen.resume({ exit: () => home(), create: () => nav.create() }, opts.resume);
+    screen = OnlineScreen.resume(() => home(), opts.resume);
   } else if (params.get("sheet")) {
     await loadFighters([params.get("sheet")!]);
     screen = new SheetScreen(params.get("sheet")!, Number(params.get("page") ?? 0));
@@ -204,7 +204,9 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     if (screen instanceof VersusScreen) screen.armControls();
     // a tour card takes the input; the screen under it keeps ticking (a lobby stays connected)
     const carded = tourCardUp(screen);
-    let next = (carded ? tourUpdate(menu, nav) : null) ?? screen.update(dt, carded ? NO_MENU : menu) ?? takeHandoff();
+    const toured = carded ? tourUpdate(menu, nav) : null;
+    if (toured) screen.abandon?.();
+    let next = toured ?? screen.update(dt, carded ? NO_MENU : menu) ?? takeHandoff();
     // signed out (a 401 anywhere): a fresh guest on the website, the door in the Activity, except mid-match or on a no-account page
     const current = next ?? screen;
     // class time takes over anywhere but a match in progress

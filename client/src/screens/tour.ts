@@ -4,7 +4,7 @@ import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { fingers } from "../input/fingers";
 import { account } from "../account";
-import { libraryChoices, myLibrary, refreshLibrary } from "../fighters";
+import { couldDrawFirst, libraryChoices, myLibrary, refreshLibrary } from "../fighters";
 import { sessionList } from "../telemetry/events";
 import type { LibraryEntry } from "../../../shared/account";
 import { ButtonMenu, type Button } from "./buttons";
@@ -25,19 +25,25 @@ import { VersusScreen } from "./versus";
 /**
  * A player's first fighter takes about ten minutes to forge. The tour fills the wait: a battle, a fighter saved from
  * COMMUNITY, a battle with that one, and then theirs is ready. Each step opens with a card over the screen they're on;
- * a card never interrupts a match or a drawing.
+ * a card never interrupts a match or a drawing. Before any of that, a player who has drawn nothing comes out of their
+ * first battle to one card that offers the pad.
  */
 type Step = "battle" | "community" | "battleSaved" | "waiting";
-type Card = "intro" | "afterBattle" | "afterSave" | "almost" | "ready" | "failed";
+type Card = "intro" | "afterBattle" | "afterSave" | "almost" | "ready" | "failed" | "draw";
 interface Tour { fighter: string; step: Step; saved: string | null; card: Card | null }
 
 const KEY = "sketchbattle.tour";
 /** Per player: their tour, or "done" once it's over (or they had characters before it existed). */
 type Stored = Record<string, Tour | "done">;
 const load = (): Stored => JSON.parse(localStorage.getItem(KEY) ?? "{}") as Stored;
+/** The players who have been offered the pad after a battle: it's offered once. */
+const OFFERED = "sketchbattle.drawOffer";
+const offered = (): string[] => JSON.parse(localStorage.getItem(OFFERED) ?? "[]") as string[];
 
 let tour: Tour | null = null;
 let tourOf: string | null = null;
+/** The player the pad's card is up for. */
+let drawFor: string | null = null;
 const menu = new ButtonMenu();
 let sincePoll = 0;
 let t = 0;
@@ -52,6 +58,15 @@ function current(): Tour | null {
   return tour;
 }
 
+/** The card to show: the tour's, else the pad's offer while they still have nothing of their own. */
+function cardUp(): Card | null {
+  const card = current()?.card;
+  if (card) return card;
+  return drawFor && drawFor === tourOf && couldDrawFirst(myLibrary) ? "draw" : null;
+}
+
+const noted = (what: string): void => sessionList("tour", [what, Math.round(performance.now() / 100) / 10], 20);
+
 function save(): void {
   if (!tourOf) return;
   const all = load();
@@ -62,12 +77,12 @@ function save(): void {
 function set(next: Partial<Tour>): void {
   if (!tour) throw new Error("tour step without a tour");
   Object.assign(tour, next);
-  if (next.card) { menu.focus = 0; sessionList("tour", [next.card, Math.round(performance.now() / 100) / 10], 20); }
+  if (next.card) { menu.focus = 0; noted(next.card); }
   save();
 }
 
 function finish(): void {
-  sessionList("tour", ["done", Math.round(performance.now() / 100) / 10], 20);
+  noted("done");
   tour = null;
   save();
 }
@@ -95,7 +110,7 @@ const busy = (s: Screen): boolean =>
 
 /** Whether a card is up over `screen`: it takes the input while it is. */
 export function tourCardUp(screen: Screen): boolean {
-  return !!current()?.card && !busy(screen);
+  return !!cardUp() && !busy(screen);
 }
 
 /** Every tick: polls the forge while theirs is in it, and turns a finished one into the last card. */
@@ -117,9 +132,21 @@ export function tourTick(dt: number, screen: Screen): void {
 
 /** The screen changed from `was` to `now`: a battle that just ended moves the tour on. */
 export function tourSaw(was: Screen, now: Screen): void {
-  if (!current() || !(was instanceof VersusScreen) || was.training || now instanceof VersusScreen) return;
+  if (!(was instanceof VersusScreen) || was.training || now instanceof VersusScreen) return;
+  if (!current()) { offerPad(); return; }
   if (tour!.step === "battle") set({ step: "community", card: "afterBattle" });
   else if (tour!.step === "battleSaved") set({ step: "waiting", card: "almost" });
+}
+
+/** Out of a battle with no character of their own, and never toured: the pad's card, once per player. */
+function offerPad(): void {
+  if (!tourOf || load()[tourOf] || !couldDrawFirst(myLibrary)) return;
+  const seen = offered();
+  if (seen.includes(tourOf)) return;
+  localStorage.setItem(OFFERED, JSON.stringify([...seen, tourOf]));
+  drawFor = tourOf;
+  menu.focus = 0;
+  noted("draw");
 }
 
 function choiceOf(id: string | null) {
@@ -148,12 +175,13 @@ function buttons(card: Card): Button[] {
     case "almost": return one("ok", "OK");
     case "ready": return pair(["go", "FIGHT WITH IT"], ["skip", "LATER"]);
     case "failed": return fighterEntry()?.retryable ? pair(["go", "TRY AGAIN"], ["skip", "LATER"]) : one("skip", "OK");
+    case "draw": return pair(["go", "DRAW ONE"], ["skip", "LATER"]);
   }
 }
 
 /** The card's buttons; a screen to go to, or null. */
 export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
-  const card = tour!.card!;
+  const card = cardUp()!;
   const pressed = menu.update(buttons(card), m, consumeTaps());
   if (!pressed) return null;
   const skip = pressed === "skip";
@@ -180,6 +208,10 @@ export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
       finish();
       return skip || !e ? null : nav.forge(e);
     }
+    case "draw":
+      drawFor = null;
+      noted(skip ? "drawLater" : "drawGo");
+      return skip ? null : nav.create();
   }
 }
 
@@ -193,11 +225,12 @@ const eta = (): string => {
 
 /** The buttons of the card up over `screen`, if one is. */
 export function tourButtons(screen: Screen): Button[] | null {
-  return tourCardUp(screen) ? buttons(tour!.card!) : null;
+  return tourCardUp(screen) ? buttons(cardUp()!) : null;
 }
 
 export function tourDraw(ctx: CanvasRenderingContext2D, screen: Screen): void {
-  if (current()?.card && !busy(screen)) drawCard(ctx, tour!.card!);
+  const card = cardUp();
+  if (card && !busy(screen)) drawCard(ctx, card);
 }
 
 function drawCard(ctx: CanvasRenderingContext2D, which: Card): void {
@@ -233,6 +266,9 @@ function drawCard(ctx: CanvasRenderingContext2D, which: Card): void {
       break;
     case "failed":
       text("CREATION FAILED", e?.error ?? "Something went wrong making it.", RED);
+      break;
+    case "draw":
+      text("NOW DRAW YOUR OWN FIGHTER", "That was a starter. Draw anything you like and it becomes a fighter with its own moves, ready to battle in about 10 minutes.");
       break;
   }
   menu.draw(ctx, buttons(which));

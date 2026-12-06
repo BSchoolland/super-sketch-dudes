@@ -1,6 +1,7 @@
-// The result screen's DRAW YOUR OWN FIGHTER, played: a player with no character of their own fights a bot from VS BOTS
-// and is offered it (by mouse on a desktop, by touch on a phone), and taking it lands on the draw pad; a player who has
-// drawn one isn't offered it. Starts its own server (DEV_LOGIN=1, a scratch data dir) and Vite.
+// The pad's card after a first battle, played: a player with no character of their own fights a bot from VS BOTS, goes
+// back to the room, and a card offers the draw pad (by mouse on a desktop, by touch on a phone). DRAW ONE lands on the
+// pad; LATER takes it down for good; a player who has drawn one never sees it. Starts its own server (DEV_LOGIN=1, a
+// scratch data dir) and Vite.
 //   node scripts/drawoffercheck.mjs [--out /tmp/ssd-drawoffer]
 // Ports: SERVER_PORT 4551, VITE_PORT 6651.
 import { chromium, devices } from "playwright";
@@ -48,8 +49,8 @@ async function up(url, what) {
 
 const screenName = (page) => page.evaluate(() => window.sketchbattle.screen.constructor.name);
 
-/** `name` from the title through VS BOTS to a finished match's result screen. */
-async function toResults(browser, name, options, phone) {
+/** `name` from the title through VS BOTS and a finished match, back to the room. */
+async function afterBattle(browser, name, options, phone) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
@@ -78,23 +79,20 @@ async function toResults(browser, name, options, phone) {
   await page.evaluate(() => { const f = window.sketchbattle.screen.match.state.fighters[1]; f.stocks = 1; f.x = 99999; });
   await page.waitForFunction(() => window.sketchbattle.screen.match.state.ended, null, { timeout: 15000 });
   await sleep(2600);
+  if ((await page.evaluate(() => !!window.sketchbattle.tourCard))) problems.push(`${name}: a card came up over the result screen`);
+  const menu = await page.evaluate(() => window.sketchbattle.screen.endButtonRects().menu);
+  await press(page, menu, phone);
+  await page.waitForFunction(() => window.sketchbattle.screen.constructor.name === "OnlineScreen", null, { timeout: 8000 });
+  await sleep(1200);
   return page;
 }
 
-const offered = (page) => page.evaluate(async () => {
-  const fighters = await import("/src/fighters.ts");
-  return !!window.sketchbattle.screen.onDraw && fighters.couldDrawFirst(fighters.myLibrary);
-});
-
-async function takes(page, name, phone) {
-  const r = await page.evaluate(() => window.sketchbattle.screen.endButtonRects().draw);
+async function press(page, r, phone) {
   const [x, y] = viewToCss(page.viewportSize(), false, r.x + r.w / 2, r.y + r.h / 2);
   if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
-  await page.waitForFunction(() => window.sketchbattle.screen.constructor.name === "CreateScreen", null, { timeout: 8000 }).catch(() => {});
-  check((await screenName(page)) === "CreateScreen", `${name}: DRAW YOUR OWN FIGHTER opens the draw pad (${await screenName(page)})`);
-  await sleep(600);
-  await page.screenshot({ path: path.join(OUT, `${name}-pad.png`) });
 }
+const card = (page) => page.evaluate(() => window.sketchbattle.tourCard?.map((b) => b.id) ?? null);
+const cardButton = (page, id) => page.evaluate((id) => window.sketchbattle.tourCard.find((b) => b.id === id), id);
 
 let chrome;
 try {
@@ -106,21 +104,29 @@ try {
   chrome = await chromium.launch();
 
   console.log("a newcomer on a desktop");
-  const newcomer = await toResults(chrome, "Newbie", { viewport: { width: 1280, height: 720 } }, false);
-  await newcomer.screenshot({ path: path.join(OUT, "desktop-newcomer-results.png") });
-  check(await offered(newcomer), "desktop: a player with no character of their own is offered DRAW YOUR OWN FIGHTER");
-  await takes(newcomer, "desktop", false);
+  const newcomer = await afterBattle(chrome, "Newbie", { viewport: { width: 1280, height: 720 } }, false);
+  await newcomer.screenshot({ path: path.join(OUT, "desktop-newcomer-card.png") });
+  check(String(await card(newcomer)) === "go,skip", `desktop: back in the room after a first battle, the pad's card is up (${await card(newcomer)})`);
+  await press(newcomer, await cardButton(newcomer, "go"), false);
+  await newcomer.waitForFunction(() => window.sketchbattle.screen.constructor.name === "CreateScreen", null, { timeout: 8000 }).catch(() => {});
+  check((await screenName(newcomer)) === "CreateScreen", `desktop: DRAW ONE opens the draw pad (${await screenName(newcomer)})`);
+  await sleep(600);
+  await newcomer.screenshot({ path: path.join(OUT, "desktop-pad.png") });
 
   console.log("a newcomer on a phone");
-  const thumb = await toResults(chrome, "Thumbs", devices["Pixel 7 landscape"], true);
-  await thumb.screenshot({ path: path.join(OUT, "phone-newcomer-results.png") });
-  check(await offered(thumb), "phone: a player with no character of their own is offered DRAW YOUR OWN FIGHTER");
-  await takes(thumb, "phone", true);
+  const thumb = await afterBattle(chrome, "Thumbs", devices["Pixel 7 landscape"], true);
+  await thumb.screenshot({ path: path.join(OUT, "phone-newcomer-card.png") });
+  check(String(await card(thumb)) === "go,skip", `phone: the pad's card is up (${await card(thumb)})`);
+  await press(thumb, await cardButton(thumb, "skip"), true);
+  await sleep(600);
+  check((await card(thumb)) === null && (await screenName(thumb)) === "OnlineScreen", "phone: LATER takes the card down and leaves them in the room");
+  await thumb.reload();
+  await thumb.waitForFunction(() => window.sketchbattle?.screen?.constructor.name === "TitleScreen", null, { timeout: 30000 });
+  check((await thumb.evaluate(() => JSON.parse(localStorage.getItem("sketchbattle.drawOffer")))).length === 1, "phone: it's remembered as offered");
 
   console.log("a player who has drawn one");
-  const pat = await toResults(chrome, "Pat", { viewport: { width: 1280, height: 720 } }, false);
-  await pat.screenshot({ path: path.join(OUT, "desktop-has-character-results.png") });
-  check(!(await offered(pat)), "a player who has drawn a character isn't offered it");
+  const pat = await afterBattle(chrome, "Pat", { viewport: { width: 1280, height: 720 } }, false);
+  check((await card(pat)) === null, "a player who has drawn a character gets no card");
 
   if (problems.length) { console.log(`problems:\n  ${problems.join("\n  ")}`); process.exitCode = 1; }
   else console.log(`PASS drawoffercheck: screenshots in ${OUT}`);

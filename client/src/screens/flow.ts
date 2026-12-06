@@ -20,7 +20,7 @@ import { ForgeScreen } from "./forging";
 import { LibraryScreen } from "./library";
 import { CommunityScreen } from "./community";
 import { BattleMenuScreen } from "./battle/menu";
-import { OnlineScreen, type RoomDoors } from "./online";
+import { OnlineScreen } from "./online";
 import { StageScreen, type MatchSetup } from "./stage";
 import { LoadingScreen, WaitScreen } from "./loading";
 import { localMatch, type LocalPlayer } from "./localmatch";
@@ -33,7 +33,6 @@ export function signInScreen(nav: Nav, error = ""): Screen {
 
 /** Every menu path of the signed-in game, from the title down. */
 export function menus(): Nav {
-  const doors = (exit: () => Screen): RoomDoors => ({ exit, create: () => nav.create() });
   const nav: Nav = {
     title: () => new TitleScreen((mode) => {
       if (mode === "battle") return nav.battle();
@@ -51,14 +50,14 @@ export function menus(): Nav {
     library: (focus) => new LibraryScreen(nav, focus),
     community: (open) => new CommunityScreen(nav, open),
     // the Activity opens here, not on the title screen that fetches these for the website
-    call: () => { void refreshLibrary(); void refreshMaps(); return new OnlineScreen(doors(() => nav.title()), "call", null); },
-    room: (code) => { void refreshLibrary(); void refreshMaps(); return new OnlineScreen(doors(() => nav.title()), code ? { join: code } : "private", null); },
+    call: () => { void refreshLibrary(); void refreshMaps(); return new OnlineScreen(() => nav.title(), "call", null); },
+    room: (code) => { void refreshLibrary(); void refreshMaps(); return new OnlineScreen(() => nav.title(), code ? { join: code } : "private", null); },
     battle: (fighter) => new BattleMenuScreen((entry) => {
       const menu = () => nav.battle(fighter);
       // VS BOTS is a room like the others: one nobody else can find, started with a bot in it
-      return new OnlineScreen(doors(menu), entry, fighter ?? null);
+      return new OnlineScreen(menu, entry, fighter ?? null);
     }, () => nav.title()),
-    bots: (fighter) => new OnlineScreen(doors(() => nav.battle(fighter)), "bots", fighter ?? null),
+    bots: (fighter) => new OnlineScreen(() => nav.battle(fighter), "bots", fighter ?? null),
     practice: (you, device, back) => {
       const dummy = practiceDummy.choice;
       if (!dummy) throw new Error("practice without a dummy");
