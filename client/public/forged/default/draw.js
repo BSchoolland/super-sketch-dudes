@@ -86,7 +86,7 @@ export default function make(kit) {
         ctx.roundRect(x - 1.9 * r, y + 0.1 * r, 4.1 * r, 0.55 * r, 0.27 * r);
       };
       ctx.save(); ctx.globalAlpha = 0.92;
-      shapes(); ctx.strokeStyle = "#8fb9e2"; ctx.lineWidth = 12; ctx.lineJoin = "round"; ctx.stroke();
+      shapes(); ctx.strokeStyle = "#c2d4e3"; ctx.lineWidth = 12; ctx.lineJoin = "round"; ctx.stroke();
       shapes(); ctx.fillStyle = "#f8fbff"; ctx.fill();
       ctx.restore();
     }
