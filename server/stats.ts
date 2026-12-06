@@ -12,7 +12,7 @@ interface SessionRow { trace: string; t0: number; player_id: string | null; tab:
 interface MatchRow { id: string; kind: "online" | "local"; origin: string | null; t0: number; t1: number; session: string | null }
 interface SlotRow { match_id: string; name: string | null; session: string | null; cpu: number }
 
-const who = (s: SessionRow): SessionWho => ({ trace: s.trace, t0: s.t0, playerId: s.player_id, tab: s.tab, ua: s.ua });
+const read = (s: SessionRow): SessionWho => ({ trace: s.trace, t0: s.t0, playerId: s.player_id, tab: s.tab, ua: s.ua });
 
 /**
  * Active players per day, who drew and played, whether new players come back, and the latest matches, from the facts.
@@ -25,7 +25,8 @@ export function playerStats(store: FactStore, now: number, timeZone: string, sta
   const today = dayOf.format(now);
   const sessions = db.prepare("SELECT trace, t0, player_id, tab, ua, screens FROM sessions ORDER BY t0").all() as unknown as SessionRow[];
   const accountOf = new Map((db.prepare("SELECT guest, player FROM adoptions").all() as { guest: string; player: string }[]).map((a) => [a.guest, a.player]));
-  const { humans, adopters, visitorOf } = groupVisitors(sessions, who, accountOf, staff);
+  const requestPlayers = new Map((db.prepare("SELECT trace, player FROM trace_players").all() as { trace: string; player: string }[]).map((p) => [p.trace, p.player]));
+  const { humans, adopters, visitorOf, who } = groupVisitors(sessions, read, { accountOf, playerOfTrace: requestPlayers }, staff);
 
   /** Per day, the players active on it, those who opened the draw pad, sent a drawing to the forge, played locally, played online. */
   const active = new Map<string, Set<string>>(), opened = new Map<string, Set<string>>(), drew = new Map<string, Set<string>>(), bots = new Map<string, Set<string>>(), online = new Map<string, Set<string>>();
@@ -44,7 +45,7 @@ export function playerStats(store: FactStore, now: number, timeZone: string, sta
       if (s.screens.includes('"CreateScreen"')) mark(opened, s.t0, key);
     }
     const played = [...new Set(list.map((s) => dayOf.format(s.t0)))].sort();
-    const ids = new Set(list.flatMap((s) => (s.player_id ? [s.player_id] : [])));
+    const ids = new Set(list.flatMap((s) => who(s).playerId ?? []));
     players.set(key, { first: played[0], later: played.slice(1).map((d) => between(played[0], d)), signedIn: !isGuest(key.slice(2)), ids: ids.size });
   }
   for (const f of db.prepare("SELECT owner, t0 FROM forges").all() as { owner: string; t0: number }[]) {

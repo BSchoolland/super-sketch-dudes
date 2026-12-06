@@ -52,7 +52,7 @@ export function onlineSessions(events: StoredEvent[], since: number): Set<string
 export function funnel(events: StoredEvent[], since: number, timeZone: string, staff: Set<string>): Funnel {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
   const sessions = events.filter((e) => e.kind === "session" && e.t0 >= since);
-  const { humans, all, excluded, visitorOf, adopters } = visitors(events, since, staff);
+  const { humans, all, excluded, visitorOf, adopters, who } = visitors(events, since, staff);
 
   const forged = new Set<string>(), forgeDone = new Set<string>(), online = onlineSessions(events, 0);
   for (const e of events) {
@@ -73,7 +73,7 @@ export function funnel(events: StoredEvent[], since: number, timeZone: string, s
     const traces = list.map((s) => s.trace);
     const screens = list.map(screensOf);
     const bots = screens.some(playedLocal), net = traces.some((t) => online.has(t));
-    const players = list.flatMap((s) => (s.client!.player ? [s.client!.player.id] : []));
+    const players = list.flatMap((s) => who(s).playerId ?? []);
     const reached: Record<Step, boolean> = {
       arrived: true,
       guest: players.some(isGuest) || adopters.has(key),

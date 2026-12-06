@@ -24,8 +24,9 @@ const cells = (c: Counts): string => STEPS.map((k) => String(c[k]).padStart(HEAD
 const why = Object.entries(f.excluded.why).map(([k, n]) => `${k} ${n}`).join(", ");
 
 console.log(`Funnel since ${new Date(since).toISOString().slice(0, 16)}Z (${sinceArg}) from ${data}: ${f.sessions} page sessions, calendar days in ${timeZone}`);
-console.log(`A visitor is a player: a guest, or an account (a guest who signed in counts as the account). A page session with no player (before guest play,
-or before its guest arrived) is its own visitor unless its tab later had a player, where the tab's source was recorded.
+console.log(`A visitor is a player: a guest, or an account (a guest who signed in counts as the account). A page session whose page never said its player
+(before guest play, before its guest arrived, an exit beacon) is the player of the first API request on its trace if it made one,
+else its own visitor unless its tab later had a player, where the tab's source was recorded.
 Guests keep their id across days; sessions with no player can't be joined across days, so "came back" only counts them when the browser's
 first-ever arrival (recorded since sources were) was on an earlier day.
 ${UNRECORDED}: sessions from before sources were recorded; each one with no player is its own visitor, including the half of an OAuth round trip before the bounce.`);

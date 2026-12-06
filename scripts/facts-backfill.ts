@@ -42,5 +42,5 @@ const derived = store.deriveLocalMatches();
 store.setMeta("backfilledAt", new Date().toISOString());
 const count = (table: string): number => (store.db.prepare(`SELECT COUNT(*) n FROM ${table}`).get() as { n: number }).n;
 console.log(`${records} records from ${files.length} files, ${failed} refused; ${derived} local matches worked out from screens`);
-console.log(`sessions ${count("sessions")} · adoptions ${count("adoptions")} · forges ${count("forges")} · matches ${count("matches")} · slots ${count("match_slots")}`);
+console.log(`sessions ${count("sessions")} · adoptions ${count("adoptions")} · trace players ${count("trace_players")} · forges ${count("forges")} · matches ${count("matches")} · slots ${count("match_slots")}`);
 if (failed) process.exit(1);

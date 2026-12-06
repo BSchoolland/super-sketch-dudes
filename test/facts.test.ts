@@ -107,4 +107,19 @@ describe("facts", () => {
     expect(today).toMatchObject({ active: 1, guests: 0, accounts: 1, wasGuest: 1, startedDrawing: 1, drew: 1, bots: 1, online: 0, matched: 1 });
     expect(s.matches).toEqual([{ id: "l-play", t0: T0 + 3_800_000, t1: T0 + 3_860_000, online: false, people: ["Tess"], bots: 1, replay: false }]);
   });
+
+  it("keeps the first request's player per trace, and stats count a session the page never said the player of as theirs", () => {
+    const ann = { id: "google-ann", name: "Ann" }, owner = { id: "email-own", name: "Owner" };
+    const request = (trace: string, t0: number, player: { id: string; name: string }) => record("request", "server", trace, null, t0, { player });
+    store.ingest(session("s-beacon", T0, null));
+    store.ingest(request("s-beacon", T0 + 5000, owner));
+    store.ingest(request("s-beacon", T0 + 200, ann));
+    store.ingest(request("s-beacon", T0 + 9000, owner));
+    store.ingest(session("s-staff", T0, null));
+    store.ingest(request("s-staff", T0 + 200, owner));
+    store.ingest(session("s-anon", T0, null));
+    expect(rows("SELECT trace, player FROM trace_players ORDER BY trace")).toEqual([{ trace: "s-beacon", player: ann.id }, { trace: "s-staff", player: owner.id }]);
+    const today = playerStats(store, T0 + 3_600_000, "UTC", new Set([owner.id])).days.at(-1);
+    expect(today).toMatchObject({ active: 1, guests: 0, accounts: 1 });
+  });
 });

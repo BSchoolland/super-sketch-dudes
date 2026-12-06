@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS sessions_t0 ON sessions(t0);
 CREATE INDEX IF NOT EXISTS sessions_trace ON sessions(trace);
 CREATE TABLE IF NOT EXISTS adoptions (guest TEXT PRIMARY KEY, player TEXT NOT NULL, at INTEGER NOT NULL);
+-- the player of the first API request on a page session's trace that had one (visitors.ts)
+CREATE TABLE IF NOT EXISTS trace_players (trace TEXT PRIMARY KEY, player TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS forges (
   id TEXT PRIMARY KEY, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, owner TEXT NOT NULL, fighter TEXT, origin TEXT, done INTEGER NOT NULL
 );
@@ -73,6 +75,7 @@ export class FactStore {
           first_landing = COALESCE(excluded.first_landing, first_landing), first_at = COALESCE(excluded.first_at, first_at), screens = excluded.screens, touch_matches = excluded.touch_matches
         WHERE excluded.seq >= sessions.seq OR excluded.t1 > sessions.t1`),
       adoption: this.db.prepare("INSERT INTO adoptions VALUES (?, ?, ?) ON CONFLICT(guest) DO UPDATE SET player = excluded.player, at = excluded.at"),
+      tracePlayer: this.db.prepare("INSERT INTO trace_players VALUES (?, ?, ?) ON CONFLICT(trace) DO UPDATE SET player = excluded.player, at = excluded.at WHERE excluded.at < trace_players.at"),
       forge: this.db.prepare(`INSERT INTO forges VALUES (:id, :t0, :t1, :owner, :fighter, :origin, :done)
         ON CONFLICT(id) DO UPDATE SET t1 = MAX(t1, excluded.t1), fighter = COALESCE(excluded.fighter, fighter), done = MAX(done, excluded.done)`),
       match: this.db.prepare(`INSERT INTO matches VALUES (:id, :kind, :origin, :t0, :t1, :stage, :seed, :rules, :room, :session, :exit, :winner, :frames, :final)
@@ -92,9 +95,11 @@ export class FactStore {
   ingest(r: WideEventRecord): void {
     const b = r.business as Business;
     if (r.kind === "session" && r.source === "client") this.session(r, b);
-    else if (r.kind === "request" && b.adopted) {
-      const a = b.adopted as { guest: string; player: string };
-      this.put.adoption.run(a.guest, a.player, r.t0);
+    else if (r.kind === "request") {
+      const a = b.adopted as { guest: string; player: string } | undefined;
+      if (a) this.put.adoption.run(a.guest, a.player, r.t0);
+      const player = b.player as { id: string } | undefined;
+      if (player) this.put.tracePlayer.run(r.trace, player.id, r.t0);
     } else if (r.kind === "forge" && r.source === "server") {
       // an open event's first snapshot is written before its details are set
       if (!b.job) return;

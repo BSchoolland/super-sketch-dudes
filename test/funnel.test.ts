@@ -139,3 +139,59 @@ describe("funnel with guests", () => {
     expect(f.excluded.visitors).toBe(1);
   });
 });
+
+describe("funnel: sessions the page never said the player of", () => {
+  const request = (trace: string, t0: number, player: { id: string; name: string }, path = "/api/me/played") =>
+    event("request", "server", trace, null, t0, { player }, { request: { method: "POST", path, status: 200, ms: 1 } });
+
+  it("are the player of the requests on their trace: an exit beacon is no new visitor", () => {
+    const f = funnel([
+      session("s-play", T0, { player: ann, screens: ["TitleScreen", "CreateScreen"] }),
+      session("s-beacon", T0 + DAY, { seq: 1 }),
+      request("s-beacon", T0 + DAY + 200, ann),
+    ], T0 - DAY, "UTC", STAFF);
+    expect(f.total).toEqual(only(f.total, "arrived", "drew", "signedIn", "cameBack"));
+    expect(f.screenless).toBe(1);
+  });
+
+  it("the beacon alone in the window still counts its player as signed in", () => {
+    const f = funnel([session("s-beacon", T0, { seq: 1 }), request("s-beacon", T0 + 200, ann)], T0 - DAY, "UTC", STAFF);
+    expect(f.total).toEqual(only(f.total, "arrived", "signedIn"));
+  });
+
+  it("go with staff when the request was staff's", () => {
+    const f = funnel([session("s-staff-beacon", T0, { seq: 1 }), request("s-staff-beacon", T0 + 200, { id: "email-b2", name: "Owner" })], T0 - DAY, "UTC", STAFF);
+    expect(f.total.arrived).toBe(0);
+    expect(f.excluded).toEqual({ sessions: 1, visitors: 1, why: { "staff account": 1 } });
+  });
+
+  it("go with the first player when a trace's requests carry two", () => {
+    const f = funnel([
+      session("s-switch", T0, { seq: 1 }),
+      request("s-switch", T0 + 5000, { id: "email-b2", name: "Owner" }),
+      request("s-switch", T0 + 200, ann),
+    ], T0 - DAY, "UTC", STAFF);
+    expect(f.total).toEqual(only(f.total, "arrived", "signedIn"));
+    expect(f.excluded.visitors).toBe(0);
+  });
+
+  it("with no request on their trace are still their own visitor", () => {
+    const f = funnel([
+      session("s-play", T0, { player: ann }),
+      session("s-anon", T0, { seq: 1 }),
+      request("s-other", T0 + 200, ann),
+    ], T0 - DAY, "UTC", STAFF);
+    expect(f.total.arrived).toBe(2);
+    expect(f.total.signedIn).toBe(1);
+  });
+
+  it("leave out user agents no browser sends", () => {
+    const f = funnel([
+      session("s-root", T0, { ua: "RootEvidence/1.0" }),
+      session("s-quoted", T0, { ua: '"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/102.0.0.0 Safari/537.36"' }),
+      session("s-phone", T0, { ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1" }),
+    ], T0 - DAY, "UTC", STAFF);
+    expect(f.total.arrived).toBe(1);
+    expect(f.excluded).toEqual({ sessions: 2, visitors: 2, why: { "not a browser user agent": 2 } });
+  });
+});
