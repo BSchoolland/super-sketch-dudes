@@ -7,6 +7,7 @@ import { forgetForged, hasOpenJobs, moveJobs } from "./forge";
 import { moveReputation } from "./moderation";
 import { endSessionsOf } from "./auth";
 import { randomName } from "./names";
+import { forgetBounties, moveBounties } from "./bounties";
 
 /**
  * Guests: a real player (id `guest-…`) with a name picked here, made on a signed-out browser's first visit so
@@ -24,6 +25,7 @@ export function adoptGuest(from: string, to: Player): { characters: number; save
   moveMaps(from, to);
   moveMapJobs(from, to);
   moveReputation(from, to.id);
+  moveBounties(from, to.id);
   endSessionsOf(from);
   return moved;
 }
@@ -44,6 +46,7 @@ export function sweepGuests(now: number): { swept: number; kept: string[] } {
     forgetMapJobs(g.id);
     forgetForged(g.id, g.characters);
     moveReputation(g.id, null);
+    forgetBounties(g.id);
     forgetPlayer(g.id);
     swept++;
   }

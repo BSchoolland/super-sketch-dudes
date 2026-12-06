@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { dayOf } from "../server/bounties";
 import http from "node:http";
 import express from "express";
 import fs from "node:fs";
@@ -14,7 +15,7 @@ import { loadBudget, WEEK_MS } from "../server/budget";
 const TOKEN = "t0k";
 const ANCHOR = "2026-11-06T19:00:00Z", A = Date.parse(ANCHOR);
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-const BUDGET = { perWeek: 4, weekStartsAt: ANCHOR, paused: null, perPlayerPerDay: 2, waitingPerPlayer: 1, guest: { lifetime: 1, perIpPerDay: 2 } };
+const BUDGET = { perWeek: 4, weekStartsAt: ANCHOR, paused: null, perPlayerPerDay: 2, waitingPerPlayer: 1, guest: { perDay: 1, perIpPerDay: 2 } };
 let server: http.Server, port: number, dataDir: string;
 
 const api = (p: string, init?: RequestInit & { as?: string; ip?: string }) => fetch(`http://127.0.0.1:${port}/api${p}`, {
@@ -79,7 +80,7 @@ describe("the forge budget, over HTTP", () => {
     }
     const out = await standing(ann);
     expect(out).toMatchObject({ left: 0, wall: "day" });
-    expect(out.moreAt).toBe(A + 3_600_000 + 86_400_000);
+    expect(out.moreAt).toBe(dayOf(A + 3_600_000).end);
     const refused = await draw(ann);
     expect(refused.status).toBe(429);
     expect((await refused.json()).forge.wall).toBe("day");
@@ -164,11 +165,11 @@ describe("the forge budget, over HTTP", () => {
     expect((await api(`/characters/nope/requeue`, { method: "POST" })).status).toBe(409);
   });
 
-  it("gives a guest one forge and a network two a day, by the address Apache saw", async () => {
+  it("gives a guest one free forge a day and a network two, by the address Apache saw", async () => {
     await later(A + 3 * WEEK_MS + 60_000);
     expect(await standing("g-one", "198.51.100.7")).toMatchObject({ kind: "guest", left: 1, allowance: 1, perPlayerPerDay: 2 });
     expect((await draw("g-one", "198.51.100.7")).status).toBe(200);
-    expect(await standing("g-one", "198.51.100.7")).toMatchObject({ left: 0, wall: "guest" });
+    expect(await standing("g-one", "198.51.100.7")).toMatchObject({ left: 0, wall: "day" });
     expect((await draw("g-two", "198.51.100.7")).status).toBe(200);
     expect(await standing("g-three", "198.51.100.7")).toMatchObject({ left: 0, wall: "network" });
     const refused = await draw("g-three", "198.51.100.7");

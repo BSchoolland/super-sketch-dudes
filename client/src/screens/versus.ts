@@ -19,6 +19,9 @@ import { currentMove } from "../../../shared/fighter";
 import { knockback } from "../../../shared/hits";
 import { DEFAULT_TIER } from "../../../shared/cpu-skill";
 import type { LocalMatchRecord } from "../telemetry/localmatch";
+import type { State } from "../../../shared/types";
+import type { Payout } from "../../../shared/bounties";
+import { drawPayout } from "./payout";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -50,6 +53,11 @@ export class VersusScreen implements Screen {
   private touchNoted = false;
   /** A local match's record (localmatch.ts): told when it ends. */
   record: LocalMatchRecord | null = null;
+  /** Counts the match toward the player's bounties and XP when it ends (bounties.ts), handing back what it paid. */
+  reportEnd: ((st: State, paid: (p: Payout) => void) => void) | null = null;
+  private reported = false;
+  /** What the match paid, once the server says, and how long it has been up. */
+  private payout: { p: Payout; t: number } | null = null;
   /** This match shows the touch controls (keyboard 1 plays in it and is on the touchscreen). */
   protected touchView = false;
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
@@ -91,6 +99,7 @@ export class VersusScreen implements Screen {
     }
     if (st.ended) {
       this.record?.ended(st);
+      if (!this.reported && this.reportEnd) { this.reported = true; this.reportEnd(st, (p) => (this.payout = { p, t: 0 })); }
       this.endedFor += dt;
       if (this.endedFor > 1.2 && (m.confirm || m.start)) { return this.onRematch(); }
       if (this.endedFor > 1.2 && m.back) { return this.onExit(); }
@@ -259,6 +268,7 @@ export class VersusScreen implements Screen {
           label(ctx, `KOs ${f.kos}   falls ${f.falls}`, x + cw / 2, y + 86 * k, 18 * k, INK);
           label(ctx, `dealt ${Math.round(f.dealt)}%`, x + cw / 2, y + 112 * k, 18 * k, INK);
         });
+        if (this.payout) { this.payout.t += dt; drawPayout(ctx, this.payout.p, VIEW_W / 2, VIEW_H / 2 - 150, this.payout.t); }
         if (this.endButtons) this.drawEndButtons(ctx);
       }
     } else if (this.match.paused) {

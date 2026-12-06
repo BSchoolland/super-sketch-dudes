@@ -7,6 +7,7 @@ import type { WideEvent } from "../shared/wide";
 import type { LibraryEntry } from "../shared/account";
 import { drawingUrlOf, enqueueJob, entryOf, jobOf, newFighterId, retryJob, reviseCharacter, standingOf, storeCharacter } from "./forge";
 import { admit, resetAllowance, staffIds } from "./budget";
+import { spendEarned } from "./bounties";
 import { clientIp } from "./school";
 import { favoritesOf, setFavorite, isListed, communityCharacters, rankedCommunity, bestIds, lookOf, saveCount, setBest, setLooks, dummyEntry, everyCharacter, findCharacter, libraryOf, removeCharacter, saveCharacter, savedOf, setDummy, setPublic, setStarters, starterEntries, starterIds, setHeld, takeDown, unsaveCharacter, upsertCharacter } from "./library";
 import { HOUSE_ROSTER } from "../shared/house";
@@ -181,7 +182,8 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     const admitted = admit(before);
     event?.set("allowance", "refused" in admitted ? { refused: admitted.refused } : admitted.allowance);
     if ("refused" in admitted) return res.status(429).json({ error: admitted.refused, forge: before });
-    const job = enqueueJob({ fighterId: newFighterId(player.id.replace(/\W+/g, "").slice(-4) || "p"), player, ip, allowance: admitted.allowance, png, strokes: req.body?.strokes, origin: "creator", hint, public: req.body?.public ?? true, parent: event?.trace ?? null });
+    const job = enqueueJob({ fighterId: newFighterId(player.id.replace(/\W+/g, "").slice(-4) || "p"), player, ip, allowance: admitted.allowance, paid: admitted.paid, png, strokes: req.body?.strokes, origin: "creator", hint, public: req.body?.public ?? true, parent: event?.trace ?? null });
+    if (admitted.paid === "earned") spendEarned(player.id);
     event?.set("forge", `f-${job.id}`);
     res.json({ character: entryOf(job), forge: standingOf(player, ip) });
   });

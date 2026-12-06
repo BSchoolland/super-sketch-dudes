@@ -13,9 +13,10 @@ import type { ForgeStanding, Player } from "../shared/account";
  *                    that later fails or is blocked by the moderator counts, and so does each retry
  *   weekStartsAt     an ISO instant a window starts at; windows run 7 days from it in both directions
  *   paused           null, or why the forge is paused (the kill switch: nothing new is claimed)
- *   perPlayerPerDay  drawings a signed-in player may send in any 24 hours
+ *   perPlayerPerDay  free drawings a signed-in player may send a day (the day is bounties' day, server/bounties.ts);
+ *                    bounties earn more on top
  *   waitingPerPlayer drawings a player may leave waiting while the forge rests (paused, offline or the week spent)
- *   guest            { lifetime: drawings one guest may ever send, perIpPerDay: guest drawings per network per 24 hours }
+ *   guest            { perDay: a guest's free drawings a day, perIpPerDay: guest drawings, free or earned, per network per day }
  * Missing, it is DEFAULT_BUDGET. <dataDir>/staff.json (a JSON array of player ids; missing means none) lists
  * players with no per-player limits; their forges still count toward the week.
  */
@@ -25,7 +26,7 @@ export interface ForgeBudget {
   paused: string | null;
   perPlayerPerDay: number;
   waitingPerPlayer: number;
-  guest: { lifetime: number; perIpPerDay: number };
+  guest: { perDay: number; perIpPerDay: number };
 }
 
 export const DEFAULT_BUDGET: ForgeBudget = {
@@ -34,11 +35,13 @@ export const DEFAULT_BUDGET: ForgeBudget = {
   paused: null,
   perPlayerPerDay: 3,
   waitingPerPlayer: 1,
-  guest: { lifetime: 1, perIpPerDay: 3 },
+  guest: { perDay: 1, perIpPerDay: 3 },
 };
 
 /** Which allowance a job drew on when it was sent. */
 export type Allowance = "player" | "guest" | "staff";
+/** What paid for a job: the day's free drawings, or one earned from a bounty. */
+export type Paid = "free" | "earned";
 
 /** What the budget reads off a forge job. */
 export interface BudgetJob {
@@ -50,6 +53,8 @@ export interface BudgetJob {
   allowance: Allowance;
   /** A guest's network (a hash of its address), for the per-network cap; null for everyone else. */
   ipKey: string | null;
+  /** Missing on jobs from before bounties: free. */
+  paid?: Paid;
 }
 
 /** A job's claims; one from before the budget kept only its last claim time. */
@@ -70,15 +75,15 @@ export function parseBudget(raw: unknown, where: string): ForgeBudget {
   }
   if (b.paused !== null && (typeof b.paused !== "string" || !b.paused.trim())) fail("paused must be null or the reason, a non-empty string");
   const g = b.guest as Record<string, unknown> | null;
-  if (!g || typeof g !== "object" || Array.isArray(g)) fail("guest must be { lifetime, perIpPerDay }");
-  for (const k of Object.keys(g!)) if (k !== "lifetime" && k !== "perIpPerDay") fail(`unknown field "guest.${k}"`);
+  if (!g || typeof g !== "object" || Array.isArray(g)) fail("guest must be { perDay, perIpPerDay }");
+  for (const k of Object.keys(g!)) if (k !== "perDay" && k !== "perIpPerDay") fail(`unknown field "guest.${k}"`);
   return {
     perWeek: count(b.perWeek, "perWeek"),
     weekStartsAt: b.weekStartsAt as string,
     paused: b.paused as string | null,
     perPlayerPerDay: count(b.perPlayerPerDay, "perPlayerPerDay"),
     waitingPerPlayer: count(b.waitingPerPlayer, "waitingPerPlayer"),
-    guest: { lifetime: count(g!.lifetime, "guest.lifetime"), perIpPerDay: count(g!.perIpPerDay, "guest.perIpPerDay") },
+    guest: { perDay: count(g!.perDay, "guest.perDay"), perIpPerDay: count(g!.perIpPerDay, "guest.perIpPerDay") },
   };
 }
 
@@ -146,48 +151,37 @@ export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): All
 export const ipKeyOf = (ip: string): string => crypto.createHash("sha256").update(`sketch-battle forge ${ip}`).digest("hex").slice(0, 16);
 
 /**
- * Of the times in `at` (when each counted drawing was sent), how many are within the last 24 hours, and, once
- * `limit` of them are, when the oldest that keeps it at the limit turns 24 hours old.
+ * Where a player stands: `day` is the day the free drawings count in (bounties' day), `earned` the bounty-earned
+ * drawings they hold. Free ones go first; an earned one is spent only when the day's free ones are gone.
  */
-function rolling(at: number[], limit: number, now: number): { used: number; moreAt: number | null } {
-  const recent = at.filter((t) => t > now - DAY_MS).sort((x, y) => x - y);
-  return { used: recent.length, moreAt: limit > 0 && recent.length >= limit ? recent[recent.length - limit] + DAY_MS : null };
-}
-
-export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, offline: number | null, b = budget, s: ReadonlySet<string> = staff, r: ReadonlyMap<string, number> = resets): ForgeStanding {
+export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, offline: number | null, day: { start: number; end: number }, earned: number, b = budget, s: ReadonlySet<string> = staff, r: ReadonlyMap<string, number> = resets): ForgeStanding {
   const kind = allowanceOf(player, s);
   const mine = jobs.filter((j) => j.owner === player.id);
   const waiting = mine.filter((j) => j.status === "queued").length;
   const resting = restingOf(jobs, now, offline, b);
-  const base = { kind, perPlayerPerDay: b.perPlayerPerDay, resting, waiting, waitingPerPlayer: b.waitingPerPlayer };
-  let left: number, wall: ForgeStanding["wall"] = null, moreAt: number | null = null;
-  if (kind !== "guest") {
-    const since = r.get(player.id) ?? 0;
-    const day = rolling(mine.filter((j) => j.createdAt > since).map((j) => j.createdAt), b.perPlayerPerDay, now);
-    left = Math.max(0, b.perPlayerPerDay - day.used);
-    if (!left) { wall = "day"; moreAt = day.moreAt; }
-  } else {
+  const free = kind === "guest" ? b.guest.perDay : b.perPlayerPerDay;
+  const reset = r.get(player.id) ?? -Infinity;
+  const freeLeft = Math.max(0, free - mine.filter((j) => j.createdAt >= day.start && j.createdAt > reset && (j.paid ?? "free") === "free").length);
+  let left = freeLeft + earned, wall: ForgeStanding["wall"] = null, moreAt: number | null = null;
+  if (!left) { wall = "day"; moreAt = day.end; }
+  if (kind === "guest" && left) {
     const key = ipKeyOf(ip);
-    const net = rolling(jobs.filter((j) => j.allowance === "guest" && j.ipKey === key).map((j) => j.createdAt), b.guest.perIpPerDay, now);
-    const ever = Math.max(0, b.guest.lifetime - mine.length);
-    left = Math.min(ever, Math.max(0, b.guest.perIpPerDay - net.used));
-    if (!ever) wall = "guest";
-    else if (!left) { wall = "network"; moreAt = net.moreAt; }
+    const net = jobs.filter((j) => j.allowance === "guest" && j.ipKey === key && j.createdAt >= day.start).length;
+    if (net >= b.guest.perIpPerDay) { left = 0; wall = "network"; moreAt = day.end; }
   }
   if (!wall && resting && waiting >= b.waitingPerPlayer) wall = "waiting";
-  return { ...base, left, allowance: kind === "guest" ? b.guest.lifetime : b.perPlayerPerDay, wall, moreAt };
+  return { kind, left, freeLeft, earned, allowance: free, perPlayerPerDay: b.perPlayerPerDay, wall, moreAt, resting, waiting, waitingPerPlayer: b.waitingPerPlayer };
 }
 
 const REFUSALS: Record<NonNullable<ForgeStanding["wall"]>, string> = {
-  day: "that's all your new characters for today",
-  guest: "guests get one new character: sign in to draw more",
+  day: "that's all your new characters for today: bounties earn more",
   network: "guests on this network have made today's characters: sign in to draw more",
   waiting: "new characters are paused and your drawing is already waiting in line",
 };
 const OFFLINE_WAITING = "the forge is taking a break and your drawing is already saved for when it's back";
 
-/** May this player send a drawing now: the allowance it draws on, or why not. */
-export function admit(st: ForgeStanding): { allowance: Allowance } | { refused: string } {
-  if (!st.wall) return { allowance: st.kind };
+/** May this player send a drawing now: the allowance it draws on and what pays for it, or why not. */
+export function admit(st: ForgeStanding): { allowance: Allowance; paid: Paid } | { refused: string } {
+  if (!st.wall) return { allowance: st.kind, paid: st.freeLeft ? "free" : "earned" };
   return { refused: st.wall === "waiting" && st.resting?.kind === "offline" ? OFFLINE_WAITING : REFUSALS[st.wall] };
 }

@@ -97,14 +97,13 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
   const rest = r?.kind === "paused" ? r.reason : r?.kind === "week" ? `They're back ${forgeOpens(r.until)}.` : "";
   const restShort = offline ? "the forge is taking a break" : r?.kind === "week" ? `new characters are paused until ${forgeOpens(r.until)}` : "new characters are paused";
   const yours = st.waiting === 1 ? "Your drawing is" : "Your drawings are";
-  const signIn = `Sign in and you get ${characters(st.perPlayerPerDay)} every day.`;
+  const signIn = `Sign in and you get ${characters(st.perPlayerPerDay)} free every day.`;
   switch (st.wall) {
     case "day": return {
       title: "THAT'S TODAY'S CHARACTERS", blocked: true,
-      text: `You've made your ${characters(st.allowance!)} for today${st.moreAt ? `. You get another in ${soon(st.moreAt)}` : ""}. Till then: battle, or find fighters to save in COMMUNITY.`,
-      short: `no new characters left today${st.moreAt ? `: another in ${soon(st.moreAt)}` : ""}`,
+      text: `You've made today's ${st.allowance === 1 ? "free one" : `${st.allowance} free ones`}. Finish BOUNTIES to earn more${st.moreAt ? `, or come back in ${soon(st.moreAt)} for new free ones` : ""}.`,
+      short: "finish bounties to earn more",
     };
-    case "guest": return { title: "SIGN IN FOR MORE", text: `Guests get ${st.allowance === 1 ? "one new character" : characters(st.allowance!)}. ${signIn}`, short: "sign in to draw more", blocked: true };
     case "network": return { title: "SIGN IN FOR MORE", text: `Guests here have made today's characters. ${signIn}`, short: "sign in to draw more", blocked: true };
     case "waiting": return {
       title: restTitle, blocked: true,
@@ -117,7 +116,7 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
     title: restTitle, short: restShort, blocked: false,
     text: offline ? "Draw one now: it's saved and will be made when the forge is back." : `${rest} Draw one now and it'll be created ${r.kind === "week" ? "then" : "when they're back"}.`,
   };
-  const left = st.left === null ? "" : st.kind === "guest" ? `${characters(st.left)} left as a guest` : `${characters(st.left)} left today`;
+  const left = st.earned ? `${st.freeLeft} free + ${st.earned} earned left` : `${characters(st.freeLeft)} left today`;
   return { title: null, text: left, short: left, blocked: false };
 }
 

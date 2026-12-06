@@ -134,15 +134,17 @@ stops the server; a change takes a restart, which hands off like a deploy):
 
 ```json
 { "perWeek": 100, "weekStartsAt": "2026-11-06T19:00:00Z", "paused": null,
-  "perPlayerPerDay": 3, "waitingPerPlayer": 1, "guest": { "lifetime": 1, "perIpPerDay": 3 } }
+  "perPlayerPerDay": 3, "waitingPerPlayer": 1, "guest": { "perDay": 1, "perIpPerDay": 3 } }
 ```
 
 - A forge counts against the week when the worker claims it (`claims` on the job in forge-jobs.json: the count
   is derived from the jobs, so it survives restarts and handoffs). Failed, moderator-blocked and retried forges
   count. Weeks are 7-day windows from `weekStartsAt`, in both directions, so moving the anchor moves every window.
-- A player's allowance is charged when they send a drawing: `perPlayerPerDay` in any 24 hours for a signed-in
-  player; a guest (`guest-…` id) gets `lifetime` ever, and guests from one address (`clientIp`, kept only as a
-  hash, `ipKey`) get `perIpPerDay` between them. Staff (`<data>/staff.json`) have no per-player limit.
+- A player's allowance is charged when they send a drawing: `perPlayerPerDay` free a day for a signed-in player,
+  `guest.perDay` for a guest (`guest-…` id), the day being bounties' (midnight Central); on top of those, the
+  characters bounties and levels earned (below), spent only once the day's free ones are gone (`paid` on the job).
+  Guests from one address (`clientIp`, kept only as a hash, `ipKey`) get `perIpPerDay` between them, free or
+  earned. Staff (`<data>/staff.json`) have a player's day and may start it over.
 - Resting: `paused` (the kill switch, with the reason players read), the worker offline, or the week spent. Nothing
   is claimed; drawings are still taken, `waitingPerPlayer` each, and forged when it reopens.
 - Offline: `server/forge-watch.ts` takes the worker's polls as its heartbeat; five minutes without one and players
@@ -156,6 +158,26 @@ stops the server; a change takes a restart, which hands off like a deploy):
   resting. The title, the creator, the describe page, MY CHARACTERS and the forging screen word it
   (`forgeWords` in client/src/screens/character.ts). `npm run forge-budget` prints the week from the live data;
   `node scripts/budgetcheck.mjs` walks every state in a browser.
+
+## Bounties and levels
+
+Playing earns new characters. Every number is in `server/progression.ts`: the bounty pool (each an easy, medium or
+hard task, a goal over finished matches and a reward of `draws`, `xp` or both), how many of each tier a day deals
+and the range of characters a day's deal pays (redrawn until it does), the XP a match pays, and the level table.
+`server/bounties.ts` keeps each player's day in `<data>/bounties.json`: today's deal (made at their first look of
+the day), progress, earned characters not yet spent (cut to `keepEarned` when the day ends) and their XP (kept
+for good). It logs every deal, completion, level-up, spend and cut to `<data>/bounties.jsonl`.
+
+- A match counts when the client reports it (`POST /api/bounties/match`, from `reportMatch` in
+  client/src/bounties.ts when the result screen comes up): online and VS BOTS matches from NetVersusScreen, local
+  ones from localmatch.ts with the first person at the keyboard as the player; practice and map tests never. The
+  server works out what it was for that player (won, KOs, online, against the CPU, whose characters, by
+  `findCharacter`'s owner), counts each match trace once, ignores matches under 10 seconds and counts at most 60 a
+  day. It takes the client's word for the result: the daily ceiling, the guest network cap and the forge week
+  bound what a forged report can get.
+- The result screen shows what the match paid (`drawPayout`, screens/payout.ts); BOUNTIES on the title is the
+  board (screens/bounties.ts). A guest who signs in brings their earned characters and XP (`moveBounties`).
+- `node scripts/bountyshots.mjs` screenshots the title, the board and a result's payout from a fresh data dir.
 
 ## Determinism (non-negotiable; rollback depends on it)
 
