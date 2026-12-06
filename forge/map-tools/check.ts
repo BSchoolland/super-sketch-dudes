@@ -1,7 +1,7 @@
-// The map gate, headless: both modules lint and build, the stage is sound, and four CPUs can play it: matches finish,
-// the script never throws, a match resimulated from a snapshot ends the same, every floor can be reached. Also what the
-// script did in those matches (blows dealt, things hit, platforms coming and going), so you can see whether the parts
-// you made actually happen in play.
+// The map gate, headless: both modules lint and build, every backdrop is light enough, the stage is sound, and four
+// CPUs can play it: matches finish, the script never throws, a match resimulated from a snapshot ends the same, every
+// floor can be reached. Also what the script did in those matches (blows dealt, things hit, platforms coming and going),
+// so you can see whether the parts you made actually happen in play.
 // Usage: npx tsx forge/map-tools/check.ts <bundleDir> [--json out.json]
 import fs from "node:fs";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { cpuInput } from "../../shared/cpu";
 import { HOUSE_ROSTER } from "../../shared/house";
 import { surfaces, route, legs } from "../../shared/nav";
 import { loadAllHouse } from "../../test/house";
+import { SKY_MAX, skyWeight } from "./sky";
 import type { State } from "../../shared/types";
 
 export interface MapCheck { ok: boolean; failures: string[]; notes: string[]; matches: unknown[]; artBytes: number }
@@ -32,6 +33,12 @@ export async function checkMap(dir: string): Promise<MapCheck> {
   for (const rel of bundle.art) if (!fs.existsSync(path.join(dir, rel))) failures.push(`bundle.json names art ${rel}, which isn't there`);
   const artBytes = bundle.art.reduce((t: number, rel: string) => t + (fs.existsSync(path.join(dir, rel)) ? fs.statSync(path.join(dir, rel)).size : 0), 0);
   if (artBytes > 6_000_000) notes.push(`the art is ${(artBytes / 1e6).toFixed(1)} MB: every player downloads it before the match starts; WebP and a sensible size keep it quick`);
+
+  for (const rel of bundle.art) {
+    if (!/\.(webp|png|jpe?g)$/i.test(rel) || !fs.existsSync(path.join(dir, rel))) continue;
+    const w = await skyWeight(path.join(dir, rel));
+    if (w.over) failures.push(`${rel} is a backdrop too heavy to fight in front of (colorfulness ${w.chroma.toFixed(1)}, at most ${SKY_MAX.chroma}; darkness ${w.dark.toFixed(1)}, at most ${SKY_MAX.dark}): \`npx tsx forge/map-tools/sky.ts\` washes it toward the paper until it fits`);
+  }
 
   await loadAllHouse();
   const ids = HOUSE_ROSTER.map((h) => h.id);

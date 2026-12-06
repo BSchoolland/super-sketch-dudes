@@ -92,4 +92,6 @@ The server stores files at `server-data/map-gen/<mapId>/<version>/` and serves t
   Render only, so free to use Math, but no DOM, network, timers or globals beyond what `kit` hands it: the canvas
   context per call, the stage's art (loaded from `art`), and the drawing kit (marker strokes, washes, hatching,
   bending, spinning, dust, flames…) pulled out of Sky Island's renderer.
-- `art/…`: whatever the agent made: traced strokes, images.
+- `art/…`: whatever the agent made: traced strokes, images. An opaque image is a backdrop and is held to a cap on
+  how colorful and dark it is against the paper (`SKY_MAX` in `forge/map-tools/sky.ts`, enforced by the check), so the
+  fighters always read in front of it; `sky.ts` washes one down to the cap.
