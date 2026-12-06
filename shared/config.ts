@@ -33,9 +33,11 @@ export const C = {
   HITLAG_BASE: 4,
   HITLAG_PER_DMG: 0.65,
   HITLAG_MAX: 24,
-  /** Two attacks meeting: how long both freeze, and how fast they bounce apart. */
+  /** Two attacks meeting: how long a cancelled attacker freezes, how fast it bounces away, and how much more damage the
+   * other attack needs to win outright instead of both cancelling. */
   CLASH_HITLAG: 10,
   CLASH_PUSH: 6,
+  CLASH_WINDOW: 9,
   DI_MAX: 18,
   LEDGE_INVULN: 40,
   LEDGE_HANG_MAX: 180,

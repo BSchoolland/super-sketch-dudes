@@ -67,13 +67,18 @@ function sameTeam(state: State, a: Fighter, b: Fighter): boolean {
   return state.rules.teams && a.team === b.team;
 }
 
+/** What `hb` deals from attacker `a`'s current move, smash charge included. */
+function attackDamage(state: State, a: Fighter, hb: Hitbox): number {
+  const d = hb.damage * state.rules.damageRatio;
+  return currentMove(a)?.smash ? d * a.chargeMul : d;
+}
+
 /** Resolve one hit of `hb` from attacker `a` on victim `v` at contact point (px, py). */
 export function hitOf(state: State, a: Fighter, v: Fighter, hb: Hitbox, px: number, py: number, isThrow = false): void {
   const vdef = defOf(v);
   const adef = defOf(a);
   const amv = currentMove(a);
-  let damage = hb.damage * state.rules.damageRatio;
-  if (a.action === "attack" && amv?.smash) damage *= a.chargeMul;
+  let damage = a.action === "attack" ? attackDamage(state, a, hb) : hb.damage * state.rules.damageRatio;
   if (amv?.counterStrike) damage = Math.max(damage, a.counterDmg);
   damage = Math.round(damage * 10) / 10;
 
@@ -209,9 +214,7 @@ function hitStage(state: State): void {
 }
 
 function shieldHit(state: State, a: Fighter, v: Fighter, hb: Hitbox, px: number, py: number): void {
-  let damage = hb.damage * state.rules.damageRatio;
-  const amv = currentMove(a);
-  if (amv?.smash) damage *= a.chargeMul;
+  const damage = attackDamage(state, a, hb);
   if (v.shieldFrames <= C.PARRY_WINDOW) {
     // parry
     setAction(v, "parry");
@@ -283,32 +286,100 @@ function tryHit(state: State, a: Fighter, v: Fighter, hb: Hitbox, cap: Capsule, 
   return true;
 }
 
-/** A fighter's normal attack hitboxes live this frame: not specials (their hooks run the move), grabs or unblockable hits. */
+/** A grounded fighter's normal attack hitboxes live this frame: not aerials, specials (their hooks run the move), grabs or unblockable hits. */
 function clashBoxes(f: Fighter): Hitbox[] {
-  if (f.action !== "attack" || f.hitlag > 0 || !f.move || f.move.includes("special")) return [];
+  if (f.action !== "attack" || !f.grounded || f.hitlag > 0 || !f.move || f.move.includes("special")) return [];
   const mv = currentMove(f);
   if (!mv) return [];
   return mv.hitboxes.filter((hb) => !hb.grab && !hb.unblockable && hb.damage > 0 && f.frame >= hb.frames[0] && f.frame <= hb.frames[1]);
 }
 
-/** Two opponents' attacks meeting hitbox to hitbox cancel each other: both freeze a beat and bounce apart, nobody takes damage. */
+/** The attack is cancelled: a beat's freeze, then a bounce away from `other`. */
+function rebound(f: Fighter, other: Fighter): void {
+  setAction(f, "idle");
+  f.hitlag = C.CLASH_HITLAG;
+  f.vx = (f.x >= other.x ? 1 : -1) * C.CLASH_PUSH;
+}
+
+/**
+ * Two grounded opponents' attacks meeting hitbox to hitbox, as in Smash: within CLASH_WINDOW damage of each other both
+ * rebound; otherwise only the weaker one does and the stronger carries on into the normal hit check.
+ */
 function resolveClashes(state: State): void {
   const fs = state.fighters;
   for (let i = 0; i < fs.length; i++) {
     for (let j = i + 1; j < fs.length; j++) {
       const a = fs[i], b = fs[j];
       if (sameTeam(state, a, b)) continue;
-      const at = clashBoxes(a).map((hb) => hitboxWorld(a, hb)), bt = clashBoxes(b).map((hb) => hitboxWorld(b, hb));
-      const met = at.flatMap((p) => bt.filter((q) => capsulesOverlap(p, q)).map((q) => [p, q] as const))[0];
+      const met = clashBoxes(a).flatMap((ha) => {
+        const p = hitboxWorld(a, ha);
+        return clashBoxes(b).flatMap((hbb) => {
+          const q = hitboxWorld(b, hbb);
+          return capsulesOverlap(p, q) ? [{ ha, hbb, p, q }] : [];
+        });
+      })[0];
       if (!met) continue;
-      const [p, q] = met;
+      const { p, q } = met;
+      const diff = attackDamage(state, a, met.ha) - attackDamage(state, b, met.hbb);
+      if (diff <= C.CLASH_WINDOW) rebound(a, b);
+      if (-diff <= C.CLASH_WINDOW) rebound(b, a);
       const x = (p.x1 + p.x2 + q.x1 + q.x2) / 4, y = (p.y1 + p.y2 + q.y1 + q.y2) / 4;
-      for (const [f, other] of [[a, b], [b, a]] as const) {
-        setAction(f, f.grounded ? "idle" : "air");
-        f.hitlag = C.CLASH_HITLAG;
-        f.vx = (f.x >= other.x ? 1 : -1) * C.CLASH_PUSH;
-      }
       state.events.push({ t: "clash", frame: state.frame, a: a.slot, b: b.slot, x, y });
+    }
+  }
+}
+
+/** `a`'s live attack hitboxes against everyone else, then against reflectable or hittable projectiles. */
+function swing(state: State, a: Fighter): void {
+  const fs = state.fighters;
+  const mv = currentMove(a);
+  if (!mv) return;
+  // active hitboxes this frame, sorted by priority
+  const active: Hitbox[] = [];
+  for (const hb of mv.hitboxes) if (a.frame >= hb.frames[0] && a.frame <= hb.frames[1]) active.push(hb);
+  if (!active.length) return;
+  active.sort((p, q) => (p.priority ?? 1) - (q.priority ?? 1));
+  for (const v of fs) {
+    if (v === a || !canBeHit(v) || sameTeam(state, a, v)) continue;
+    if (v.hitlag > 0 && v.pending) continue;
+    for (const hb of active) {
+      const key = `${a.slot}:${a.moveInstance}:${hb.group ?? 0}`;
+      const cap = hitboxWorld(a, hb);
+      if (tryHit(state, a, v, hb, cap, key, v.hitLog, hb.rehit, a.frame)) break;
+    }
+  }
+  // reflectors, and hittable projectiles (debris chunks) that any attack can launch
+  for (const p of state.projectiles) {
+    if (p.dead) continue;
+    const canReflect = mv.reflect && p.owner !== a.slot;
+    const canHit = p.data.hittable && !(p.hitLog[`h${a.slot}:${a.moveInstance}`]);
+    if (!canReflect && !canHit) continue;
+    for (const hb of active) {
+      if (hb.grab) continue;
+      const cap = hitboxWorld(a, hb);
+      if (!capsuleCircle(cap, p.x, p.y, p.hb.r)) continue;
+      if (canReflect) {
+        p.owner = a.slot;
+        p.vx = -p.vx * 1.2;
+        p.facing = (-p.facing) as 1 | -1;
+        p.reflected++;
+        p.hitLog = {};
+        p.hb = { ...p.hb, damage: p.hb.damage * 1.3 };
+        state.events.push({ t: "parry", frame: state.frame, slot: a.slot, x: p.x, y: p.y });
+      } else {
+        const speed = 6 + hb.damage * 0.7;
+        p.owner = a.slot;
+        p.facing = a.moveFacing;
+        p.vx = cosDeg(hb.angle) * a.moveFacing * speed;
+        p.vy = -sinDeg(hb.angle) * speed;
+        p.hitLog = { [`h${a.slot}:${a.moveInstance}`]: state.frame };
+        p.hb = { ...p.hb, damage: Math.max(p.hb.damage, 9), base: 40, growth: 70 };
+        p.data.bounces = 0;
+        p.age = Math.min(p.age, p.life - 90);
+        a.hitlag = Math.max(a.hitlag, 4);
+        state.events.push({ t: "hit", frame: state.frame, attacker: a.slot, victim: -1, damage: 4, kb: 0, x: p.x, y: p.y, fx: "heavy", angle: hb.angle, facing: a.moveFacing });
+      }
+      break;
     }
   }
 }
@@ -316,58 +387,16 @@ function resolveClashes(state: State): void {
 export function resolveHits(state: State): void {
   resolveClashes(state);
   const fs = state.fighters;
-  for (const a of fs) {
-    if (a.action !== "attack" || a.hitlag > 0) continue;
-    const mv = currentMove(a);
-    if (!mv) continue;
-    // active hitboxes this frame, sorted by priority
-    const active: Hitbox[] = [];
-    for (const hb of mv.hitboxes) if (a.frame >= hb.frames[0] && a.frame <= hb.frames[1]) active.push(hb);
-    if (!active.length) continue;
-    active.sort((p, q) => (p.priority ?? 1) - (q.priority ?? 1));
-    for (const v of fs) {
-      if (v === a || !canBeHit(v) || sameTeam(state, a, v)) continue;
-      if (v.hitlag > 0 && v.pending) continue;
-      for (const hb of active) {
-        const key = `${a.slot}:${a.moveInstance}:${hb.group ?? 0}`;
-        const cap = hitboxWorld(a, hb);
-        if (tryHit(state, a, v, hb, cap, key, v.hitLog, hb.rehit, a.frame)) break;
-      }
-    }
-    // reflectors, and hittable projectiles (debris chunks) that any attack can launch
-    for (const p of state.projectiles) {
-      if (p.dead) continue;
-      const canReflect = mv.reflect && p.owner !== a.slot;
-      const canHit = p.data.hittable && !(p.hitLog[`h${a.slot}:${a.moveInstance}`]);
-      if (!canReflect && !canHit) continue;
-      for (const hb of active) {
-        if (hb.grab) continue;
-        const cap = hitboxWorld(a, hb);
-        if (!capsuleCircle(cap, p.x, p.y, p.hb.r)) continue;
-        if (canReflect) {
-          p.owner = a.slot;
-          p.vx = -p.vx * 1.2;
-          p.facing = (-p.facing) as 1 | -1;
-          p.reflected++;
-          p.hitLog = {};
-          p.hb = { ...p.hb, damage: p.hb.damage * 1.3 };
-          state.events.push({ t: "parry", frame: state.frame, slot: a.slot, x: p.x, y: p.y });
-        } else {
-          const speed = 6 + hb.damage * 0.7;
-          p.owner = a.slot;
-          p.facing = a.moveFacing;
-          p.vx = cosDeg(hb.angle) * a.moveFacing * speed;
-          p.vy = -sinDeg(hb.angle) * speed;
-          p.hitLog = { [`h${a.slot}:${a.moveInstance}`]: state.frame };
-          p.hb = { ...p.hb, damage: Math.max(p.hb.damage, 9), base: 40, growth: 70 };
-          p.data.bounces = 0;
-          p.age = Math.min(p.age, p.life - 90);
-          a.hitlag = Math.max(a.hitlag, 4);
-          state.events.push({ t: "hit", frame: state.frame, attacker: a.slot, victim: -1, damage: 4, kb: 0, x: p.x, y: p.y, fx: "heavy", angle: hb.angle, facing: a.moveFacing });
-        }
-        break;
-      }
-    }
+  // everyone swinging as the frame starts lands their hit, even if they're hit first: same-frame hits trade
+  const swings = fs.filter((a) => a.action === "attack" && a.hitlag === 0).map((a) => ({ a, move: a.move, frame: a.frame }));
+  for (const { a, move, frame } of swings) {
+    if (a.pending) {
+      // launched by someone else's swing this frame: still swings as it was
+      const launched = { action: a.action, move: a.move, frame: a.frame };
+      a.action = "attack"; a.move = move; a.frame = frame;
+      swing(state, a);
+      Object.assign(a, launched);
+    } else if (a.action === "attack" && a.move === move) swing(state, a);
   }
   // reflector projectiles (the crescent wave) turn other projectiles around
   for (const p of state.projectiles) {
