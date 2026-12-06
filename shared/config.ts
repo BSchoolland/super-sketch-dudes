@@ -33,6 +33,9 @@ export const C = {
   HITLAG_BASE: 4,
   HITLAG_PER_DMG: 0.65,
   HITLAG_MAX: 24,
+  /** Two attacks meeting: how long both freeze, and how fast they bounce apart. */
+  CLASH_HITLAG: 10,
+  CLASH_PUSH: 6,
   DI_MAX: 18,
   LEDGE_INVULN: 40,
   LEDGE_HANG_MAX: 180,

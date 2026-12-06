@@ -283,7 +283,38 @@ function tryHit(state: State, a: Fighter, v: Fighter, hb: Hitbox, cap: Capsule, 
   return true;
 }
 
+/** A fighter's normal attack hitboxes live this frame: not specials (their hooks run the move), grabs or unblockable hits. */
+function clashBoxes(f: Fighter): Hitbox[] {
+  if (f.action !== "attack" || f.hitlag > 0 || !f.move || f.move.includes("special")) return [];
+  const mv = currentMove(f);
+  if (!mv) return [];
+  return mv.hitboxes.filter((hb) => !hb.grab && !hb.unblockable && hb.damage > 0 && f.frame >= hb.frames[0] && f.frame <= hb.frames[1]);
+}
+
+/** Two opponents' attacks meeting hitbox to hitbox cancel each other: both freeze a beat and bounce apart, nobody takes damage. */
+function resolveClashes(state: State): void {
+  const fs = state.fighters;
+  for (let i = 0; i < fs.length; i++) {
+    for (let j = i + 1; j < fs.length; j++) {
+      const a = fs[i], b = fs[j];
+      if (sameTeam(state, a, b)) continue;
+      const at = clashBoxes(a).map((hb) => hitboxWorld(a, hb)), bt = clashBoxes(b).map((hb) => hitboxWorld(b, hb));
+      const met = at.flatMap((p) => bt.filter((q) => capsulesOverlap(p, q)).map((q) => [p, q] as const))[0];
+      if (!met) continue;
+      const [p, q] = met;
+      const x = (p.x1 + p.x2 + q.x1 + q.x2) / 4, y = (p.y1 + p.y2 + q.y1 + q.y2) / 4;
+      for (const [f, other] of [[a, b], [b, a]] as const) {
+        setAction(f, f.grounded ? "idle" : "air");
+        f.hitlag = C.CLASH_HITLAG;
+        f.vx = (f.x >= other.x ? 1 : -1) * C.CLASH_PUSH;
+      }
+      state.events.push({ t: "clash", frame: state.frame, a: a.slot, b: b.slot, x, y });
+    }
+  }
+}
+
 export function resolveHits(state: State): void {
+  resolveClashes(state);
   const fs = state.fighters;
   for (const a of fs) {
     if (a.action !== "attack" || a.hitlag > 0) continue;

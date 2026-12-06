@@ -88,6 +88,14 @@ export class Fx {
           this.lineBurst(e.x, e.y, 0, 16, "#fff", 60);
           this.flash("#fff", 0.2, 0.1);
           break;
+        case "clash":
+          // ink, not white: it shows on the paper
+          this.ring(e.x, e.y, 90, INK, 0.25);
+          this.lineBurst(e.x, e.y, 0, 12, INK, 60);
+          this.spark(e.x, e.y, 12, 360, this.colors[e.a] ?? INK, 5, 0.35);
+          this.spark(e.x, e.y, 12, 360, this.colors[e.b] ?? INK, 5, 0.35);
+          cam.addTrauma(0.18);
+          break;
         case "land":
           this.dust(e.x, e.y, e.hard ? 12 : 5, 0);
           if (e.hard) cam.addTrauma(0.15);

@@ -35,7 +35,7 @@ export function playEvents(state: State, events: GameEvent[]): void {
     switch (e.t) {
       case "hit": if (hits++ < 3) play((v) => S.hit(v, e.damage, e.fx, e.kb), { x: e.x, vary: hitVary }); break;
       case "shieldHit": play((v) => S.shieldHit(v, e.damage), { x: e.x }); break;
-      case "parry": play(S.parry, { x: e.x, vary: 0 }); break;
+      case "parry": case "clash": play(S.parry, { x: e.x, vary: 0 }); break;
       case "shieldBreak": play(S.shieldBreak, { x: e.x }); break;
       case "land": play((v) => S.land(v, e.hard), { x: e.x }); break;
       case "jump": play((v) => S.jump(v, e.double), { x: e.x }); break;

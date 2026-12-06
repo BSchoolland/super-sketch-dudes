@@ -20,15 +20,16 @@ function fight(a: string, b: string, tier: number, stage: string, seed: number, 
 }
 
 describe("CPU tiers", () => {
-  // recorded before the showman existed: two CPUs at every tier, 40 seconds or 2 stocks, seed 11 + tier
+  // recorded before the showman existed: two CPUs at every tier, 40 seconds or 2 stocks, seed 11 + tier;
+  // the three fights where attacks clash re-recorded with clashing
   const GOLDEN: [string, string, number, number, number][] = [
     ["woodstove", "rocket", 1, 2400, 1427526149], ["woodstove", "rocket", 2, 2400, 3062700235], ["woodstove", "rocket", 3, 2400, 561426419],
     ["woodstove", "rocket", 4, 2400, 2543065005], ["woodstove", "rocket", 5, 2400, 2262157452],
     ["slugbert", "wizard", 1, 2400, 1957165240], ["slugbert", "wizard", 2, 2400, 144231434], ["slugbert", "wizard", 3, 2200, 3734475923],
-    ["slugbert", "wizard", 4, 2030, 2648497385], ["slugbert", "wizard", 5, 2400, 3342277921],
+    ["slugbert", "wizard", 4, 2030, 2648497385], ["slugbert", "wizard", 5, 2400, 1131421182],
     ["lampjack", "woodstove", 1, 2400, 3496816933], ["lampjack", "woodstove", 2, 2400, 3868954586], ["lampjack", "woodstove", 3, 2400, 1547408767],
-    ["lampjack", "woodstove", 4, 2400, 890148701], ["lampjack", "woodstove", 5, 2400, 2728855740],
-    ["rocket", "wizard", 1, 2400, 3651185417], ["rocket", "wizard", 2, 2400, 2140786952], ["rocket", "wizard", 3, 2400, 1261836854],
+    ["lampjack", "woodstove", 4, 2400, 890148701], ["lampjack", "woodstove", 5, 2400, 206212650],
+    ["rocket", "wizard", 1, 2400, 3651185417], ["rocket", "wizard", 2, 2400, 2140786952], ["rocket", "wizard", 3, 2400, 2013972213],
     ["rocket", "wizard", 4, 2400, 865448336], ["rocket", "wizard", 5, 2400, 1632802535],
   ];
   it("play exactly the fights they always have", () => {
