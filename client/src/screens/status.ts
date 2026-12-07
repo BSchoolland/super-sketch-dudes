@@ -1,4 +1,4 @@
-import { FONT, inkArc, inkPath, PAPER } from "../render/paper";
+import { FONT, hatch, inkArc, inkPath, PAPER } from "../render/paper";
 import { myBounties } from "../bounties";
 import { clicked, hover, INK, label, title } from "./ui";
 
@@ -35,6 +35,20 @@ export function drawXpRing(ctx: CanvasRenderingContext2D, x: number, y: number, 
   if (share > 0) inkArc(ctx, x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, share), INK, 4, 12);
 }
 
+/** A bar in ink, hatched `share` of the way along. */
+export function drawInkBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, share: number, seed = 0): void {
+  const s = Math.max(0, Math.min(1, share));
+  if (s > 0) {
+    ctx.save();
+    inkPath(ctx, [[x, y], [x + w * s, y], [x + w * s, y + h], [x, y + h]], true, seed);
+    ctx.clip();
+    hatch(ctx, x, y, w * s, h, INK);
+    ctx.restore();
+  }
+  inkPath(ctx, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true, seed + 1);
+  ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+}
+
 let shownHeld = -1, bump = 0;
 
 /**
@@ -65,7 +79,13 @@ export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: num
   drawPencil(ctx, 0, 0, 48, 5, 2.2);
   ctx.restore();
   // something waits on the board to be claimed
-  if (b.waiting.length) label(ctx, "!", x - nw - 6, cy - 12, 30, INK, "center", 900);
+  if (b.waiting.length) {
+    // rewards wait on the board: an ink dot with how many
+    const dx = x - nw - 8, dy = cy - 24;
+    inkArc(ctx, dx, dy, 13, 0, Math.PI * 2, INK, 2, 4);
+    ctx.fillStyle = INK; ctx.fill();
+    label(ctx, String(b.waiting.reduce((n, w) => n + w.draws, 0)), dx, dy + 7, 19, PAPER, "center", 900);
+  }
   const box = { x: x - nw - 60, y: cy - 32, w: right - (x - nw - 60), h: 64 };
   if (hover(box.x, box.y, box.w, box.h)) document.body.style.cursor = "pointer";
   return { clicked: clicked(box.x, box.y, box.w, box.h) };

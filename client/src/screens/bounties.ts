@@ -1,20 +1,27 @@
 import { VIEW_H, VIEW_W } from "../render/camera";
-import { inkPath } from "../render/paper";
+import { FONT, inkPath } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { sfx } from "../audio/audio";
 import { claimWaiting, convertWaiting, myBounties, refreshBounties } from "../bounties";
 import type { BountyBoard, BountyCard, Waiting } from "../../../shared/bounties";
 import { backButton, bg, button, card, goTo, grow, hover, keyHint, label, title, type Screen, INK } from "./ui";
-import { drawPencil, drawStatus } from "./status";
+import { drawInkBar, drawLevelBadge, drawPencil, drawXpRing } from "./status";
 
-const X = VIEW_W / 2 - 420, W = 840, Y0 = 190, BOTTOM = VIEW_H - 140, FADED = "rgba(41,39,34,0.8)";
+const X = VIEW_W / 2 - 420, W = 840, Y0 = 270, BOTTOM = VIEW_H - 150, FADED = "rgba(41,39,34,0.8)";
 
 type Row = { kind: "waiting"; w: Waiting } | { kind: "bounty"; c: BountyCard };
 
-/** N pencils in a row, ending at `right`; or, for an XP-only reward, its XP. */
+/** The reward, ending at `right`: a pencil for each drawing, and its XP under them. */
 function drawReward(ctx: CanvasRenderingContext2D, draws: number, xp: number, right: number, cy: number, seed: number): void {
   if (!draws) return label(ctx, `+${xp} XP`, right, cy + 9, 26, INK, "right", 800);
-  for (let i = 0; i < draws; i++) drawPencil(ctx, right - 18 - i * 34, cy, 40, seed + i * 5, 1.8);
+  for (let i = 0; i < draws; i++) drawPencil(ctx, right - 18 - i * 34, cy - 10, 38, seed + i * 5, 1.8);
+  if (xp) label(ctx, `+${xp} XP`, right, cy + 30, 18, FADED, "right", 700);
+}
+
+/** "3h 20m" */
+function until(at: number): string {
+  const min = Math.max(1, Math.ceil((at - Date.now()) / 60_000));
+  return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h ${min % 60}m`;
 }
 
 /** A tick, hand-drawn. */
@@ -61,8 +68,8 @@ export class BountiesScreen implements Screen {
   draw(ctx: CanvasRenderingContext2D, dt: number): void {
     bg(ctx, this.t);
     title(ctx, "BOUNTIES", VIEW_W / 2, 110, 72);
-    drawStatus(ctx, VIEW_W - 50, 80, dt, { level: true });
     const b = myBounties.board;
+    if (b) this.drawHeader(ctx, b);
     if (!b) {
       label(ctx, myBounties.error ? "Couldn't load your bounties." : "…", VIEW_W / 2, 400, 34, FADED);
     } else {
@@ -73,17 +80,36 @@ export class BountiesScreen implements Screen {
         if (row.kind === "waiting") this.drawWaiting(ctx, b, row.w, y, h, selected, i);
         else this.drawBounty(ctx, row.c, y, h, selected, i);
       });
+      label(ctx, `New bounties in ${until(b.resetsAt)}`, VIEW_W / 2, BOTTOM + 40, 22, FADED, "center", 700);
     }
     if (backButton(ctx)) goTo(this.onBack());
     keyHint(ctx, "click, or up/down · Esc: back");
+  }
+
+  /** The level and its XP bar on the left; the drawings held, out of the most, on the right. */
+  private drawHeader(ctx: CanvasRenderingContext2D, b: BountyBoard): void {
+    const cy = 205, lv = b.level;
+    drawXpRing(ctx, X + 30, cy, 30, (lv.xp - lv.from) / (lv.to - lv.from));
+    drawLevelBadge(ctx, X + 30, cy, 21, lv.level);
+    label(ctx, `LEVEL ${lv.level}`, X + 76, cy - 6, 28, INK, "left", 900);
+    drawInkBar(ctx, X + 76, cy + 6, 260, 16, (lv.xp - lv.from) / (lv.to - lv.from), 5);
+    label(ctx, `${lv.xp - lv.from} / ${lv.to - lv.from} XP`, X + 348, cy + 21, 18, FADED, "left", 700);
+    ctx.font = `700 26px ${FONT}`;
+    const capW = ctx.measureText(`/ ${b.cap}`).width;
+    ctx.font = `900 56px ${FONT}`;
+    const heldW = ctx.measureText(String(b.held)).width;
+    label(ctx, `/ ${b.cap}`, X + W, cy + 20, 26, FADED, "right", 700);
+    title(ctx, String(b.held), X + W - capW - 8, cy + 20, 56, INK, "right");
+    drawPencil(ctx, X + W - capW - heldW - 44, cy, 56, 9, 2.4);
   }
 
   private drawBounty(ctx: CanvasRenderingContext2D, c: BountyCard, y: number, h: number, selected: boolean, i: number): void {
     ctx.save();
     if (c.done) ctx.globalAlpha = 0.45;
     card(ctx, X, y, W, h, INK, selected);
-    title(ctx, c.text.toUpperCase(), VIEW_W / 2, y + h * 0.48, 36, INK, "center", W - 300);
-    label(ctx, `${c.progress} / ${c.count}`, VIEW_W / 2, y + h * 0.82, grow(21, 11), selected ? INK : FADED, "center", 700);
+    title(ctx, c.text.toUpperCase(), VIEW_W / 2, y + h * 0.44, 34, INK, "center", W - 320);
+    drawInkBar(ctx, VIEW_W / 2 - 150, y + h * 0.62, 300, 14, c.progress / c.count, 20 + i);
+    label(ctx, `${c.progress} / ${c.count}`, VIEW_W / 2 + 165, y + h * 0.62 + 13, grow(20, 11), selected ? INK : FADED, "left", 700);
     drawReward(ctx, c.reward.draws ?? 0, c.reward.xp ?? 0, X + W - 30, y + h / 2, 30 + i * 10);
     ctx.restore();
     if (c.done) tick(ctx, X + 50, y + h / 2, 60 + i);
