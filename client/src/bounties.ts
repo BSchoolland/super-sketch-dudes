@@ -41,3 +41,18 @@ export function reportMatch(trace: string, kind: MatchReport["kind"], cfg: Match
     (error: unknown) => console.error("match report failed", error),
   );
 }
+
+async function onWaiting(id: string, act: "claim" | "convert"): Promise<void> {
+  try {
+    myBounties.board = await api<BountyBoard>(`/bounties/waiting/${encodeURIComponent(id)}/${act}`, { method: "POST" });
+    if (act === "claim") void refreshLibrary();
+  } catch (error) {
+    myBounties.error = error instanceof Error ? error.message : String(error);
+    console.error(`bounty ${act} failed`, error);
+    await refreshBounties();
+  }
+}
+/** A waiting reward into the pile, as much as fits. */
+export const claimWaiting = (id: string): Promise<void> => onWaiting(id, "claim");
+/** A waiting reward turned into XP. */
+export const convertWaiting = (id: string): Promise<void> => onWaiting(id, "convert");

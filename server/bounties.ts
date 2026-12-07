@@ -1,33 +1,49 @@
 import fs from "node:fs";
 import path from "node:path";
 import type express from "express";
-import { TIERS, progressOf, type BountyBoard, type BountyDef, type LevelStanding, type MatchFacts, type MatchReport, type Payout, type Reward } from "../shared/bounties";
+import { TIERS, progressOf, type BountyBoard, type BountyDef, type LevelStanding, type MatchFacts, type MatchReport, type Payout, type Reward, type Waiting } from "../shared/bounties";
 import { isGuest, type Player } from "../shared/account";
 import { TRACE_RE } from "../shared/wide";
-import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, LEVELS, MATCH_XP } from "./progression";
+import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, DAILY_GIFT, DRAWING_CAP, LEVELS, MATCH_XP, XP_PER_DRAWING } from "./progression";
 import { findCharacter, starterIds } from "./library";
 import { playerOf } from "./auth";
 
 /**
- * Each player's bounties and XP: bounties dealt from the pool at the first look each day, both moved along by the
- * matches their client reports, and paid out as earned characters (spent through server/budget.ts) and levels. Kept
- * in <data>/bounties.json; every deal, completion, level-up and spend is a line in <data>/bounties.jsonl.
+ * Each player's drawings, bounties and XP. The first look each day gives the day's gift and deals bounties from the
+ * pool; the matches their client reports move bounties and XP along; rewards and levels add drawings to the pile, up
+ * to DRAWING_CAP, and what doesn't fit waits to be claimed or turned into XP (at the day's end, by itself). Drawings are
+ * spent through server/budget.ts. Kept in <data>/bounties.json; every gift, deal, completion, level-up, claim,
+ * conversion and spend is a line in <data>/bounties.jsonl.
  */
 
 interface Held { id: string; progress: number; done: boolean }
 interface PlayerBounties {
-  /** The day (YYYY-MM-DD in BOUNTY_RULES.timeZone) `cards` were dealt for. */
+  /** The day (YYYY-MM-DD in BOUNTY_RULES.timeZone) `cards` were dealt and the gift given for. */
   day: string;
   cards: Held[];
-  earned: number;
+  /** Drawings held, at most DRAWING_CAP. */
+  held: number;
+  waiting: Waiting[];
   /** XP in all, kept across days. */
   xp: number;
   /** Matches already counted today. */
   matches: string[];
+  /** Numbers waiting drawings' ids. */
+  seq: number;
 }
 
 type Rules = typeof BOUNTY_RULES;
-type Log = { t: number; player: string; what: "dealt"; ids: string[]; draws: number } | { t: number; player: string; what: "done"; id: string; reward: Reward } | { t: number; player: string; what: "level"; level: number; reward: Reward } | { t: number; player: string; what: "spent"; earnedLeft: number } | { t: number; player: string; what: "kept"; from: number; kept: number };
+type Log = { t: number; player: string } & (
+  | { what: "dealt"; ids: string[]; draws: number }
+  | { what: "gift"; draws: number }
+  | { what: "done"; id: string; reward: Reward }
+  | { what: "level"; level: number; reward: Reward }
+  | { what: "waiting"; from: string; draws: number }
+  | { what: "claimed"; from: string; draws: number }
+  | { what: "converted"; from: string; draws: number; xp: number; auto: boolean }
+  | { what: "spent"; held: number }
+  | { what: "refilled" }
+);
 
 /** A match shorter than this (frames at 60 a second) doesn't count. */
 export const MIN_MATCH_FRAMES = 10 * 60;
@@ -119,46 +135,116 @@ function offsetAt(t: number, timeZone: string): number {
 
 const defOf = (id: string): BountyDef | undefined => BOUNTY_POOL.find((b) => b.id === id);
 
-/** The player's bounties for today: dealt now if they haven't been, and yesterday's earned ones cut to what's kept. */
+/** The player's day: on the first look of a new one, yesterday's waiting drawings turn into XP, bounties are dealt and the gift is given. */
 function today(playerId: string, now: number): PlayerBounties {
   const day = dayOf(now).key;
-  let b = byPlayer.get(playerId);
-  if (b?.day === day) return b;
-  const earned = Math.min(b?.earned ?? 0, BOUNTY_RULES.keepEarned);
-  if (b && b.earned !== earned) log({ t: now, player: playerId, what: "kept", from: b.earned, kept: earned });
-  const dealt = deal(BOUNTY_POOL, BOUNTY_RULES);
-  b = { day, cards: dealt.map((d) => ({ id: d.id, progress: 0, done: false })), earned, xp: b?.xp ?? 0, matches: [] };
+  const was = byPlayer.get(playerId);
+  if (was?.day === day) return was;
+  const b: PlayerBounties = { day, cards: [], held: was?.held ?? 0, waiting: [], xp: was?.xp ?? 0, matches: [], seq: was?.seq ?? 0 };
   byPlayer.set(playerId, b);
+  for (const w of was?.waiting ?? []) convert(b, playerId, w, now, true);
+  const dealt = deal(BOUNTY_POOL, BOUNTY_RULES);
+  b.cards = dealt.map((d) => ({ id: d.id, progress: 0, done: false }));
   log({ t: now, player: playerId, what: "dealt", ids: dealt.map((d) => d.id), draws: dealt.reduce((n, d) => n + drawsOf(d.reward), 0) });
+  const gift = giftFor(playerId);
+  log({ t: now, player: playerId, what: "gift", draws: gift });
+  payDraws(b, playerId, gift, "Showed up today", now);
   save();
   return b;
+}
+const giftFor = (playerId: string): number => (isGuest(playerId) ? DAILY_GIFT.guest : DAILY_GIFT.player);
+
+/** Drawings into the pile, as many as fit; the rest wait. */
+function payDraws(b: PlayerBounties, playerId: string, draws: number, from: string, now: number, pay?: Payout): void {
+  const fit = Math.min(draws, DRAWING_CAP - b.held);
+  b.held += fit;
+  if (pay) pay.draws += fit;
+  if (draws > fit) {
+    b.waiting.push({ id: `w${++b.seq}`, from, draws: draws - fit });
+    if (pay) pay.waiting += draws - fit;
+    log({ t: now, player: playerId, what: "waiting", from, draws: draws - fit });
+  }
+}
+
+/** XP, and what every level it reaches pays (a level's own XP can reach the next one). */
+function addXp(b: PlayerBounties, playerId: string, xp: number, now: number, pay?: Payout): void {
+  const before = levelOf(b.xp).level;
+  b.xp += xp;
+  if (pay) pay.xp += xp;
+  for (let n = before + 1; n <= levelOf(b.xp).level; n++) {
+    const reward = rewardFor(n);
+    pay?.levels.push({ level: n, reward });
+    log({ t: now, player: playerId, what: "level", level: n, reward });
+    if (reward.draws) payDraws(b, playerId, reward.draws, `Level ${n}`, now, pay);
+    if (reward.xp) { b.xp += reward.xp; if (pay) pay.xp += reward.xp; }
+  }
+}
+
+function convert(b: PlayerBounties, playerId: string, w: Waiting, now: number, auto: boolean): void {
+  b.waiting = b.waiting.filter((x) => x !== w);
+  const xp = w.draws * XP_PER_DRAWING;
+  log({ t: now, player: playerId, what: "converted", from: w.from, draws: w.draws, xp, auto });
+  addXp(b, playerId, xp, now);
 }
 
 export function boardOf(playerId: string, now = Date.now()): BountyBoard {
   const b = today(playerId, now);
   return {
+    held: b.held, cap: DRAWING_CAP, gift: giftFor(playerId),
     cards: b.cards.flatMap((c) => {
       const d = defOf(c.id);
       // a bounty taken out of the pool mid-day leaves the board
       return d ? [{ id: d.id, tier: d.tier, text: d.text, reward: d.reward, progress: Math.min(c.progress, d.goal.count), count: d.goal.count, done: c.done }] : [];
     }),
+    waiting: b.waiting,
     level: levelOf(b.xp),
-    earned: b.earned,
+    xpPerDrawing: XP_PER_DRAWING,
     resetsAt: dayOf(now).end,
-    keepEarned: BOUNTY_RULES.keepEarned,
   };
 }
 
-/** Earned characters the player holds now. */
-export const earnedOf = (playerId: string, now = Date.now()): number => today(playerId, now).earned;
+/** Drawings the player holds now. */
+export const heldOf = (playerId: string, now = Date.now()): number => today(playerId, now).held;
 
-/** One earned character paid for a drawing. */
-export function spendEarned(playerId: string, now = Date.now()): void {
+/** One drawing spent on a character. */
+export function spendDrawing(playerId: string, now = Date.now()): void {
   const b = today(playerId, now);
-  if (b.earned < 1) throw new Error(`${playerId} spent an earned character they don't have`);
-  b.earned--;
-  log({ t: now, player: playerId, what: "spent", earnedLeft: b.earned });
+  if (b.held < 1) throw new Error(`${playerId} spent a drawing they don't have`);
+  b.held--;
+  log({ t: now, player: playerId, what: "spent", held: b.held });
   save();
+}
+
+/** Staff fill their pile to the cap, to try things. */
+export function refillDrawings(playerId: string, now = Date.now()): void {
+  today(playerId, now).held = DRAWING_CAP;
+  log({ t: now, player: playerId, what: "refilled" });
+  save();
+}
+
+/** Waiting drawings into the pile, as many as fit now. A string is why none could be. */
+export function claimWaiting(playerId: string, id: string, now = Date.now()): string | null {
+  const b = today(playerId, now);
+  const w = b.waiting.find((x) => x.id === id);
+  if (!w) return "nothing like that is waiting";
+  const fit = Math.min(w.draws, DRAWING_CAP - b.held);
+  if (!fit) return `you're holding ${DRAWING_CAP}, the most you can: draw one first`;
+  b.held += fit;
+  w.draws -= fit;
+  if (!w.draws) b.waiting = b.waiting.filter((x) => x !== w);
+  log({ t: now, player: playerId, what: "claimed", from: w.from, draws: fit });
+  save();
+  return null;
+}
+
+/** Waiting drawings turned into XP now. */
+export function convertWaiting(playerId: string, id: string, now = Date.now()): string | null {
+  const b = today(playerId, now);
+  const w = b.waiting.find((x) => x.id === id);
+  if (!w) return "nothing like that is waiting";
+  convert(b, playerId, w, now, false);
+  save();
+  return null;
 }
 
 /** What a reported match was for the reporting player, or why it doesn't count. */
@@ -201,43 +287,35 @@ export function countMatch(playerId: string, trace: string, facts: MatchFacts, n
   if (b.matches.includes(trace)) return "already counted";
   if (b.matches.length >= MATCHES_PER_DAY) return "enough matches counted today";
   b.matches.push(trace);
-  const pay: Payout = { xp: 0, draws: 0, bounties: [], levels: [] };
-  const take = (r: Reward): void => { pay.xp += r.xp ?? 0; pay.draws += r.draws ?? 0; };
-  take({ xp: MATCH_XP.played + (facts.won ? MATCH_XP.won : 0) });
+  const pay: Payout = { xp: 0, draws: 0, waiting: 0, bounties: [], levels: [] };
+  let xp = MATCH_XP.played + (facts.won ? MATCH_XP.won : 0);
   for (const c of b.cards) {
     const d = defOf(c.id);
     if (!d || c.done) continue;
     c.progress += progressOf(d.goal, facts);
-    if (c.progress >= d.goal.count) {
-      c.done = true;
-      take(d.reward);
-      pay.bounties.push({ id: d.id, text: d.text, reward: d.reward });
-      log({ t: now, player: playerId, what: "done", id: d.id, reward: d.reward });
-    }
+    if (c.progress < d.goal.count) continue;
+    c.done = true;
+    pay.bounties.push({ id: d.id, text: d.text, reward: d.reward });
+    log({ t: now, player: playerId, what: "done", id: d.id, reward: d.reward });
+    if (d.reward.draws) payDraws(b, playerId, d.reward.draws, d.text, now, pay);
+    xp += d.reward.xp ?? 0;
   }
-  // a level's own XP can reach the next one
-  const before = levelOf(b.xp).level;
-  b.xp += pay.xp;
-  for (let n = before + 1; n <= levelOf(b.xp).level; n++) {
-    const reward = rewardFor(n);
-    pay.levels.push({ level: n, reward });
-    take(reward);
-    if (reward.xp) b.xp += reward.xp;
-    log({ t: now, player: playerId, what: "level", level: n, reward });
-  }
-  b.earned += pay.draws;
+  addXp(b, playerId, xp, now, pay);
   save();
   return pay;
 }
 
-/** A guest signed in: what they earned goes with them (the account's own bounties for today stay as they are). */
+/** A guest signed in: their drawings, waiting ones and XP go with them (the account's bounties for today stay as they are). */
 export function moveBounties(from: string, to: string, now = Date.now()): void {
   const g = byPlayer.get(from);
   if (!g) return;
   byPlayer.delete(from);
   const into = today(to, now);
-  if (g.day === dayOf(now).key) into.earned += g.earned;
-  into.xp += g.xp;
+  // a guest's leftover from an earlier day was never converted: it is now
+  if (g.day !== dayOf(now).key) for (const w of g.waiting) addXp(g, from, w.draws * XP_PER_DRAWING, now);
+  else for (const w of g.waiting) into.waiting.push({ ...w, id: `w${++into.seq}` });
+  payDraws(into, to, g.held, "Your drawings as a guest", now);
+  addXp(into, to, g.xp, now);
   save();
 }
 export function forgetBounties(playerId: string): void {
@@ -276,7 +354,18 @@ export function attachBounties(api: express.Router): void {
     const event = res.locals.event as { set(k: string, v: unknown): unknown } | undefined;
     const facts = factsOf(player.id, report, ownerOf);
     const counted = typeof facts === "string" ? facts : countMatch(player.id, report.trace, facts);
-    event?.set("bounties", { trace: report.trace, guest: isGuest(player.id), ...(typeof counted === "string" ? { skipped: counted } : { xp: counted.xp, draws: counted.draws, done: counted.bounties.map((d) => d.id), levels: counted.levels.map((l) => l.level) }) });
+    event?.set("bounties", { trace: report.trace, guest: isGuest(player.id), ...(typeof counted === "string" ? { skipped: counted } : { xp: counted.xp, draws: counted.draws, waiting: counted.waiting, done: counted.bounties.map((d) => d.id), levels: counted.levels.map((l) => l.level) }) });
     res.json({ payout: typeof counted === "string" ? null : counted, skipped: typeof counted === "string" ? counted : null, board: boardOf(player.id) });
   });
+
+  // a waiting reward: into the pile (as much as fits), or turned into XP
+  for (const [route, act] of [["claim", claimWaiting], ["convert", convertWaiting]] as const) {
+    api.post(`/bounties/waiting/:id/${route}`, (req, res) => {
+      const player = playerOf(req);
+      if (!player) return res.status(401).json({ error: "not signed in" });
+      const why = act(player.id, req.params.id);
+      if (why) return res.status(409).json({ error: why, board: boardOf(player.id) });
+      res.json(boardOf(player.id));
+    });
+  }
 }

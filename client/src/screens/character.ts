@@ -1,4 +1,5 @@
 import { inkRect, PENCIL } from "../render/paper";
+import { DAILY_GIFT } from "../../../server/progression";
 import type { ForgeStanding, LibraryEntry } from "../../../shared/account";
 import { myLibrary } from "../fighters";
 import { INK, title } from "./ui";
@@ -97,12 +98,12 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
   const rest = r?.kind === "paused" ? r.reason : r?.kind === "week" ? `They're back ${forgeOpens(r.until)}.` : "";
   const restShort = offline ? "the forge is taking a break" : r?.kind === "week" ? `new characters are paused until ${forgeOpens(r.until)}` : "new characters are paused";
   const yours = st.waiting === 1 ? "Your drawing is" : "Your drawings are";
-  const signIn = `Sign in and you get ${characters(st.perPlayerPerDay)} free every day.`;
+  const signIn = `Sign in and you get ${DAILY_GIFT.player} drawings every day.`;
   switch (st.wall) {
-    case "day": return {
-      title: "THAT'S TODAY'S CHARACTERS", blocked: true,
-      text: `You've made today's ${st.allowance === 1 ? "free one" : `${st.allowance} free ones`}. Finish BOUNTIES to earn more${st.moreAt ? `, or come back in ${soon(st.moreAt)} for new free ones` : ""}.`,
-      short: "finish bounties to earn more",
+    case "empty": return {
+      title: "OUT OF DRAWINGS", blocked: true,
+      text: `Finish BOUNTIES to earn more${st.moreAt ? `, or come back in ${soon(st.moreAt)} for ${st.kind === "guest" ? DAILY_GIFT.guest : DAILY_GIFT.player} more` : ""}.`,
+      short: "out of drawings: bounties earn more",
     };
     case "network": return { title: "SIGN IN FOR MORE", text: `Guests here have made today's characters. ${signIn}`, short: "sign in to draw more", blocked: true };
     case "waiting": return {
@@ -116,7 +117,7 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
     title: restTitle, short: restShort, blocked: false,
     text: offline ? "Draw one now: it's saved and will be made when the forge is back." : `${rest} Draw one now and it'll be created ${r.kind === "week" ? "then" : "when they're back"}.`,
   };
-  const left = st.earned ? `${st.freeLeft} free + ${st.earned} earned left` : `${characters(st.freeLeft)} left today`;
+  const left = `${st.left} drawing${st.left === 1 ? "" : "s"} left`;
   return { title: null, text: left, short: left, blocked: false };
 }
 

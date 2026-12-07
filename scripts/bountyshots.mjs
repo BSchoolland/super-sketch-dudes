@@ -31,7 +31,14 @@ async function up(url, what) {
   throw new Error(`${what} never came up at ${url}\n${children.map((c) => c.log()).join("\n").slice(-3000)}`);
 }
 
-fs.writeFileSync(path.join(data, "forge-budget.json"), JSON.stringify({ perWeek: 250, weekStartsAt: new Date(Date.now() - 3_600_000).toISOString(), paused: null, perPlayerPerDay: 3, waitingPerPlayer: 1, guest: { perDay: 1, perIpPerDay: 3 } }));
+fs.writeFileSync(path.join(data, "forge-budget.json"), JSON.stringify({ perWeek: 250, weekStartsAt: new Date(Date.now() - 3_600_000).toISOString(), paused: null, waitingPerPlayer: 1, guest: { perIpPerDay: 3 } }));
+// Ben has played today already: 12 drawings, level 4, a fixed deal partly done; the next battles fill the pile and a reward waits
+const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now());
+const card = (id, progress = 0) => ({ id, progress, done: false });
+fs.writeFileSync(path.join(data, "bounties.json"), JSON.stringify({ "dev-ben": {
+  day, held: 12, waiting: [], xp: 240, matches: [], seq: 0,
+  cards: [card("play-2", 1), card("ko-3", 1), card("win-cpu-3", 1), card("play-5", 2), card("win-8", 2), card("win-online-3")],
+} }));
 
 let browser;
 try {
@@ -68,7 +75,7 @@ try {
     ui.goTo(new b.BountiesScreen(() => flow.menus().title()));
   });
   await openBounties();
-  await shot("2-bounties-fresh", 1500);
+  await shot("2-bounties-before", 1500);
 
   // a session's worth of battles against the CPU: some won, a few KOs each
   const report = (i, won) => page.evaluate(async ([i, won]) => {
@@ -79,9 +86,9 @@ try {
     }) });
     return r.json();
   }, [i, won]);
-  for (let i = 0; i < 4; i++) await report(i, i !== 2);
+  for (let i = 0; i < 2; i++) await report(i, true);
   await openBounties();
-  await shot("3-bounties-progress", 1500);
+  await shot("3-bounties-waiting", 1500);
 
   // one more battle, played for real up to its end, which is forced: the result screen shows what it paid
   await go(async () => {

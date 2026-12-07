@@ -72,19 +72,19 @@ describe("the forge watch", () => {
 
 describe("the forge standing while the worker is offline", () => {
   it("rests, saying it's offline, and still takes a player's drawing", () => {
-    const st = standing(who("dev-a"), "", [], A, A - 10 * MIN, DAY, 0, budget());
-    expect(st).toMatchObject({ resting: { kind: "offline" }, wall: null, left: 3 });
-    expect(admit(st)).toEqual({ allowance: "player", paid: "free" });
-    const waiting = standing(who("dev-a"), "", [{ owner: "dev-a", status: "queued", createdAt: A, claims: [], allowance: "player", ipKey: null }], A, A - 10 * MIN, DAY, 0, budget());
+    const st = standing(who("dev-a"), "", [], A, A - 10 * MIN, 1, DAY, budget());
+    expect(st).toMatchObject({ resting: { kind: "offline" }, wall: null, left: 1 });
+    expect(admit(st)).toEqual({ allowance: "player" });
+    const waiting = standing(who("dev-a"), "", [{ owner: "dev-a", status: "queued", createdAt: A, claims: [], allowance: "player", ipKey: null }], A, A - 10 * MIN, 1, DAY, budget());
     expect(waiting).toMatchObject({ resting: { kind: "offline" }, wall: "waiting", waiting: 1 });
     expect(admit(waiting)).toEqual({ refused: "the forge is taking a break and your drawing is already saved for when it's back" });
   });
 
   it("gives Ben's pause first, then the outage, then the spent week", () => {
     const spent = Array.from({ length: 5 }, (_, i) => ({ owner: "dev-x", status: "done" as const, createdAt: A - i * MIN, claims: [A - i * MIN], allowance: "player" as const, ipKey: null }));
-    expect(standing(who("dev-a"), "", [], A, A - 10 * MIN, DAY, 0, budget({ paused: "tune-up" })).resting).toEqual({ kind: "paused", reason: "tune-up" });
-    expect(standing(who("dev-a"), "", spent, A, A - 10 * MIN, DAY, 0, budget({ perWeek: 5 })).resting).toEqual({ kind: "offline" });
-    expect(standing(who("dev-a"), "", spent, A, null, DAY, 0, budget({ perWeek: 5 })).resting).toMatchObject({ kind: "week" });
+    expect(standing(who("dev-a"), "", [], A, A - 10 * MIN, 1, DAY, budget({ paused: "tune-up" })).resting).toEqual({ kind: "paused", reason: "tune-up" });
+    expect(standing(who("dev-a"), "", spent, A, A - 10 * MIN, 1, DAY, budget({ perWeek: 5 })).resting).toEqual({ kind: "offline" });
+    expect(standing(who("dev-a"), "", spent, A, null, 1, DAY, budget({ perWeek: 5 })).resting).toMatchObject({ kind: "week" });
   });
 });
 

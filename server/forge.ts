@@ -13,8 +13,8 @@ import { finish, openEvent } from "./events";
 import type { WideEvent } from "../shared/wide";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
-import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob, type Paid } from "./budget";
-import { dayOf, earnedOf } from "./bounties";
+import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob } from "./budget";
+import { dayOf, heldOf } from "./bounties";
 import { checkForge, initForgeWatch, workerOfflineSince, workerPolled, type Alert } from "./forge-watch";
 import type { ForgeStanding } from "../shared/account";
 import { forgetStrokes, storeStrokes } from "./strokes";
@@ -177,7 +177,7 @@ function nextFairJob(): ForgeJob | null {
 
 /** Where a player stands with the forge budget; `ip` is their address (the per-network cap on guests). */
 export function standingOf(player: Player, ip: string, now = Date.now()): ForgeStanding {
-  return standing(player, ip, [...jobs.values()], now, workerOfflineSince(now), dayOf(now), earnedOf(player.id, now));
+  return standing(player, ip, [...jobs.values()], now, workerOfflineSince(now), heldOf(player.id, now), dayOf(now));
 }
 
 /**
@@ -203,13 +203,13 @@ export function retryJob(player: Player | null, fighterId: string, parent: strin
  * as "queued". Strokes that can't be kept don't stop the character. `parent` is the trace the job came from: the
  * creator's request.
  */
-export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; paid: Paid; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): ForgeJob {
+export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): ForgeJob {
   const drawingPath = path.join(genDir, "drawings", `${spec.fighterId}.png`);
   fs.mkdirSync(path.dirname(drawingPath), { recursive: true });
   fs.writeFileSync(drawingPath, spec.png);
   const job: ForgeJob = {
     id: crypto.randomBytes(6).toString("hex"), fighterId: spec.fighterId, owner: spec.player.id, playerName: spec.player.name,
-    drawingPath, status: "queued", stage: "waiting in line", stageAt: Date.now(), error: null, claimedAt: 0, attempts: 0, claims: [], allowance: spec.allowance, paid: spec.paid,
+    drawingPath, status: "queued", stage: "waiting in line", stageAt: Date.now(), error: null, claimedAt: 0, attempts: 0, claims: [], allowance: spec.allowance,
     ipKey: spec.allowance === "guest" ? ipKeyOf(spec.ip) : null, blocked: false, retries: 0, origin: spec.origin, hint: spec.hint ?? null, public: spec.public, createdAt: Date.now(), moderation: null, result: null,
   };
   jobs.set(job.id, job);

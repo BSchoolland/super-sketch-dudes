@@ -1,7 +1,8 @@
 /**
- * Bounties and levels. Each day a player is dealt a few bounties (server/progression.ts holds every one that can be
- * dealt); each one done pays new characters on top of the day's free ones (server/budget.ts), XP, or both. Every
- * finished match pays XP too, and each level reached pays its own reward. Shared so the client can word them.
+ * Drawings, bounties and levels. A player holds a pile of drawings (new characters they may send to the forge), up to
+ * a cap. Each day they play, they're given a few, and dealt a few bounties (server/progression.ts holds every one that
+ * can be dealt) that pay drawings, XP or both. Every finished match pays XP too, and each level reached pays its own
+ * reward. Drawings that don't fit wait to be claimed, or turn into XP. Shared so the client can word them.
  */
 
 export const TIERS = ["easy", "medium", "hard"] as const;
@@ -62,16 +63,29 @@ export interface LevelStanding {
   next: Reward;
 }
 
-/** A player's bounties today, their level and what they've earned. */
+/** Drawings a reward paid that didn't fit under the cap: claimed once there's room, or turned into XP. */
+export interface Waiting {
+  id: string;
+  /** What paid them: "Showed up today", a bounty's text, "Level 4". */
+  from: string;
+  draws: number;
+}
+
+/** A player's drawings, today's bounties and their level. */
 export interface BountyBoard {
+  /** Drawings they hold. */
+  held: number;
+  /** The most they can hold. */
+  cap: number;
+  /** Drawings showing up each day gives them. */
+  gift: number;
   cards: BountyCard[];
+  waiting: Waiting[];
   level: LevelStanding;
-  /** Earned characters not yet spent. */
-  earned: number;
-  /** When today's bounties end and new ones are dealt (and the day's free characters come back), epoch ms. */
+  /** XP a waiting drawing turns into. */
+  xpPerDrawing: number;
+  /** When today's bounties end (waiting drawings turn into XP) and tomorrow's gift is due, epoch ms. */
   resetsAt: number;
-  /** Earned characters kept past the day's end, at most. */
-  keepEarned: number;
 }
 
 /** What a client tells the server about a match it finished (POST /bounties/match). */
@@ -116,7 +130,10 @@ export function progressOf(goal: BountyGoal, m: MatchFacts): number {
 /** What a match, a finished bounty or a level-up gave the player, for the result screen. */
 export interface Payout {
   xp: number;
+  /** Drawings it added to the pile. */
   draws: number;
+  /** Drawings it paid that didn't fit: they wait on the board. */
+  waiting: number;
   /** Bounties it finished. */
   bounties: { id: string; text: string; reward: Reward }[];
   /** Levels it reached, each with what it paid. */

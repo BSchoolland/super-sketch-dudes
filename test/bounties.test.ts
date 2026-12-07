@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { boardOf, checkLevels, checkPool, countMatch, dayOf, deal, earnedOf, factsOf, levelOf, loadBounties, moveBounties, spendEarned } from "../server/bounties";
-import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, LEVELS } from "../server/progression";
+import { boardOf, checkLevels, checkPool, claimWaiting, convertWaiting, countMatch, dayOf, deal, factsOf, heldOf, levelOf, loadBounties, moveBounties, refillDrawings, spendDrawing } from "../server/bounties";
+import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, DAILY_GIFT, DRAWING_CAP, LEVELS, XP_PER_DRAWING } from "../server/progression";
 import { progressOf, type MatchFacts, type MatchReport } from "../shared/bounties";
 
 const facts = (over: Partial<MatchFacts> = {}): MatchFacts => ({ won: true, kos: 2, online: false, cpu: true, using: "house", againstCommunity: false, ...over });
@@ -62,51 +62,73 @@ describe("a reported match", () => {
   });
 });
 
-describe("a player's bounties and levels", () => {
+describe("a player's drawings, bounties and levels", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-"));
   loadBounties(dir);
-  const noon = Date.parse("2026-12-06T18:00:00Z");
+  const noon = Date.parse("2026-12-06T18:00:00Z"), tomorrow = noon + 86_400_000;
+  const big = facts({ kos: 30, online: true, using: "own", againstCommunity: true });
+  const logged = (player: string) => fs.readFileSync(path.join(dir, "bounties.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.player === player);
 
-  it("deals at the first look of the day and keeps the deal all day", () => {
+  it("gives the day's drawings and deals the bounties at the first look of the day, once", () => {
     const first = boardOf("p-a", noon);
+    expect(first).toMatchObject({ held: DAILY_GIFT.player, cap: DRAWING_CAP, gift: DAILY_GIFT.player, waiting: [] });
     expect(first.cards).toHaveLength(6);
-    expect(boardOf("p-a", noon + 3_600_000).cards.map((c) => c.id)).toEqual(first.cards.map((c) => c.id));
+    const later = boardOf("p-a", noon + 3_600_000);
+    expect(later.cards.map((c) => c.id)).toEqual(first.cards.map((c) => c.id));
+    expect(later.held).toBe(DAILY_GIFT.player);
     expect(first.resetsAt).toBe(Date.parse("2026-12-07T06:00:00Z"));
     expect(first.level).toMatchObject({ level: 1, xp: 0, from: 0, to: LEVELS[0].xp });
+    expect(heldOf("guest-a", noon)).toBe(DAILY_GIFT.guest);
+    // drawings are kept: tomorrow's gift is on top of today's
+    spendDrawing("p-a", noon);
+    expect(heldOf("p-a", tomorrow)).toBe(2 * DAILY_GIFT.player - 1);
   });
 
   it("pays XP for every match, bounties and levels at once, and counts a match once", () => {
-    const pay = countMatch("p-b", "m-1", facts({ kos: 30, online: true, using: "own", againstCommunity: true }), noon);
+    const pay = countMatch("p-b", "m-1", big, noon);
     if (typeof pay === "string") throw new Error(pay);
     expect(pay.xp).toBeGreaterThanOrEqual(25);
     expect(pay.bounties.length).toBeGreaterThan(0);
-    expect(earnedOf("p-b", noon)).toBe(pay.draws);
+    expect(heldOf("p-b", noon)).toBe(DAILY_GIFT.player + pay.draws);
     expect(countMatch("p-b", "m-1", facts(), noon)).toBe("already counted");
-    // the XP of a few more reaches level 2, which pays too
     const levels = [pay, ...[2, 3, 4].map((i) => countMatch("p-b", `m-${i}`, facts(), noon))].flatMap((p) => (typeof p === "string" ? [] : p.levels.map((l) => l.level)));
     expect(levels[0]).toBe(2);
     expect(boardOf("p-b", noon).level.level).toBe(levels[levels.length - 1]);
-    const lines = fs.readFileSync(path.join(dir, "bounties.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    expect(lines.filter((l) => l.player === "p-b").map((l) => l.what)).toEqual(expect.arrayContaining(["dealt", "done", "level"]));
+    expect(logged("p-b").map((l) => l.what)).toEqual(expect.arrayContaining(["gift", "dealt", "done", "level"]));
   });
 
-  it("keeps only so many earned characters into the next day, and XP for good", () => {
-    for (let i = 0; i < 8; i++) countMatch("p-c", `m-${i}`, facts({ kos: 30, online: true, using: "own", againstCommunity: true }), noon);
+  it("never holds more than the cap: the rest waits, to claim once there's room or turn into XP", () => {
+    refillDrawings("p-c", noon);
+    for (let i = 0; i < 8; i++) countMatch("p-c", `m-${i}`, big, noon);
+    const b = boardOf("p-c", noon);
+    expect(b.held).toBe(DRAWING_CAP);
+    expect(b.waiting.length).toBeGreaterThan(1);
+    const [first, second] = b.waiting;
+    expect(claimWaiting("p-c", first.id, noon)).toMatch(/most you can/);
+    spendDrawing("p-c", noon);
+    expect(claimWaiting("p-c", first.id, noon)).toBeNull();
+    expect(heldOf("p-c", noon)).toBe(DRAWING_CAP);
     const xp = boardOf("p-c", noon).level.xp;
-    expect(earnedOf("p-c", noon)).toBeGreaterThan(BOUNTY_RULES.keepEarned);
-    const tomorrow = noon + 86_400_000;
-    expect(earnedOf("p-c", tomorrow)).toBe(BOUNTY_RULES.keepEarned);
-    expect(boardOf("p-c", tomorrow).level.xp).toBe(xp);
-    spendEarned("p-c", tomorrow);
-    expect(earnedOf("p-c", tomorrow)).toBe(BOUNTY_RULES.keepEarned - 1);
+    expect(convertWaiting("p-c", second.id, noon)).toBeNull();
+    expect(boardOf("p-c", noon).level.xp).toBeGreaterThanOrEqual(xp + second.draws * XP_PER_DRAWING);
+    expect(boardOf("p-c", noon).waiting.find((w) => w.id === second.id)).toBeUndefined();
+    // what's still waiting at midnight turns into XP by itself, and a full pile gets tomorrow's gift as waiting too
+    const left = boardOf("p-c", noon);
+    const next = boardOf("p-c", tomorrow);
+    expect(next.level.xp).toBeGreaterThanOrEqual(left.level.xp + left.waiting.reduce((n, w) => n + w.draws, 0) * XP_PER_DRAWING);
+    expect(next.waiting).toContainEqual(expect.objectContaining({ from: "Showed up today", draws: DAILY_GIFT.player }));
+    expect(next.held).toBe(DRAWING_CAP);
+    expect(logged("p-c").filter((l) => l.what === "converted").some((l) => l.auto)).toBe(true);
   });
 
-  it("moves a guest's earnings and XP to the account they sign in as", () => {
+  it("moves a guest's drawings and XP to the account they sign in as", () => {
     countMatch("guest-z", "m-1", facts({ kos: 30 }), noon);
     const g = boardOf("guest-z", noon);
     const before = boardOf("p-d", noon);
     moveBounties("guest-z", "p-d", noon);
-    expect(boardOf("p-d", noon)).toMatchObject({ earned: before.earned + g.earned, level: { xp: before.level.xp + g.level.xp } });
+    // the guest's XP can reach the account a level, which pays drawings too
+    expect(boardOf("p-d", noon).held).toBeGreaterThanOrEqual(before.held + g.held);
+    expect(boardOf("p-d", noon).level.xp).toBeGreaterThanOrEqual(before.level.xp + g.level.xp);
   });
 
   it("climbs levels past the table at a steady step", () => {

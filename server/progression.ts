@@ -1,19 +1,24 @@
 import type { BountyDef, BountyTier, Reward } from "../shared/bounties";
 
 /**
- * Bounties, XP and levels: every number a player earns by playing. Edit freely. A bounty's `id` keeps the progress of
+ * Drawings, bounties, XP and levels: every number a player earns by playing. Edit freely. A bounty's `id` keeps the progress of
  * players who hold it today, so give a changed bounty a new id. `npm test` checks all of it (test/bounties.test.ts).
  */
 export const BOUNTY_RULES = {
   /** How many of each tier a player is dealt a day. */
   deal: { easy: 2, medium: 2, hard: 2 } satisfies Record<BountyTier, number>,
-  /** The day's bounties together pay between these many characters: the deal is redrawn until they do. */
+  /** The day's bounties together pay between these many drawings: the deal is redrawn until they do. */
   drawRange: [8, 12] as [number, number],
-  /** Earned characters a player keeps past the day's end; the rest are gone. */
-  keepEarned: 3,
-  /** The day starts at midnight here: bounties are dealt and free characters come back. */
+  /** The day starts at midnight here: bounties are dealt, the day's gift is given, and unclaimed drawings turn into XP. */
   timeZone: "America/Chicago",
 };
+
+/** The most drawings a player can hold. A reward past it waits to be claimed, or turns into XP. */
+export const DRAWING_CAP = 15;
+/** Drawings a player is given the first time they play each day. */
+export const DAILY_GIFT = { player: 3, guest: 1 };
+/** XP one unclaimed drawing turns into. */
+export const XP_PER_DRAWING = 30;
 
 /** XP every finished match pays, whatever the bounties. */
 export const MATCH_XP = { played: 10, won: 15 };

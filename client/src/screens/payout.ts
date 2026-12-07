@@ -7,7 +7,7 @@ const GOLD = "#f6e27a";
 /** "+2 characters · +40 XP" */
 export function rewardText(r: Reward): string {
   const parts: string[] = [];
-  if (r.draws) parts.push(`+${r.draws} character${r.draws === 1 ? "" : "s"}`);
+  if (r.draws) parts.push(`+${r.draws} drawing${r.draws === 1 ? "" : "s"}`);
   if (r.xp) parts.push(`+${r.xp} XP`);
   return parts.join(" · ");
 }
@@ -46,6 +46,7 @@ export function drawPayout(ctx: CanvasRenderingContext2D, p: Payout, cx: number,
   const lines: { text: string; big?: boolean; gold?: boolean }[] = [];
   for (const l of p.levels) lines.push({ text: `LEVEL ${l.level}!  ${rewardText(l.reward)}`, big: true, gold: true });
   for (const b of p.bounties) lines.push({ text: `BOUNTY DONE: ${b.text}  ${rewardText(b.reward)}`, gold: true });
+  if (p.waiting) lines.push({ text: `You're holding all you can: ${p.waiting} waiting on BOUNTIES to claim, or turn into XP` });
   const w = 760, lh = 40, h = 70 + lines.length * lh;
   const drop = Math.min(1, t * 4), y = bottom - h - (1 - drop) * 30;
   ctx.save();
@@ -56,7 +57,7 @@ export function drawPayout(ctx: CanvasRenderingContext2D, p: Payout, cx: number,
   inkPath(ctx, [[0, 0], [w, 0], [w, h], [0, h]], true, 21);
   ctx.fillStyle = "#fbf8f0"; ctx.fill();
   ctx.lineWidth = 2.4; ctx.strokeStyle = INK; ctx.stroke();
-  title(ctx, `+${p.xp} XP${p.draws ? `   +${p.draws} NEW CHARACTER${p.draws === 1 ? "" : "S"}` : ""}`, w / 2, 48, 36, INK);
+  title(ctx, `+${p.xp} XP${p.draws ? `   +${p.draws} DRAWING${p.draws === 1 ? "" : "S"}` : ""}`, w / 2, 48, 36, INK);
   lines.forEach((l, i) => {
     const ly = 58 + (i + 1) * lh - 8;
     if (l.gold) { inkPath(ctx, [[24, ly - 28], [w - 24, ly - 28], [w - 24, ly + 8], [24, ly + 8]], true, 30 + i); ctx.fillStyle = "rgba(246,226,122,0.55)"; ctx.fill(); }

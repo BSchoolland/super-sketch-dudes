@@ -134,17 +134,15 @@ stops the server; a change takes a restart, which hands off like a deploy):
 
 ```json
 { "perWeek": 100, "weekStartsAt": "2026-11-06T19:00:00Z", "paused": null,
-  "perPlayerPerDay": 3, "waitingPerPlayer": 1, "guest": { "perDay": 1, "perIpPerDay": 3 } }
+  "waitingPerPlayer": 1, "guest": { "perIpPerDay": 3 } }
 ```
 
 - A forge counts against the week when the worker claims it (`claims` on the job in forge-jobs.json: the count
   is derived from the jobs, so it survives restarts and handoffs). Failed, moderator-blocked and retried forges
   count. Weeks are 7-day windows from `weekStartsAt`, in both directions, so moving the anchor moves every window.
-- A player's allowance is charged when they send a drawing: `perPlayerPerDay` free a day for a signed-in player,
-  `guest.perDay` for a guest (`guest-…` id), the day being bounties' (midnight Central); on top of those, the
-  characters bounties and levels earned (below), spent only once the day's free ones are gone (`paid` on the job).
-  Guests from one address (`clientIp`, kept only as a hash, `ipKey`) get `perIpPerDay` between them, free or
-  earned. Staff (`<data>/staff.json`) have a player's day and may start it over.
+- Sending a drawing spends one of the drawings the player holds (below). Guests (`guest-…` ids) from one address
+  (`clientIp`, kept only as a hash, `ipKey`) may send `perIpPerDay` between them a day. Staff (`<data>/staff.json`)
+  spend like anyone and may fill their pile to the cap (REFILL on the creator's wall).
 - Resting: `paused` (the kill switch, with the reason players read), the worker offline, or the week spent. Nothing
   is claimed; drawings are still taken, `waitingPerPlayer` each, and forged when it reopens.
 - Offline: `server/forge-watch.ts` takes the worker's polls as its heartbeat; five minutes without one and players
@@ -159,14 +157,17 @@ stops the server; a change takes a restart, which hands off like a deploy):
   (`forgeWords` in client/src/screens/character.ts). `npm run forge-budget` prints the week from the live data;
   `node scripts/budgetcheck.mjs` walks every state in a browser.
 
-## Bounties and levels
+## Drawings, bounties and levels
 
-Playing earns new characters. Every number is in `server/progression.ts`: the bounty pool (each an easy, medium or
-hard task, a goal over finished matches and a reward of `draws`, `xp` or both), how many of each tier a day deals
-and the range of characters a day's deal pays (redrawn until it does), the XP a match pays, and the level table.
-`server/bounties.ts` keeps each player's day in `<data>/bounties.json`: today's deal (made at their first look of
-the day), progress, earned characters not yet spent (cut to `keepEarned` when the day ends) and their XP (kept
-for good). It logs every deal, completion, level-up, spend and cut to `<data>/bounties.jsonl`.
+A player holds a pile of drawings, at most `DRAWING_CAP`, that never expire. The first look each day (midnight
+Central) adds the day's gift (`DAILY_GIFT`, fewer for guests) and deals bounties; bounties and levels add more.
+A reward that doesn't fit under the cap waits on the BOUNTIES board to be claimed once there's room, or turned into
+XP (`XP_PER_DRAWING` each); what is still waiting at the day's end turns into XP by itself. Every number is in
+`server/progression.ts`: the cap, the gift, the bounty pool (each an easy, medium or hard task, a goal over finished
+matches and a reward of `draws`, `xp` or both), how many of each tier a day deals and the range of drawings a day's
+deal pays (redrawn until it does), the XP a match pays, and the level table. `server/bounties.ts` keeps each
+player's pile, waiting rewards, today's deal and progress, and XP in `<data>/bounties.json`, and logs every gift,
+deal, completion, level-up, claim, conversion and spend to `<data>/bounties.jsonl`.
 
 - A match counts when the client reports it (`POST /api/bounties/match`, from `reportMatch` in
   client/src/bounties.ts when the result screen comes up): online and VS BOTS matches from NetVersusScreen, local
@@ -176,7 +177,8 @@ for good). It logs every deal, completion, level-up, spend and cut to `<data>/bo
   day. It takes the client's word for the result: the daily ceiling, the guest network cap and the forge week
   bound what a forged report can get.
 - The result screen shows what the match paid (`drawPayout`, screens/payout.ts); BOUNTIES on the title is the
-  board (screens/bounties.ts). A guest who signs in brings their earned characters and XP (`moveBounties`).
+  board (screens/bounties.ts); the title's corner shows the pile and the level (screens/status.ts). A guest who
+  signs in brings their drawings, waiting rewards and XP (`moveBounties`).
 - `node scripts/bountyshots.mjs` screenshots the title, the board and a result's payout from a fresh data dir.
 
 ## Determinism (non-negotiable; rollback depends on it)

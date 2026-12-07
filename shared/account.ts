@@ -75,21 +75,13 @@ export interface LibraryEntry {
  * Times are epoch ms; the client words them in the player's own time zone.
  */
 export interface ForgeStanding {
-  /** Whose allowance: a signed-in player's, a guest's (fewer free a day), or staff, who have a player's and may reset it. */
+  /** Whose: a signed-in player's, a guest's, or staff, who may fill their pile to try things. */
   kind: "player" | "guest" | "staff";
-  /** Forges they may still start: the day's free ones left and the earned ones. */
+  /** Characters they may still start: the drawings they hold (server/bounties.ts), less any network cap. */
   left: number;
-  /** Of `left`, the day's free ones. */
-  freeLeft: number;
-  /** Of `left`, the ones bounties earned. */
-  earned: number;
-  /** Free drawings a day. */
-  allowance: number;
-  /** A signed-in player's free drawings a day, for telling a guest what signing in gets them. */
-  perPlayerPerDay: number;
-  /** Why they can't start one now, or null if they can. */
-  wall: null | "day" | "network" | "waiting";
-  /** When "day" or "network": when the day ends and free ones come back. */
+  /** Why they can't start one now, or null if they can: out of drawings, the network's guests used today's, or one is already waiting while the forge rests. */
+  wall: null | "empty" | "network" | "waiting";
+  /** When "empty" or "network": when the next day starts, with its gift. */
   moreAt: number | null;
   /** The forge isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, or this week's forges are spent (`until` the next week). */
   resting: { kind: "paused"; reason: string } | { kind: "offline" } | { kind: "week"; until: number } | null;

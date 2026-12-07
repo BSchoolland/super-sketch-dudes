@@ -15,7 +15,7 @@ import { loadBudget, WEEK_MS } from "../server/budget";
 const TOKEN = "t0k";
 const ANCHOR = "2026-11-06T19:00:00Z", A = Date.parse(ANCHOR);
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-const BUDGET = { perWeek: 4, weekStartsAt: ANCHOR, paused: null, perPlayerPerDay: 2, waitingPerPlayer: 1, guest: { perDay: 1, perIpPerDay: 2 } };
+const BUDGET = { perWeek: 5, weekStartsAt: ANCHOR, paused: null, waitingPerPlayer: 1, guest: { perIpPerDay: 2 } };
 let server: http.Server, port: number, dataDir: string;
 
 const api = (p: string, init?: RequestInit & { as?: string; ip?: string }) => fetch(`http://127.0.0.1:${port}/api${p}`, {
@@ -73,42 +73,42 @@ afterAll(() => { vi.useRealTimers(); server.close(); fs.rmSync(dataDir, { recurs
 describe("the forge budget, over HTTP", () => {
   it("holds players to their day, lets staff past it, rests when the week is spent and reopens fairly", async () => {
     const ann = await signIn("Ann"), bob = await signIn("Bob"), cat = await signIn("Cat"), boss = await signIn("Boss");
-    expect(await standing(ann)).toMatchObject({ kind: "player", left: 2, allowance: 2, wall: null, resting: null });
-    for (const s of [ann, ann]) {
+    expect(await standing(ann)).toMatchObject({ kind: "player", left: 3, wall: null, resting: null });
+    for (const s of [ann, ann, ann]) {
       const r = await (await draw(s)).json();
       owners.set(r.character.id, "ann");
     }
     const out = await standing(ann);
-    expect(out).toMatchObject({ left: 0, wall: "day" });
+    expect(out).toMatchObject({ left: 0, wall: "empty" });
     expect(out.moreAt).toBe(dayOf(A + 3_600_000).end);
     const refused = await draw(ann);
     expect(refused.status).toBe(429);
-    expect((await refused.json()).forge.wall).toBe("day");
+    expect((await refused.json()).forge.wall).toBe("empty");
 
-    expect(await claimAll()).toEqual(["ann", "ann"]);
-    // three claimed of four (the old job's one included): staff have a player's day, start it over with the
-    // admin reset, and every forge counts toward the week
-    for (let i = 0; i < 2; i++) owners.set((await (await draw(boss)).json()).character.id, "boss");
+    expect(await claimAll()).toEqual(["ann", "ann", "ann"]);
+    // four claimed of five (the old job's one included): staff have a player's drawings, fill them up with the
+    // admin refill, and every forge counts toward the week
+    for (let i = 0; i < 3; i++) owners.set((await (await draw(boss)).json()).character.id, "boss");
     expect((await draw(boss)).status).toBe(429);
     expect((await api("/characters/allowance/reset", { method: "POST", as: ann })).status).toBe(403);
     expect((await (await api("/characters/allowance/reset", { method: "POST", as: boss })).json()).forge).toMatchObject({ kind: "staff", wall: null });
-    for (let i = 0; i < 2; i++) owners.set((await (await draw(boss)).json()).character.id, "boss");
-    expect(await standing(boss)).toMatchObject({ kind: "staff", wall: null });
+    owners.set((await (await draw(boss)).json()).character.id, "boss");
+    expect(await standing(boss)).toMatchObject({ kind: "staff", wall: null, left: 14 });
     expect(await claimAll()).toEqual(["boss"]);
     expect(await standing(bob)).toMatchObject({ wall: null, resting: { kind: "week", until: A + WEEK_MS } });
 
     // resting: a drawing is kept, one per player
     owners.set((await (await draw(bob)).json()).character.id, "bob");
-    expect(await standing(bob)).toMatchObject({ wall: "waiting", waiting: 1, left: 1 });
+    expect(await standing(bob)).toMatchObject({ wall: "waiting", waiting: 1, left: 2 });
     expect((await draw(bob)).status).toBe(429);
     owners.set((await (await draw(cat)).json()).character.id, "cat");
     expect(await claimAll()).toEqual([]);
 
-    // the next week, with nothing forging: one of the boss's three first (it's first in line), then Bob and Cat ahead of the rest of the pile
+    // the next week, with nothing forging: one of the boss's three first (it's first in line), then Bob and Cat ahead of the rest of the boss's
     await failRunning();
     await later(A + WEEK_MS + 60_000);
     expect(await standing(bob)).toMatchObject({ resting: null, waiting: 1 });
-    expect(await claimAll()).toEqual(["boss", "bob", "cat", "boss"]);
+    expect(await claimAll()).toEqual(["boss", "bob", "cat", "boss", "boss"]);
     expect((await standing(cat)).resting).toEqual({ kind: "week", until: A + 2 * WEEK_MS });
   });
 
@@ -167,9 +167,9 @@ describe("the forge budget, over HTTP", () => {
 
   it("gives a guest one free forge a day and a network two, by the address Apache saw", async () => {
     await later(A + 3 * WEEK_MS + 60_000);
-    expect(await standing("g-one", "198.51.100.7")).toMatchObject({ kind: "guest", left: 1, allowance: 1, perPlayerPerDay: 2 });
+    expect(await standing("g-one", "198.51.100.7")).toMatchObject({ kind: "guest", left: 1 });
     expect((await draw("g-one", "198.51.100.7")).status).toBe(200);
-    expect(await standing("g-one", "198.51.100.7")).toMatchObject({ left: 0, wall: "day" });
+    expect(await standing("g-one", "198.51.100.7")).toMatchObject({ left: 0, wall: "empty" });
     expect((await draw("g-two", "198.51.100.7")).status).toBe(200);
     expect(await standing("g-three", "198.51.100.7")).toMatchObject({ left: 0, wall: "network" });
     const refused = await draw("g-three", "198.51.100.7");
