@@ -136,9 +136,10 @@ api.use(requestErrors());
 
 const clientDir = fs.existsSync(path.join(root, "dist", "client")) ? path.join(root, "dist", "client") : path.join(root, "client");
 const staticOpts = { maxAge: "1h", setHeaders: (res: express.Response, p: string) => { if (p.endsWith(".html")) res.setHeader("Cache-Control", "no-cache"); } };
-// the game's old host: its page sends the browser to the new home
+// the game's old host: its page sends the browser to the new home. Staging is served from the old host on purpose,
+// under its own base, and stays there.
 app.get([...at("/"), ...at("/index.html")], (req, res, next) => {
-  if (req.get("x-forwarded-host") !== OLD_HOST) return next();
+  if (BASE || req.get("x-forwarded-host") !== OLD_HOST) return next();
   const q = req.originalUrl.indexOf("?");
   res.setHeader("Cache-Control", "no-cache");
   res.type("html").send(oldHostPage(q < 0 ? "" : req.originalUrl.slice(q)));
