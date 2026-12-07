@@ -9,7 +9,7 @@ import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
 import { forgeWords, restWords } from "./character";
 import { myBounties, refreshBounties } from "../bounties";
-import { drawLevelStar, drawStatus, drawXpRing } from "./status";
+import { drawLevelBadge, drawStatus, drawXpRing } from "./status";
 import { refreshMaps } from "../maps";
 import { myForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
@@ -110,7 +110,7 @@ function drawPlayerBadge(ctx: CanvasRenderingContext2D, signInFocused: boolean):
   const lv = myBounties.board?.level;
   if (lv) {
     drawXpRing(ctx, cx, cy, r + 7, (lv.xp - lv.from) / (lv.to - lv.from));
-    drawLevelStar(ctx, cx + r * 0.9, cy + r * 0.9, 22, lv.level);
+    drawLevelBadge(ctx, cx + r * 0.85, cy + r * 0.85, 15, lv.level);
   }
   label(ctx, p.name, cx - r - 16, cy + 10, grow(30, 13), INK, "right", 800);
 }
@@ -249,7 +249,7 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(b.x, b.y, b.w, b.h)) { sfx.menuConfirm(); goTo(this.onSignIn()); }
     }
     drawPlayerBadge(ctx, this.sel === SIGN_IN);
-    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { star: offerSignIn() });
+    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn() });
     if (live && !under && !tapped && status?.clicked) goTo(this.pick("bounties"));
     const desc = this.sel === FEEDBACK ? "Ideas, bugs, anything: Ben reads these" : this.sel === SIGN_IN ? (crazyGames ? "Keep your characters with your CrazyGames account" : "Keep your characters on any device, with Discord or Google") : this.items[this.sel].desc;
     // what the picked row does: on a touchscreen nothing is picked before it's tapped, and a small screen has no room
