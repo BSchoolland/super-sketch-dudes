@@ -57,7 +57,8 @@ const server = await createServer({ configFile: path.join(root, "client/vite.con
 await server.listen();
 const url = server.resolvedUrls!.local[0];
 
-const VIEW_W = 1920, VIEW_H = 1080, W = 400, H = 360, SCALE = 2, PAGES = 4;
+// fast: drawn at the 400px a frame keeps in its sheet (and the sheet reaches the model smaller still); the video at 2x
+const VIEW_W = 1920, VIEW_H = 1080, W = 400, H = 360, SCALE = fast ? 1 : 2, PAGES = 4;
 const browser = await chromium.launch();
 const errors: string[] = [];
 const run = promisify(execFile);
@@ -128,8 +129,9 @@ const label = (txt: string, x: number) => `drawtext=fontfile=${FONT}:text='${txt
 
 async function finish(id: string, dir: string, got: { n: number; from: number; count: number }, tFrom: number): Promise<void> {
   const frameNo = fast ? `%{eif\\:n+${tFrom + got.from}\\:d}` : `%{eif\\:n+${got.from}\\:d}`;
+  // accurate_rnd: fast's 400px frames aren't scaled, and swscale's unscaled YUV to RGB is a shade off its scaled one; this matches the scaled one
   const sheet = (pane: string, file: string) => run("ffmpeg", ["-v", "error", "-y", "-start_number", String(got.from), "-i", path.join(dir, `${pane}%03d.jpg`), "-frames:v", "1",
-    "-vf", `select='lt(n\\,${got.count})',scale=400:-1,drawtext=fontfile=${FONT}:text='${frameNo}':x=10:y=10:fontsize=26:fontcolor=0x292722,tile=6x${Math.ceil(got.count / 6)}`, path.join(sheets, file)]);
+    "-vf", `select='lt(n\\,${got.count})',scale=400:-1:flags=bicubic+accurate_rnd,drawtext=fontfile=${FONT}:text='${frameNo}':x=10:y=10:fontsize=26:fontcolor=0x292722,tile=6x${Math.ceil(got.count / 6)}`, path.join(sheets, file)]);
   const jobs: Promise<unknown>[] = [sheet("a", `${id}.png`), sheet("b", `${id}-hitboxes.png`)];
   if (!fast) {
     const segs: string[] = [];
