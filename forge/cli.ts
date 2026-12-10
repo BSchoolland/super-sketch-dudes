@@ -6,7 +6,7 @@ import path from "node:path";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
 import type { GeneratedBundle } from "../shared/gen/load";
 import { loadForgeEnv } from "./env";
-import { runForge, type JobSpec } from "./forge";
+import { prepareForge, runForge, type JobSpec } from "./forge";
 
 loadForgeEnv();
 const args = process.argv.slice(2);
@@ -23,7 +23,7 @@ const dir = path.resolve(out);
 const t0 = Date.now();
 const log = (line: string) => console.log(`${new Date().toISOString().slice(11, 19)} [${job.fighterId}] ${line}`);
 try {
-  const payload = await runForge(job, drawing, dir, { progress: async (s) => log(`> ${s}`), log });
+  const payload = await runForge(job, prepareForge(job, drawing, dir), dir, { progress: async (s) => log(`> ${s}`), log });
   const bundle: GeneratedBundle = {
     id: job.fighterId, description: payload.description, source: payload.source,
     sprite: { ...payload.sprite, cells: Object.fromEntries(SPRITE_CELLS.map((c) => [c, `${url}/cells/${c}.png`])) },

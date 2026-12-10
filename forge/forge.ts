@@ -3,7 +3,7 @@
 // deploy writes payload.json, which is the only thing that leaves the worktree.
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { CheckReport } from "./checks";
 import type { CpuStudy } from "../shared/cpu-study";
@@ -55,14 +55,37 @@ export interface ForgeIO {
 export class ForgeError extends Error {}
 
 
-export async function runForge(job: JobSpec, drawingSrc: string, dir: string, io: ForgeIO): Promise<CompletePayload> {
-  const t0 = Date.now();
+/** A job's worktree with its drawing in place and its sheet already drawing, started while the judges look. */
+export interface PreparedForge { wt: string; work: string; drawing: string; sheet: ChildProcess }
+
+export function prepareForge(job: JobSpec, drawingSrc: string, dir: string): PreparedForge {
   fs.mkdirSync(dir, { recursive: true });
   const wt = makeWorktree(job.id);
   const work = path.join(wt, "forge", "work", job.fighterId);
   fs.mkdirSync(work, { recursive: true });
   const drawing = path.join(work, "drawing.png");
   fs.copyFileSync(drawingSrc, drawing);
+  // forge/tools/wait-sheet.sh is how the agent waits for it: sheet.exit appears when it's done
+  const sheet = spawn("bash", ["-c", 'npx tsx forge/tools/sheet.ts "$1" "$2/cells" > "$2/sheet.log" 2>&1; echo $? > "$2/sheet.exit"', "sheet", drawing, work],
+    { cwd: wt, stdio: "ignore", detached: true, env: { ...process.env, FORGE_SHEET_LEDGER: path.join(dir, "sheet-cost.jsonl") } });
+  return { wt, work, drawing, sheet };
+}
+
+/** Stops a sheet still drawing (sheet.ts and the image model call under it). */
+export function stopSheet(p: PreparedForge): void {
+  if (p.sheet.exitCode !== null || p.sheet.signalCode !== null || !p.sheet.pid) return;
+  try { process.kill(-p.sheet.pid, "SIGKILL"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e; }
+}
+
+/** A job the judges blocked: its sheet stopped and its worktree gone. */
+export function abandonForge(p: PreparedForge): void {
+  stopSheet(p);
+  removeWorktree(p.wt);
+}
+
+export async function runForge(job: JobSpec, prep: PreparedForge, dir: string, io: ForgeIO): Promise<CompletePayload> {
+  const t0 = Date.now();
+  const { wt, work, drawing } = prep;
   const rel = (p: string) => path.relative(wt, p);
   const notes = job.hint
     ? [job.hint.name ? `The player named it "${job.hint.name}".` : "", job.hint.description ? `The player says: "${job.hint.description}".` : ""].filter(Boolean).join(" ")
@@ -72,7 +95,7 @@ export async function runForge(job: JobSpec, drawingSrc: string, dir: string, io
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt);
   await io.progress("an agent is making it");
 
-  const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(path.join(work, "payload.json")));
+  const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(path.join(work, "payload.json"))).finally(() => stopSheet(prep));
   fs.writeFileSync(path.join(dir, "agent-final.txt"), result.text);
 
   const payloadFile = path.join(work, "payload.json");
@@ -170,7 +193,7 @@ function fighterStage(tool: string, cmd: string): string | null {
     : /\.fighter\.js/.test(cmd) && tool === "Write" ? "writing the fighter"
     // the agent opening the cut-out cells means the drawing is done and it's on to the moves
     : tool === "Read" && /\/cells\//.test(cmd) ? "designing the moves"
-    : runs("sheet") ? "drawing the animation" : null;
+    : runs("sheet") || (tool === "Bash" && /tools\/wait-sheet\.sh/.test(cmd)) ? "drawing the animation" : null;
 }
 
 function sheetCost(ledger: string): number {

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadForgeEnv } from "./env";
 import { pollMaps } from "./map-worker";
-import { runForge, ForgeError, type JobSpec } from "./forge";
+import { abandonForge, prepareForge, runForge, stopSheet, ForgeError, type JobSpec, type PreparedForge } from "./forge";
 import { moderate, moderateName, ModerationUnavailable } from "./moderate";
 import { alertFlagged, alertFlaggedName, alertUnavailable, checkAlertConfig, queueReview, tellBen, type Submission } from "./mod-alerts";
 
@@ -48,14 +48,17 @@ async function handle(job: Claimed): Promise<void> {
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
   log(tag, `claimed job ${job.id} for ${job.playerName} (attempt ${job.attempts})`);
+  let prep: PreparedForge | undefined;
   try {
     const res = await api(`/jobs/${job.id}/drawing.png`);
     if (!res.ok) throw new Error(`drawing download: HTTP ${res.status}`);
     const drawing = path.join(dir, "drawing.png");
     fs.writeFileSync(drawing, Buffer.from(await res.arrayBuffer()));
+    // the sheet draws while the judges look; a blocked drawing's sheet is thrown away
+    prep = prepareForge(job, drawing, dir);
     const verdict = job.moderated ? "judged" : await moderated(job, drawing, dir);
-    if (verdict === "blocked") return;
-    const payload = await runForge(job, drawing, dir, {
+    if (verdict === "blocked") { abandonForge(prep); return; }
+    const payload = await runForge(job, prep, dir, {
       progress: async (stage) => { await post(`/jobs/${job.id}/progress`, { stage }); },
       log: (line) => log(tag, line),
     });
@@ -68,6 +71,7 @@ async function handle(job: Claimed): Promise<void> {
     log(tag, `FAILED after ${((Date.now() - t0) / 1000).toFixed(0)}s: ${msg}`);
     await post(`/jobs/${job.id}/fail`, { error: msg }).catch((err) => log(tag, `could not report the failure: ${err.message}`));
   } finally {
+    if (prep) stopSheet(prep);
     active.delete(job.id);
   }
 }
