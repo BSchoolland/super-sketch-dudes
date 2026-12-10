@@ -15,6 +15,10 @@ export interface PreviewApi {
   boxes(on: boolean): void;
   /** Sets bars on a fighter (a gear, a charge), e.g. to film a form other than its first. */
   bars(slot: number, values: Record<string, number>): void;
+  /** Whether the page draws itself every frame. Off, only shot() draws, and the camera moves only through settle() and shot(). */
+  painted(on: boolean): void;
+  /** Moves the camera and effects on as n draws dt apart would, drawing nothing. */
+  settle(n: number, dt: number): void;
   /** Draws the view's rect (x, y, w, h) at `scale` into its own canvas and returns it as a JPEG data URL; dt 0 when it's a second look at the same frame. */
   shot(x: number, y: number, w: number, h: number, scale: number, boxes: boolean, dt: number): string;
   fighter(slot: number): { x: number; y: number; sx: number; sy: number; action: string; frame: number; move: string | null; hookErr: string | null };
@@ -60,6 +64,8 @@ export function previewApi(v: VersusScreen): PreviewApi {
         f.bars[k] = n;
       }
     },
+    painted(on) { v.painted = on; },
+    settle(n, dt) { for (let i = 0; i < n; i++) v.renderer.advance(st(), v.alpha(), dt); },
     shot(x, y, w, h, scale, boxes, dt) {
       const c = shotCanvas ??= document.createElement("canvas");
       if (c.width !== Math.round(w * scale) || c.height !== Math.round(h * scale)) { c.width = Math.round(w * scale); c.height = Math.round(h * scale); }
@@ -67,7 +73,7 @@ export function previewApi(v: VersusScreen): PreviewApi {
       ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
       const was = v.renderer.showHitboxes;
       v.renderer.showHitboxes = boxes;
-      v.draw(ctx, dt);
+      v.paint(ctx, dt);
       v.renderer.showHitboxes = was;
       return c.toDataURL("image/jpeg", 0.92);
     },

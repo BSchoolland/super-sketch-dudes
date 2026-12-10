@@ -44,6 +44,8 @@ export class VersusScreen implements Screen {
   hookErr: { text: string; detail: string; t: number } | null = null;
   /** Preview tooling: the clock doesn't tick; frames advance only through debugStep. */
   frozen = false;
+  /** Preview tooling: off, the app's frame loop doesn't draw this screen; only the tool's shots do (paint). */
+  painted = true;
   preview: PreviewApi | null = null;
   /** REMATCH / MENU on the result screen; a mode that moves on by itself turns them off. */
   endButtons = true;
@@ -215,8 +217,17 @@ export class VersusScreen implements Screen {
   }
 
   draw(ctx: CanvasRenderingContext2D, dt: number): void {
+    if (this.painted) this.paint(ctx, dt);
+  }
+
+  /** Where the sim is between its last two frames, as drawn. */
+  alpha(): number {
+    return this.match.paused || this.countdown > 0 ? 1 : Math.min(1, this.acc / STEP);
+  }
+
+  paint(ctx: CanvasRenderingContext2D, dt: number): void {
     const st = this.match.state;
-    const alpha = this.match.paused || this.countdown > 0 ? 1 : Math.min(1, this.acc / STEP);
+    const alpha = this.alpha();
     const touch = touchLive();
     // on touch the HUD keeps between the controls, paused too, and is drawn up to a readable size on a small screen
     this.renderer.hudBand = this.touchView ? pad.layout.free : null;

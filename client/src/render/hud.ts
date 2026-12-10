@@ -50,8 +50,16 @@ function playerCard(hud: HudState, i: number, key: string, s: number, name: stri
   return canvas;
 }
 
+/** A percent that changed bumps its card; the bump eases out over a quarter second. */
+export function tickHud(state: State, hud: HudState, dt: number): void {
+  state.fighters.forEach((f, i) => {
+    if (f.percent !== hud.lastPercent[i]) { hud.bump[i] = 1; hud.lastPercent[i] = f.percent; }
+    hud.bump[i] = Math.max(0, hud.bump[i] - dt * 4);
+  });
+}
+
 /** `band`: the span of the bottom edge the cards keep to, all of it by default. `scale`: how big the cards and timer are drawn, as room allows. */
-export function drawHud(ctx: CanvasRenderingContext2D, state: State, hud: HudState, dt: number, names: string[], band: { left: number; right: number } | null = null, scale = 1): void {
+export function drawHud(ctx: CanvasRenderingContext2D, state: State, hud: HudState, names: string[], band: { left: number; right: number } | null = null, scale = 1): void {
   const n = state.fighters.length;
   const colors = fighterColors(state);
   const cardW = CARD_W, gap = 40;
@@ -68,8 +76,6 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State, hud: HudSta
   state.fighters.forEach((f, i) => {
     const def = roster[f.id];
     const x = x0 + i * (cardW + gap);
-    if (f.percent !== hud.lastPercent[i]) { hud.bump[i] = 1; hud.lastPercent[i] = f.percent; }
-    hud.bump[i] = Math.max(0, hud.bump[i] - dt * 4);
     const b = hud.bump[i];
     const dead = f.stocks <= 0;
     ctx.globalAlpha = dead ? 0.35 : 1;

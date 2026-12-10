@@ -13,7 +13,7 @@ import type { FighterDef, Look, Pose } from "../../../shared/types";
 import { drawBackdrop, drawShadow, drawStage } from "./stage";
 import { drawerOf } from "../mapforge/load";
 import { ART_THEMES, drawStageArt, stageArt } from "./stageart";
-import { createHud, drawHud, fighterColors, type HudState } from "./hud";
+import { createHud, drawHud, tickHud, fighterColors, type HudState } from "./hud";
 import { drawStrikes, inWindup } from "./strikes";
 import { drawLook, lookColor, lookOf, type LookAt } from "./looks";
 import { moveSource, projectileSource, runDraw, type Placed } from "./brush";
@@ -120,6 +120,11 @@ export class Renderer {
   }
 
   draw(ctx: CanvasRenderingContext2D, state: State, alpha: number, dt: number): void {
+    this.paint(ctx, state, alpha, this.advance(state, alpha, dt));
+  }
+
+  /** Everything a draw moves on by dt (the camera, effects, afterimages, the HUD's bumps) without drawing; returns where the fighters are drawn. */
+  advance(state: State, alpha: number, dt: number): { x: number; y: number }[] {
     this.time += dt;
     const stage = stageOf(state);
     const interp = state.fighters.map((f, i) => {
@@ -138,7 +143,12 @@ export class Renderer {
     for (const g of this.projGhosts) g.age += dt;
     this.projGhosts = this.projGhosts.filter((g) => g.age < 0.22);
     this.ghosts = this.ghosts.filter((g) => g.age < 0.22);
+    if (this.chrome) tickHud(state, this.hud, dt);
+    return interp;
+  }
 
+  private paint(ctx: CanvasRenderingContext2D, state: State, alpha: number, interp: { x: number; y: number }[]): void {
+    const stage = stageOf(state);
     ctx.save();
     const art = stageArt(stage);
     if (art) drawStageArt(ctx, art, state, stage, this.cam, this.chrome);
@@ -182,7 +192,7 @@ export class Renderer {
     ctx.restore();
     this.afterWorld?.(ctx);
     this.fx.drawScreen(ctx, this.cam);
-    if (this.chrome) drawHud(ctx, state, this.hud, dt, this.names, this.hudBand, this.hudScale);
+    if (this.chrome) drawHud(ctx, state, this.hud, this.names, this.hudBand, this.hudScale);
     ctx.restore();
   }
 

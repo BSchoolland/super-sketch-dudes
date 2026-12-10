@@ -72,6 +72,8 @@ async function openGame(): Promise<P> {
   await page.goto(`${url}?quick=1&preview=1&p1=cpu&cpu=0&gen=${BASE}gen/preview/bundle.json&f=${ID},woodstove&stage=proving&seed=1`);
   await page.waitForFunction(() => (window as any).sketchbattle?.preview, null, { timeout: 30000 })
     .catch((e) => { throw new Error(`the game never came up with this fighter: ${errors.join(" | ") || e.message}`); });
+  // nothing here looks at the page itself: its frame loop drawing the whole view takes CPU the other pages' shots need
+  await page.evaluate(() => (window as any).sketchbattle.preview.painted(false));
   return page;
 }
 
@@ -79,14 +81,15 @@ async function openGame(): Promise<P> {
 async function capture(page: P, id: string, info: MoveInfo, dir: string): Promise<{ n: number; from: number; count: number }> {
   await page.evaluate(({ aerial, bars }) => {
     const p = (window as any).sketchbattle.preview, s = p.stage();
+    // the camera as a busy page's draws would move it: one more draw where the last move left off, then 0.7s on the new spot
+    p.settle(1, 0.1);
     p.pose(0, s.cx - 80, aerial ? s.floorY - 170 : s.floorY, 1, aerial);
     p.pose(1, s.cx + 90, s.floorY, -1, false);
     p.bars(0, bars);
     p.step(1);
     p.bars(0, bars);
+    p.settle(7, 0.1);
   }, { aerial: info.aerial, bars });
-  // let the camera settle on the new spot before framing it
-  await page.waitForTimeout(700);
   // fast: just the strike, as played; otherwise the whole move twice over (as played, with hitboxes)
   const from = fast ? Math.max(0, (info.first ?? 1) - 3) : 0;
   const to = fast ? Math.min(info.total + 2, (info.last ?? info.total) + 10) : info.total + 8;
@@ -114,11 +117,12 @@ async function capture(page: P, id: string, info: MoveInfo, dir: string): Promis
   return { n: shots.out.length, from: Math.max(0, first), count: Math.min(shots.out.length - Math.max(0, first), (info.last ?? info.total) - (info.first ?? 1) + 14) };
 }
 
-const first = await openGame();
-const moves = await first.evaluate((bars) => { const p = (window as any).sketchbattle.preview; p.bars(0, bars); return p.moves(0) as Record<string, MoveInfo>; }, bars);
+const pages = await Promise.all(Array.from({ length: Math.min(PAGES, only?.length ?? PAGES) }, openGame));
+const moves = await pages[0].evaluate((bars) => { const p = (window as any).sketchbattle.preview; p.bars(0, bars); return p.moves(0) as Record<string, MoveInfo>; }, bars);
 const ids = only ?? Object.keys(moves).filter((m) => !/grab|throw|pummel/i.test(m));
 for (const id of ids) if (!moves[id]) throw new Error(`no move ${id}`);
-const pages = [first, ...await Promise.all(Array.from({ length: Math.min(PAGES, ids.length) - 1 }, openGame))];
+// the first page's camera starts its first move settled on where the fighters spawned; the others' start where loading left them
+await pages[0].evaluate(() => (window as any).sketchbattle.preview.settle(20, 0.1));
 const segments = new Map<string, string[]>();
 const label = (txt: string, x: number) => `drawtext=fontfile=${FONT}:text='${txt}':x=${x}:y=14:fontsize=48:fontcolor=0x292722`;
 
