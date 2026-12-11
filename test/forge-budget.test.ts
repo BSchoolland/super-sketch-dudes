@@ -142,7 +142,7 @@ describe("the forge budget, over HTTP", () => {
     expect((await api(`/characters/${second.id}/retry`, { method: "POST", as: await signIn("Eve") })).status).toBe(409);
   });
 
-  it("lets the forge token send a player's failed character back for them, once, and only with the token", async () => {
+  it("lets the forge token send a player's failed character back for them, again after a retry, and only with the token", async () => {
     await later(A + 9 * WEEK_MS);
     await claimAll();
     await failRunning();
@@ -160,6 +160,8 @@ describe("the forge budget, over HTTP", () => {
     const again = (await claim())!;
     expect(again.id).toBe(job.id);
     await fail(again.id);
+    expect((await api(`/characters/${c.id}/retry`, { method: "POST", as: fay })).status).toBe(409);
+    expect((await (await api(`/characters/${c.id}/requeue`, { method: "POST" })).json()).character).toMatchObject({ status: "queued" });
     expect((await api(`/characters/${c.id}/requeue`, { method: "POST" })).status).toBe(409);
     expect((await api(`/characters/nope/requeue`, { method: "POST" })).status).toBe(409);
   });

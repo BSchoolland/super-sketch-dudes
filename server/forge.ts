@@ -187,7 +187,10 @@ export function retryJob(player: Player | null, fighterId: string, parent: strin
   // null: the forge token's holder, sending it back for its owner (a failure that was the site's fault)
   const job = [...jobs.values()].find((j) => j.fighterId === fighterId && (player === null || j.owner === player.id));
   if (!job) return player ? "not one of yours" : "no such character";
-  if (!retryable(job)) return job.blocked ? "the moderator blocked this one: it can't be retried" : job.status !== "failed" ? "it hasn't failed" : "it was already retried";
+  if (job.blocked) return "the moderator blocked this one: it can't be retried";
+  if (job.status !== "failed") return "it hasn't failed";
+  // the player's free retry is capped; the forge token's holder may send back the site's failures any number of times
+  if (player !== null && !retryable(job)) return "it was already retried";
   job.retries++;
   job.attempts = 0;
   job.status = "queued"; job.stage = "waiting in line"; job.stageAt = Date.now(); job.error = null;

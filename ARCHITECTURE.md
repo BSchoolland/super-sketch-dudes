@@ -152,6 +152,8 @@ stops the server; a change takes a restart, which hands off like a deploy):
   player at a time.
 - TRY AGAIN on a failed forge (`retryable`, not one the moderator blocked) requeues the same job once without
   charging the player; its claim still counts toward the week.
+  POST /characters/:id/requeue with the forge token does the same for the site's own failures (an outage, a
+  spent subscription) and isn't held to that once.
 - GET /library carries the player's `ForgeStanding` (shared/account.ts): left, the wall and when it lifts,
   resting. The title, the creator, the describe page, MY CHARACTERS and the forging screen word it
   (`forgeWords` in client/src/screens/character.ts). `npm run forge-budget` prints the week from the live data;
