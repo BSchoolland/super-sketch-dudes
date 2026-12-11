@@ -198,6 +198,14 @@ export function cloneState(s: State): State {
   };
 }
 
+/**
+ * A fingerprint of the match, for telling two runs apart: replays check it after their last frame, rollback and
+ * same-game tests compare it, the showman goldens pin it. It covers what a player sees and what steers the next
+ * frames (bodies, damage, stocks, actions, specials, bars, projectiles, stage vars). Bookkeeping (kos, falls,
+ * dealt) and short timers (lastShot, dropTimer, techWindow) stay out: any divergence there shows up in a covered
+ * field within frames. A new field goes in only if it could diverge without that; adding one changes every hash,
+ * so it re-pins the goldens and fails the check of every replay recorded before it.
+ */
 export function hashState(s: State): number {
   const nums: number[] = [s.frame, s.rng, s.timer, s.ended ? 1 : 0, s.winner];
   for (const f of s.fighters) {
