@@ -1,19 +1,19 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { newMapDoc, type MapPiece } from "../shared/maps";
 import { createMatch, step, type MatchConfig } from "../shared/sim";
+import { registerStage } from "../shared/stages/index";
 import { B, EMPTY_INPUT, type InputFrame } from "../shared/input";
 import { roster } from "../shared/fighters/index";
 import type { State } from "../shared/types";
 import { loadAllHouse } from "./house";
+import { FLOOR, testStage, type TestPiece } from "./arena";
 
 beforeAll(loadAllHouse);
 
-const ID = "map-7e55a1d000";
-/** A match on the default floor (-560..560 at y 0, 260 deep) plus `extra` pieces; fighter 0 at `x`, fighter 1 parked far left. */
-function arena(extra: MapPiece[], x: number): State {
-  const d = newMapDoc(ID, "x", "X", "TERRAIN", 1);
-  d.pieces.push(...extra);
-  const cfg: MatchConfig = { stage: ID, map: d, players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 };
+const ID = "test-terrain";
+/** A match on FLOOR (-560..560 at y 0, 260 deep) plus `extra` pieces; fighter 0 at `x`, fighter 1 parked far left. */
+function arena(extra: TestPiece[], x: number): State {
+  registerStage(testStage(ID, [FLOOR, ...extra]));
+  const cfg: MatchConfig = { stage: ID, players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 };
   const s = createMatch(cfg);
   s.fighters[0].x = x; s.fighters[1].x = -520;
   return s;

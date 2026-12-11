@@ -3,8 +3,8 @@ import { cloneState, createMatch, hashState, MAX_PLAYERS, spawnFor, step } from 
 import { cpuInput } from "../shared/cpu";
 import { B, EMPTY_INPUT } from "../shared/input";
 import { stageList } from "../shared/stages/index";
-import { stageFromMap, type MapDoc } from "../shared/maps";
 import { loadAllHouse } from "./house";
+import { testStage } from "./arena";
 
 beforeAll(loadAllHouse);
 const six = ["woodstove", "slugbert", "rocket", "wizard", "woodstove", "slugbert"];
@@ -18,13 +18,10 @@ describe("six players", () => {
     }
   });
 
-  it("on a player map with a pit between its spawns, five and six still start on ground", () => {
-    const doc: MapDoc = {
-      id: "m-pit", name: "PIT", owner: "o", ownerName: "o", createdAt: 0, updatedAt: 0,
-      pieces: [{ kind: "terrain", x: -700, y: 0, w: 500, h: 200 }, { kind: "terrain", x: 200, y: -60, w: 500, h: 200 }],
-      spawns: [{ x: -600, y: 0, facing: 1 }, { x: -300, y: 0, facing: 1 }, { x: 600, y: -60, facing: -1 }, { x: 300, y: -60, facing: -1 }],
-    };
-    const stage = stageFromMap(doc);
+  it("on a stage with a pit between its spawns, five and six still start on ground", () => {
+    const stage = testStage("m-pit",
+      [{ kind: "terrain", x: -700, y: 0, w: 500, h: 200 }, { kind: "terrain", x: 200, y: -60, w: 500, h: 200 }],
+      [{ x: -600, y: 0, facing: 1 }, { x: -300, y: 0, facing: 1 }, { x: 600, y: -60, facing: -1 }, { x: 300, y: -60, facing: -1 }]);
     for (const slot of [4, 5]) {
       const sp = spawnFor(stage, slot);
       expect(stage.platforms.some((p) => p.solid && p.y === sp.y && sp.x > p.x1 && sp.x < p.x2)).toBe(true);
@@ -32,15 +29,10 @@ describe("six players", () => {
   });
 
   it("next to a spawn on a moving platform, five and six start beside it, not over the pit", () => {
-    const doc: MapDoc = {
-      id: "m-lift", name: "LIFT", owner: "o", ownerName: "o", createdAt: 0, updatedAt: 0,
-      pieces: [
-        { kind: "platform", x: -700, y: 0, w: 300, motion: { kind: "line", dx: 0, dy: -200, period: 240, phase: 0 } },
-        { kind: "terrain", x: 200, y: 0, w: 500, h: 200 },
-      ],
-      spawns: [{ x: -600, y: 0, facing: 1 }, { x: -500, y: 0, facing: 1 }, { x: 600, y: 0, facing: -1 }, { x: 300, y: 0, facing: -1 }],
-    };
-    const stage = stageFromMap(doc);
+    const stage = testStage("m-lift", [
+      { kind: "platform", x: -700, y: 0, w: 300, motion: { kind: "line", dx: 0, dy: -200, period: 240, phase: 0 } },
+      { kind: "terrain", x: 200, y: 0, w: 500, h: 200 },
+    ], [{ x: -600, y: 0, facing: 1 }, { x: -500, y: 0, facing: 1 }, { x: 600, y: 0, facing: -1 }, { x: 300, y: 0, facing: -1 }]);
     for (const slot of [4, 5]) {
       const sp = spawnFor(stage, slot), a = stage.spawns[slot - 4];
       expect(Math.abs(sp.x - a.x)).toBeLessThanOrEqual(40);
@@ -49,15 +41,10 @@ describe("six players", () => {
   });
 
   it("beside a moving spawn, a midpoint on ground keeps clear of that ground's end", () => {
-    const doc: MapDoc = {
-      id: "m-lift-edge", name: "LIFT", owner: "o", ownerName: "o", createdAt: 0, updatedAt: 0,
-      pieces: [
-        { kind: "platform", x: -700, y: 0, w: 300, motion: { kind: "line", dx: 0, dy: -200, period: 240, phase: 0 } },
-        { kind: "terrain", x: 200, y: 0, w: 900, h: 200 },
-      ],
-      spawns: [{ x: -600, y: 0, facing: 1 }, { x: -500, y: 0, facing: 1 }, { x: 1020, y: 0, facing: -1 }, { x: 300, y: 0, facing: -1 }],
-    };
-    const sp = spawnFor(stageFromMap(doc), 4);
+    const sp = spawnFor(testStage("m-lift-edge", [
+      { kind: "platform", x: -700, y: 0, w: 300, motion: { kind: "line", dx: 0, dy: -200, period: 240, phase: 0 } },
+      { kind: "terrain", x: 200, y: 0, w: 900, h: 200 },
+    ], [{ x: -600, y: 0, facing: 1 }, { x: -500, y: 0, facing: 1 }, { x: 1020, y: 0, facing: -1 }, { x: 300, y: 0, facing: -1 }]), 4);
     expect(sp.x).toBeGreaterThanOrEqual(250);
     expect(sp.y).toBe(0);
   });
