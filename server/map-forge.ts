@@ -5,13 +5,11 @@ import zlib from "node:zlib";
 import type express from "express";
 import type { Player } from "../shared/account";
 import { MAP_FORGE_JOB_MINUTES } from "../shared/config";
-import { MAP_NAME_MAX } from "../shared/maps";
-import { MAP_STROKES_MAX, parseMapStrokes, type MapStrokes } from "../shared/map-strokes";
+import { MAP_NAME_MAX, MAP_STROKES_MAX, parseMapStrokes, type MapStrokes } from "../shared/map-strokes";
 import { checkBundle } from "../shared/gen/map-load";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { blockedError, decide } from "./moderation";
 import { badWordIn } from "./name-filter";
-import { canMakeMaps } from "./maps";
 import { playerOf } from "./auth";
 import { decodePng } from "./characters";
 import { workerPolled } from "./forge-watch";
@@ -20,6 +18,8 @@ import { workerPolled } from "./forge-watch";
  * Forged maps (docs/MAP-FORGE.md): a map maker submits a two-layer drawing, the judges look at it, the forge worker on
  * Ben's machine makes it a stage and posts the files back, and the site serves them. Like the character forge, the
  * worker polls with the forge token and nothing here calls out to it. A developer tool for now: limits are generous.
+ * Who may make maps is the list of player ids in <dataDir>/map-makers.json ("*" opens it to everyone); a DEV_LOGIN
+ * server lets anyone.
  */
 export interface MapJob {
   id: string;
@@ -63,7 +63,23 @@ const FILE_RE = /^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)+$/;
 
 const jobs = new Map<string, MapJob>();
 const queue: string[] = [];
-let root = "", genRoot = "", jobsFile = "", genBase = "";
+let root = "", genRoot = "", jobsFile = "", genBase = "", makersFile = "", devLogin = false;
+
+/** Ben's Discord account: the first map maker. */
+const FIRST_MAKER = "953441333601763358";
+
+function makers(): string[] {
+  if (!fs.existsSync(makersFile)) fs.writeFileSync(makersFile, JSON.stringify([FIRST_MAKER], null, 1));
+  const list = JSON.parse(fs.readFileSync(makersFile, "utf8")) as unknown;
+  if (!Array.isArray(list) || !list.every((v) => typeof v === "string")) throw new Error(`${makersFile} must be a list of player ids`);
+  return list;
+}
+
+function canMakeMaps(player: Player): boolean {
+  if (devLogin) return true;
+  const list = makers();
+  return list.includes("*") || list.includes(player.id);
+}
 
 const jobDir = (id: string) => path.join(root, id);
 const persist = (): void => { if (jobsFile) fs.writeFileSync(jobsFile, JSON.stringify([...jobs.values()])); };
@@ -104,6 +120,13 @@ export function moveMapJobs(from: string, to: Player): void {
   let moved = false;
   for (const j of jobs.values()) if (j.owner === from) { j.owner = to.id; j.ownerName = to.name; moved = true; }
   if (moved) persist();
+}
+
+/** A renamed player's maps carry the new name to the forge. */
+export function renameMapJobsOf(player: Player): void {
+  let renamed = false;
+  for (const j of jobs.values()) if (j.owner === player.id) { j.ownerName = player.name; renamed = true; }
+  if (renamed) persist();
 }
 
 /** A swept guest's maps go: their jobs, drawings and every version. */
@@ -166,7 +189,7 @@ export function storeMapFiles(mapId: string, body: unknown): string {
   return version;
 }
 
-export interface MapForgeOptions { token: string; dataDir: string; genBase: string }
+export interface MapForgeOptions { token: string; dataDir: string; genBase: string; devLogin: boolean }
 
 /** Mounts the maker's and the worker's map endpoints; serving map-gen/ is index.ts's (`mapGenDir`). */
 export function attachMapForge(api: express.Router, opts: MapForgeOptions): string {
@@ -174,6 +197,8 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
   genRoot = path.join(opts.dataDir, "map-gen");
   jobsFile = path.join(opts.dataDir, "map-jobs.json");
   genBase = opts.genBase;
+  makersFile = path.join(opts.dataDir, "map-makers.json");
+  devLogin = opts.devLogin;
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(genRoot, { recursive: true });
   restore();

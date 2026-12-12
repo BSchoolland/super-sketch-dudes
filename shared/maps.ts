@@ -2,6 +2,7 @@ import type { Platform, PlatformMotion, Stage } from "./types";
 import { BOUNCE } from "./stages/gym";
 import { ICE_GRIP } from "./stages/snow";
 import { topAt } from "./ground";
+import { MAP_NAME_MAX } from "./map-strokes";
 
 /**
  * A player-made stage, as the editor keeps it: solid terrain blocks, thin platforms (some of
@@ -32,7 +33,6 @@ export interface MapDoc {
   spawns: MapSpawn[];
 }
 
-export const MAP_NAME_MAX = 28;
 export const MAP_PIECES_MAX = 48;
 export const TOP_POINTS_MAX = 64;
 /** Coordinates are kept inside this box; the stage is a few thousand units across at most. */

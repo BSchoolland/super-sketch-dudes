@@ -12,7 +12,7 @@ import { onPointer, type PointerStroke } from "../input/pointer";
 import { ButtonMenu, inside, type Button } from "./buttons";
 import { RED } from "./character";
 import { TextField } from "./textfield";
-import { MAP_NAME_MAX } from "../../../shared/maps";
+import { MAP_NAME_MAX } from "../../../shared/map-strokes";
 /** The server's MAP_DESCRIPTION_MAX. */
 const DESCRIPTION_MAX = 2000;
 import type { Nav } from "./nav";

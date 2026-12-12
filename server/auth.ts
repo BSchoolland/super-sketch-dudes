@@ -9,7 +9,7 @@ import { adoptGuest, newGuest } from "./guests";
 import { clientIp } from "./school";
 import { randomName, typedName } from "./names";
 import { badWordIn } from "./name-filter";
-import { renameMapsOf } from "./maps";
+import { renameMapJobsOf } from "./map-forge";
 import { renameJobsOf } from "./forge";
 import { checkerUp, loadNameRequests, nameRequestOf, requestName } from "./name-requests";
 import { crazyGamesKeys, crazyGamesPlayerId, verifyCrazyGamesToken } from "./crazygames";
@@ -120,7 +120,7 @@ export function applyName(id: string, name: string): Player {
   for (const s of sessions.values()) if (s.player.id === id) { s.player = renamed; changed = true; }
   if (changed) save();
   for (const a of accounts.values()) if (a.player.id === id) { a.player = renamed; saveAccounts(); }
-  renameMapsOf(renamed);
+  renameMapJobsOf(renamed);
   renameJobsOf(renamed);
   return renamed;
 }

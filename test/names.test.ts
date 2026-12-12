@@ -9,12 +9,12 @@ import { attachNameJudging, NAMES_PER_DAY } from "../server/name-requests";
 import { reputationOf } from "../server/moderation";
 import { attachForge } from "../server/forge";
 import { attachCharacters } from "../server/characters";
-import { attachMaps, initMaps } from "../server/maps";
+import { attachMapForge } from "../server/map-forge";
 import { initLibrary, upsertCharacter } from "../server/library";
 import { initEvents } from "../server/events";
-import { newMapDoc } from "../shared/maps";
 import { GOOGLE_CLIENT_ID, type CommunityCharacter, type NameStanding, type Player } from "../shared/account";
 import type { NameVerdict } from "../shared/moderation";
+import { blankMap } from "./blank-map";
 
 /** Player names are the game's own: Google's never arrives, and an account can ask for another, which the moderator's judges decide. */
 const TOKEN = "t0k";
@@ -61,8 +61,7 @@ beforeAll(async () => {
   attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachNameJudging(router, { token: TOKEN, rename: applyName });
   attachCharacters(router, TOKEN, dataDir);
-  initMaps({ dataDir, devLogin: true });
-  attachMaps(router);
+  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: true });
   server = http.createServer(a);
   server.listen(0, "127.0.0.1");
   await new Promise<void>((r) => server.once("listening", () => r()));
@@ -88,8 +87,9 @@ describe("player names", () => {
   it("renames an account everywhere its name shows once the judges pass it, for good", async () => {
     const { session, player } = await google("g3");
     upsertCharacter({ id: "robo", owner: player.id, status: "ready", stage: "", error: null, name: "ROBO", tagline: "t", description: "d", drawingUrl: "/gen/drawings/robo.png", bundleUrl: "/gen/robo/bundle.json", sheetUrl: null, createdAt: 1, origin: "creator", public: true });
-    const mapId = "map-0123456789";
-    expect((await post("/maps", newMapDoc(mapId, player.id, player.name, "ARENA", 1), session)).status).toBe(200);
+    const drawn = await post("/map-forge", blankMap("ARENA"), session);
+    expect(drawn.status).toBe(200);
+    const mapId = ((await drawn.json()) as { id: string }).id;
 
     const r = await post("/me/name", { name: "  Dr.\u200B <Sketch>\u202E  " }, session);
     expect(r.status).toBe(200);
@@ -110,7 +110,8 @@ describe("player names", () => {
     expect((await google("g3")).player.name).toBe("Dr. <Sketch>");
     const community = ((await (await api("/characters/community?sort=new")).json()) as { characters: CommunityCharacter[] }).characters;
     expect(community.find((c) => c.id === "robo")?.creator.name).toBe("Dr. <Sketch>");
-    expect(JSON.parse(fs.readFileSync(path.join(dataDir, "maps", `${mapId}.json`), "utf8")).ownerName).toBe("Dr. <Sketch>");
+    const mapJobs = JSON.parse(fs.readFileSync(path.join(dataDir, "map-jobs.json"), "utf8")) as { id: string; ownerName: string }[];
+    expect(mapJobs.find((j) => j.id === mapId)?.ownerName).toBe("Dr. <Sketch>");
     const log = fs.readFileSync(path.join(dataDir, "moderation.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(log.at(-1)).toMatchObject({ player: player.id, name: "Dr. <Sketch>", blocked: false, before: 90, after: 92 });
   });

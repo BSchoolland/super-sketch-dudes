@@ -9,6 +9,8 @@ export const MAP_STROKES_VERSION = 1;
 /** The page a map starts on; scrolling past an edge grows it, up to MAP_PAD_MAX. */
 export const MAP_PAD = { w: 1600, h: 1000 } as const;
 export const MAP_PAD_MAX = { w: 4800, h: 3000 } as const;
+/** A map's name, as the maker types it on the pad and as its bundle carries it. */
+export const MAP_NAME_MAX = 28;
 
 export interface MapText { x: number; y: number; text: string; size: number; color: string }
 export interface MapStrokes {

@@ -6,7 +6,6 @@ import path from "node:path";
 import type { Server } from "node:http";
 import { attachAuth } from "../server/auth";
 import { initLibrary } from "../server/library";
-import { initMaps } from "../server/maps";
 import { attachMapForge } from "../server/map-forge";
 import { attachModeration } from "../server/moderation";
 import { MAP_PAD, parseMapStrokes } from "../shared/map-strokes";
@@ -39,9 +38,8 @@ async function site(makers: string[] | "dev") {
   if (makers !== "dev") fs.writeFileSync(path.join(dataDir, "map-makers.json"), JSON.stringify(makers));
   initLibrary(dataDir);
   attachModeration(dataDir);
-  initMaps({ dataDir, devLogin: makers === "dev" });
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  const genDir = attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen" });
+  const genDir = attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: makers === "dev" });
   app.use("/api", api);
   app.use("/map-gen", express.static(genDir));
   const server = app.listen(0, "127.0.0.1");
