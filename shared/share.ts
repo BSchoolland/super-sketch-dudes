@@ -4,6 +4,8 @@
 export const SHARE_COPY = {
   /** The page's <title> and its sharing title. */
   pageTitle: (name: string) => `${name} · Super Sketch Dudes`,
+  /** A search result's title (and the tab's): people search for a character's drawing. */
+  searchTitle: (name: string) => `${name} drawing · Super Sketch Dudes`,
   /** A search result's snippet: the tagline, then what the game is. */
   searchDescription: (tagline: string | null) => `${tagline ? `${tagline} · ` : ""}Someone drew this fighter in Super Sketch Dudes. Play as it free online, no download.`,
   /** The share card's alt text. */
