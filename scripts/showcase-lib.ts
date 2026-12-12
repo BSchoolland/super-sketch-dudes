@@ -61,7 +61,9 @@ export async function bundleOf(c: Listed): Promise<GeneratedBundle> {
   if (!existsSync(file)) {
     const r = await fetch(SITE + c.bundleUrl);
     if (!r.ok) throw new Error(`${c.name} bundle: HTTP ${r.status}`);
-    writeFileSync(file, await r.text());
+    const text = await r.text();
+    JSON.parse(text); // a truncated download throws here instead of being cached
+    writeFileSync(file, text);
   }
   return JSON.parse(readFileSync(file, "utf8")) as GeneratedBundle;
 }
