@@ -185,6 +185,24 @@ describe("anyone's FIGHT!", () => {
     for (const p of [a, b, c]) p.ws.close();
   });
 
+  it("from a client older than forged maps: its map: null plays on, a map document is turned away", async () => {
+    const [a, b] = await peers("Pam", "Quin");
+    await room(a, b);
+    pick(a, "rocket"); pick(b, "wizard");
+    await b.expect("room", (r) => r.members.every((m: any) => m.fighter));
+    b.send({ t: "fight" });
+    await a.expect("fight");
+    a.send({ t: "picking", pick: { ...STAGE, map: null } });
+    expect((await b.expect("room", (r) => r.picking)).picking).toEqual(STAGE);
+    const doc = { id: "map-0123456789", name: "OLD MAP", owner: "dev-Pam", pieces: [], spawns: [] };
+    a.send({ t: "picking", pick: { ...STAGE, stage: doc.id, map: doc } });
+    await b.expect("room", (r) => !r.picking);
+    a.send({ t: "start", config: { ...STAGE, stage: doc.id, map: doc } });
+    expect((await a.expect("error")).error).toBe("invalid map");
+    expect((await a.latest()).started).toBe(false);
+    a.ws.close(); b.ws.close();
+  });
+
   it("can't start a match, online or here, with a bot still in hand", async () => {
     const [a, b, solo] = await peers("May", "Ned", "Oz");
     await room(a, b);

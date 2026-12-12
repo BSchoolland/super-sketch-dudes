@@ -4,21 +4,17 @@ import { platformMotion } from "../../../shared/physics";
 import type { MenuInput } from "../input/devices";
 import { sfx } from "../audio/audio";
 import { account } from "../account";
-import { stageChoices, type StageChoice } from "../maps";
-import type { MapDoc } from "../../../shared/maps";
 import { bg, card, grow, keyHint, label, small, title, hover, clicked, arrows, button, backButton, goTo, type Screen, INK, settings, saveSettings } from "./ui";
-import { drawStageArtThumb, stageArt, stageArtThumb } from "../render/stageart";
+import { ART_THEMES, drawStageArtThumb, stageArt, stageArtThumb } from "../render/stageart";
 import { ScrollView } from "./scroll";
-import { shippedThumb } from "../mapforge/load";
+import { madeMapReady, PICKABLE_MAPS, pickable, shippedThumb } from "../mapforge/load";
 import { madeThumb, myForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { drawStageDecor } from "../render/stagedecor";
+import { stageList, stages } from "../../../shared/stages/index";
 import type { Stage } from "../../../shared/types";
 
-/**
- * `time` is in frames; 0 is no limit. `map` is the player-made map `stage` names, if it is one; `mapBundle` the made
- * map's bundle, if it's one of those.
- */
-export interface MatchSetup { stage: string; stocks: number; time: number; map: MapDoc | null; mapBundle?: string }
+/** `time` is in frames; 0 is no limit. `mapBundle`: the made map's bundle, if `stage` is one of those. */
+export interface MatchSetup { stage: string; stocks: number; time: number; mapBundle?: string }
 
 export type PickerAction = "fight" | "back" | null;
 
@@ -28,6 +24,27 @@ export const RANDOM = "random";
 const COLS = 4, GAP = 30, TOP = 150;
 const PICKED = "#c8402c";
 const CARD_W = (VIEW_W - 2 * 160 - (COLS - 1) * GAP) / COLS;
+
+/**
+ * A stage someone can pick. `bundle`: a made map's bundle (the maker's favorite or the host's pick), which every
+ * client in the match loads.
+ */
+interface StageChoice { stage: Stage; bundle?: string }
+
+/**
+ * `art`: the stages drawn from art too (the EXTRA STAGES setting, or someone else's pick being shown). `made`: a made
+ * map a host picked, which this player may not have.
+ */
+function stageChoices(art: boolean, made: { stage: string; bundle: string } | null): StageChoice[] {
+  const out: StageChoice[] = stageList.filter((stage) => art || !ART_THEMES.has(stage.theme)).map((stage) => ({ stage }));
+  for (const id of PICKABLE_MAPS) if (pickable(id)) out.push({ stage: stages[id] });
+  // the maker's favorites, once loaded
+  for (const m of myForgedMaps.maps ?? []) {
+    if (m.favorite && m.bundleUrl && madeMapReady(m.id, m.bundleUrl)) out.push({ stage: stages[m.id], bundle: m.bundleUrl });
+  }
+  if (made && !out.some((c) => c.stage.id === made.stage) && madeMapReady(made.stage, made.bundle)) out.push({ stage: stages[made.stage], bundle: made.bundle });
+  return out;
+}
 
 /**
  * A stage drawn small inside a card. An art stage is its art framed by its camera box; a pencil stage
@@ -103,8 +120,8 @@ function drawPlatformDiagram(ctx: CanvasRenderingContext2D, stage: Stage, x: num
 /**
  * Stage, stocks and time before a match. Whoever owns it edits it (and it remembers their last
  * picks); a read-only picker shows someone else's choice as it changes, like an online guest's.
- * The stages on offer are the shipped ones and the player's own maps; a guest also sees the map
- * the host is showing them.
+ * The stages on offer are the shipped ones and the player's favorite maps; a guest also sees the
+ * map the host is showing them.
  */
 export class StagePicker {
   private sel = 0;
@@ -117,7 +134,6 @@ export class StagePicker {
   private drawnAt = -1;
   private artSel = -1;
   private artSince = 0;
-  private foreign: MapDoc | null = null;
   /** A made map a host picked, and the pick waiting for it to load. */
   private made: { stage: string; bundle: string } | null = null;
   private pending: MatchSetup | null = null;
@@ -128,28 +144,27 @@ export class StagePicker {
   }
 
   private get choices(): StageChoice[] {
-    return stageChoices(this.foreign, this.readOnly || settings.extraStages, this.made);
+    return stageChoices(this.readOnly || settings.extraStages, this.made);
   }
 
   /** What's picked so far, RANDOM included; mirrored to anyone watching. */
   get setup(): MatchSetup {
     const choices = this.choices;
     const c = choices[this.sel];
-    return { stage: c ? c.stage.id : RANDOM, stocks: this.stocks, time: this.minutes * 60 * 60, map: c ? c.map : null, ...(c?.bundle ? { mapBundle: c.bundle } : {}) };
+    return { stage: c ? c.stage.id : RANDOM, stocks: this.stocks, time: this.minutes * 60 * 60, ...(c?.bundle ? { mapBundle: c.bundle } : {}) };
   }
 
-  /** The setup to start a match with: RANDOM becomes one of the shipped stages on offer. */
+  /** The setup to start a match with: RANDOM becomes one of the stages on offer. */
   rolled(): MatchSetup {
     const setup = this.setup;
     if (setup.stage !== RANDOM) return setup;
-    const shipped = this.choices.filter((c) => !c.map);
-    const c = shipped[Math.floor(Math.random() * shipped.length)];
+    const choices = this.choices;
+    const c = choices[Math.floor(Math.random() * choices.length)];
     return { ...setup, stage: c.stage.id, ...(c.bundle ? { mapBundle: c.bundle } : {}) };
   }
 
   /** Mirror a pick made elsewhere. */
   show(setup: MatchSetup): void {
-    if (setup.map) this.foreign = setup.map;
     if (setup.mapBundle) this.made = { stage: setup.stage, bundle: setup.mapBundle };
     const i = setup.stage === RANDOM ? this.choices.length : this.choices.findIndex((c) => c.stage.id === setup.stage);
     this.pending = null;
@@ -228,8 +243,7 @@ export class StagePicker {
       }
       drawStageThumb(ctx, c.stage, x + 12, y + 12, CARD_W - 24, h - 70);
       title(ctx, c.stage.name, x + CARD_W / 2, y + h - 18, grow(30, 12), nameInk, "center", CARD_W - 30);
-      if (c.map) label(ctx, c.map.owner === account.player?.id ? "your map" : `${c.map.ownerName}'s map`, x + CARD_W - 14, y + 30, grow(18, 10), PENCIL, "right");
-      else if (c.bundle) label(ctx, myForgedMaps.maps?.some((m) => m.id === c.stage.id) ? "your map" : "host's map", x + CARD_W - 14, y + 30, grow(18, 10), PENCIL, "right");
+      if (c.bundle) label(ctx, myForgedMaps.maps?.some((m) => m.id === c.stage.id) ? "your map" : "host's map", x + CARD_W - 14, y + 30, grow(18, 10), PENCIL, "right");
     }));
     const rowY = TOP + rowsShown * (h + GAP) + 20;
     // a small screen sets the two side by side, taller, each arrow's target its half of the value

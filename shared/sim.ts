@@ -10,7 +10,6 @@ import { B, EMPTY_INPUT, cloneInput, type InputFrame } from "./input";
 import { platformMotion, stepPhysics, stepProjectiles, updatePlatforms } from "./physics";
 import { stepRules } from "./rules";
 import { registerStage, stages } from "./stages/index";
-import { stageFromMap, type MapDoc } from "./maps";
 import type { Fighter, FighterId, Glimpse, Rules, Stage, StageId, State } from "./types";
 
 export interface MatchConfig {
@@ -18,8 +17,6 @@ export interface MatchConfig {
   players: { fighter: FighterId; team?: number; cpu?: number }[];
   rules?: Partial<Rules>;
   seed: number;
-  /** The player-made map `stage` names, so every client builds the same geometry. */
-  map?: MapDoc;
   /** A made map's bundle (isForgedBundlePath) when `stage` is one: every client loads it before the match. */
   mapBundle?: string;
 }
@@ -95,10 +92,6 @@ export function createFighter(slot: number, id: FighterId, stage: Stage, rules: 
 }
 
 export function createMatch(cfg: MatchConfig): State {
-  if (cfg.map) {
-    if (cfg.map.id !== cfg.stage) throw new Error(`match stage ${cfg.stage} is not its map ${cfg.map.id}`);
-    registerStage(stageFromMap(cfg.map));
-  }
   const stage = stages[cfg.stage];
   if (!stage) throw new Error(`unknown stage ${cfg.stage}`);
   if (cfg.players.length > MAX_PLAYERS) throw new Error(`a match takes at most ${MAX_PLAYERS} players, not ${cfg.players.length}`);

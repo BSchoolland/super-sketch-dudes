@@ -8,7 +8,6 @@ import { activity } from "../activity";
 import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
 import { forgeWords, restWords } from "./character";
-import { refreshMaps } from "../maps";
 import { myForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
 import { pointer } from "../input/pointer";
@@ -163,7 +162,6 @@ export class TitleScreen implements Screen {
   constructor(private onPick: (m: Mode) => Screen, private onInspect: (id: string) => Screen, private onSignIn: () => Screen) {}
   enter(): void {
     void refreshLibrary();
-    void refreshMaps();
     void refreshForgedMaps();
     unseenResponses().then(
       (items) => { if (items.length) this.responses = new FeedbackResponseCard(items); },

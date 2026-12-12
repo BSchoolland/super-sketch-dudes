@@ -16,8 +16,8 @@ sketch-battle/
     fixed.ts         deterministic math: sin/cos tables by degree, sqrt, a seeded PRNG
     fighters/        one folder per fighter: stats.ts, moves.ts, rig.ts, palette.ts, index.ts
     fighters/index.ts  the roster
-    stages/          one file per stage: geometry (platforms, ledges, blast zones); registerStage for player maps
-    maps.ts          player-made maps: the editor's document, its validation, and the stage derived from it
+    stages/          one file per stage: geometry (platforms, ledges, blast zones); registerStage for made maps
+    gen/map*.ts      forged maps: the bundle format, its sandbox and loader (docs/MAP-FORGE.md)
     cpu.ts           bot controller: reads state, returns an input record (the difficulty tiers)
     cpu-kit.ts, cpu-survive.ts  what every CPU sees and presses; DI, the ledge and recovery
     cpu-showman.ts   the showman (SHOWMAN_TIER, cpu=showman): fights for the camera, for promo clips; cpu-show.ts
@@ -28,12 +28,12 @@ sketch-battle/
     src/main.ts      boot, screen router
     src/render/      canvas renderer: camera, rigs, effects, particles, stages, hud
     src/input/       keyboard + gamepad -> input records per slot; device assignment
-    src/screens/     title, character select, stage select, versus, online lobby, training, settings, maps + map editor
+    src/screens/     title, character select, stage select, versus, online lobby, training, settings, maps + the map pad
     src/net/         rollback session (predict / snapshot / resimulate), peer-to-peer links + the relay connection
     src/audio/       procedural WebAudio sfx + music
     src/telemetry/   wide events: the page session, each online match's view, sent to /api/events
   server/index.ts    static files, /api/health, /api/events, lobby + input relay over /ws
-  server/maps.ts     /api/maps: player-made maps as files, gated by map-makers.json
+  server/map-forge.ts  /api/map-forge: map makers' drawings in (gated by map-makers.json), forged stages out
   server/events.ts   wide event store writer, request/process events; eventlog.ts reads it back
   scripts/           headless: ladder (CPU vs CPU matchups), frames (dump move data),
                      shots (Playwright screenshots of every screen), smoke, deploy.sh
@@ -44,14 +44,12 @@ sketch-battle/
 
 ## Player-made maps
 
-A map (`shared/maps.ts`) is terrain blocks, thin platforms (still, back-and-forth or orbiting) and
-four spawns. `stageFromMap` turns it into a `Stage`: the biggest block is platform 0 (the main
-stage the camera keeps in frame), every block gets a ledge at each end, and the blast zone, camera
-box and respawn point are laid out around the geometry with the shipped stages' proportions.
-`createMatch` registers the map named by `config.map` before it looks the stage up, so a config
-that carries its map plays the same everywhere: locally, over the relay (the host's stage pick and
-start message carry it; the server relays a map only after `checkMap` passes), and across a bundle
-swap. Fighters start standing on whatever platform their spawn is on.
+A map is drawn on the map pad and built by the map forge into a stage bundle (docs/MAP-FORGE.md): its own stage
+script and drawing code, built by `shared/gen/map-load.ts` and registered with `registerStage` under the map's id.
+The shipped maps are bundles in the client (`SHIPPED_MAPS`, client/src/mapforge/load.ts), loaded by id. A match on a
+player's map carries the bundle's path in `config.mapBundle` (checked with `isForgedBundlePath`), and every client
+loads it before the match: locally, over the relay (the host's stage pick and start message carry it), and across a
+bundle swap. Fighters start standing on whatever platform their spawn is on.
 
 ## Guests and accounts
 

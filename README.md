@@ -44,12 +44,10 @@ ship with the game and stand in as CPU opponents and the forge's balance ladder:
 ## Maps
 
 Players on the allowlist (`server-data/map-makers.json`, a list of account ids or `"*"`) get a
-MAPS card on the title screen: an editor for terrain, thin platforms, moving platforms and spawn
-points, with TEST and SAVE. Saved maps sit next to the shipped stages in the stage picker, for bot
-matches and online; a host's map travels inside the stage pick and the start message, so guests
-need nothing. `shared/maps.ts` is the model: what the editor keeps, what the server checks, and
-how a stage is derived from it (ledges on every block of terrain, blast zone and camera around
-everything, respawn over the biggest block).
+MAPS card on the title screen: they draw a map on the map pad, the judges look at it, and the map
+forge builds it into a stage (docs/MAP-FORGE.md). A ready map can be played from MAPS, and a
+FAVORITE one sits next to the shipped stages in the stage picker, for bot matches and online; a
+host's pick names the map's bundle, which every client in the match loads.
 
 ## Development
 
