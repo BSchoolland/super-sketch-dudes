@@ -5,7 +5,7 @@ vi.hoisted(() => { (globalThis as Record<string, unknown>).__BUILD__ = "test"; }
 const { couldDrawFirst } = await import("../client/src/fighters");
 
 const entry = (over: Partial<LibraryEntry>): LibraryEntry => ({ id: "gen-1", owner: "p1", status: "ready", stage: "", error: null, name: "GRUG", tagline: null, description: null, drawingUrl: "", bundleUrl: "/b.json", sheetUrl: null, createdAt: 1, origin: "creator", public: true, ...over });
-const forge = (over: Partial<ForgeStanding> = {}): ForgeStanding => ({ kind: "guest", left: 1, allowance: 1, perPlayerPerDay: 3, wall: null, moreAt: null, resting: null, waiting: 0, waitingPerPlayer: 1, ...over });
+const forge = (over: Partial<ForgeStanding> = {}): ForgeStanding => ({ kind: "guest", left: 1, allowance: 1, perPlayerPerDay: 3, wall: null, moreAt: null, resting: null, waiting: 0, waitingPerPlayer: 1, bonus: 0, gift: null, ...over });
 
 describe("DRAW YOUR OWN FIGHTER after a match", () => {
   it("is for a player whose library holds only starters and characters saved from others", () => {

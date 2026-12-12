@@ -85,6 +85,34 @@ function soon(at: number): string {
   return `${h} hour${h === 1 ? "" : "s"}`;
 }
 
+/**
+ * What players read while the forge agent's account is out of usage (resting kind "unavailable"). It reads like any
+ * online game being down for a while: never "paused", "limit" or "reset". `back` is the rounded time from backWhen.
+ */
+const UNAVAILABLE = {
+  queued: "Character creation is temporarily unavailable",
+  below: (back: string | null) => `your drawing is saved and will be made when it's back${back ? `, ${back}` : ""}`,
+  tag: "unavailable",
+  sent: "Character creation is temporarily unavailable: yours is saved and will be made when it's back",
+  title: "TEMPORARILY UNAVAILABLE",
+  short: "character creation is temporarily unavailable",
+  draw: "Draw one now: it's saved and will be made when it's back.",
+  waiting: "saved and will be made when it's back.",
+};
+
+/** When something comes back, roughly, in the player's own day: "in a few hours", "tonight", "tomorrow"; null when unknown or past. */
+export function backWhen(until: number | null, now = Date.now()): string | null {
+  if (until === null || until <= now) return null;
+  const h = (until - now) / 3_600_000;
+  if (h < 1.5) return "in about an hour";
+  if (h < 5) return "in a few hours";
+  const day = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+  const days = Math.round((day(until) - day(now)) / 86_400_000);
+  if (days === 0) return new Date(until).getHours() >= 17 ? "tonight" : "later today";
+  if (days === 1) return "tomorrow";
+  return `on ${new Date(until).toLocaleDateString(undefined, { weekday: "long" })}`;
+}
+
 const characters = (n: number): string => `${n} new character${n === 1 ? "" : "s"}`;
 
 /**
@@ -92,10 +120,10 @@ const characters = (n: number): string => `${n} new character${n === 1 ? "" : "s
  * `text` are the creator's. `blocked`: they can't send one now, and `text` says when they can.
  */
 export function forgeWords(st: ForgeStanding): { title: string | null; text: string; short: string; blocked: boolean } {
-  const r = st.resting, offline = r?.kind === "offline";
-  const restTitle = offline ? "THE FORGE IS TAKING A BREAK" : "NEW CHARACTERS ARE PAUSED";
+  const r = st.resting, offline = r?.kind === "offline", down = r?.kind === "unavailable";
+  const restTitle = offline ? "THE FORGE IS TAKING A BREAK" : down ? UNAVAILABLE.title : "NEW CHARACTERS ARE PAUSED";
   const rest = r?.kind === "paused" ? r.reason : r?.kind === "week" ? `They're back ${forgeOpens(r.until)}.` : "";
-  const restShort = offline ? "the forge is taking a break" : r?.kind === "week" ? `new characters are paused until ${forgeOpens(r.until)}` : "new characters are paused";
+  const restShort = offline ? "the forge is taking a break" : down ? UNAVAILABLE.short : r?.kind === "week" ? `new characters are paused until ${forgeOpens(r.until)}` : "new characters are paused";
   const yours = st.waiting === 1 ? "Your drawing is" : "Your drawings are";
   const signIn = `Sign in and you get ${characters(st.perPlayerPerDay)} every day.`;
   switch (st.wall) {
@@ -108,16 +136,17 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
     case "network": return { title: "SIGN IN FOR MORE", text: `Guests here have made today's characters. ${signIn}`, short: "sign in to draw more", blocked: true };
     case "waiting": return {
       title: restTitle, blocked: true,
-      text: offline ? `${yours} saved and will be made when it's back.` : `${rest} ${yours} waiting in line.`,
-      short: `${restShort}: yours is ${offline ? "saved" : "waiting"}`,
+      text: offline ? `${yours} saved and will be made when it's back.` : down ? `${yours} ${UNAVAILABLE.waiting}` : `${rest} ${yours} waiting in line.`,
+      short: `${restShort}: yours is ${offline || down ? "saved" : "waiting"}`,
     };
     case null: break;
   }
   if (r) return {
     title: restTitle, short: restShort, blocked: false,
-    text: offline ? "Draw one now: it's saved and will be made when the forge is back." : `${rest} Draw one now and it'll be created ${r.kind === "week" ? "then" : "when they're back"}.`,
+    text: offline ? "Draw one now: it's saved and will be made when the forge is back." : down ? UNAVAILABLE.draw : `${rest} Draw one now and it'll be created ${r.kind === "week" ? "then" : "when they're back"}.`,
   };
-  const left = st.left === null ? "" : st.kind === "guest" ? `${characters(st.left)} left as a guest` : `${characters(st.left)} left today`;
+  const own = st.kind === "guest" ? `${characters(st.left)} left as a guest` : `${characters(st.left)} left today`;
+  const left = !st.bonus ? own : st.left ? `${own} + ${st.bonus} bonus` : `${st.bonus} bonus character${st.bonus === 1 ? "" : "s"} left`;
   return { title: null, text: left, short: left, blocked: false };
 }
 
@@ -128,6 +157,7 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
 export function restWords(r: NonNullable<ForgeStanding["resting"]>): { queued: string; below: string; tag: string; sent: string } {
   switch (r.kind) {
     case "offline": return { queued: "The forge is taking a break", below: "your drawing is saved and will be made when it's back", tag: "on a break", sent: "The forge is taking a break: this one is saved and will be made when it's back" };
+    case "unavailable": return { queued: UNAVAILABLE.queued, below: UNAVAILABLE.below(backWhen(r.until)), tag: UNAVAILABLE.tag, sent: UNAVAILABLE.sent };
     case "paused": return { queued: "Waiting in line", below: r.reason, tag: "paused", sent: "New characters are paused: this one waits in line until they're back" };
     case "week": return { queued: "Waiting in line", below: `back ${forgeOpens(r.until)}`, tag: "paused", sent: `New characters are paused: this one waits in line until they're back ${forgeOpens(r.until)}` };
   }

@@ -14,9 +14,10 @@ import type { WideEvent } from "../shared/wide";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
 import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob } from "./budget";
-import { checkForge, initForgeWatch, workerOfflineSince, workerPolled, type Alert } from "./forge-watch";
+import { checkForge, initForgeWatch, workerPolled, workerState, workerUnavailable, type Alert } from "./forge-watch";
 import type { ForgeStanding } from "../shared/account";
 import { forgetStrokes, storeStrokes } from "./strokes";
+import { giftOf, loadBonus } from "./bonus";
 
 /**
  * The forge job queue. A job is one drawing becoming one fighter; it belongs to a player and
@@ -156,7 +157,7 @@ const PER_PLAYER = 2, PER_PLAYER_QUIET = 3;
  */
 function nextFairJob(): ForgeJob | null {
   const now = Date.now();
-  if (restingOf(jobs.values(), now, workerOfflineSince(now))) return null;
+  if (restingOf(jobs.values(), now, workerState(now))) return null;
   for (let i = queue.length - 1; i >= 0; i--) if (jobs.get(queue[i])?.status !== "queued") queue.splice(i, 1);
   const running = new Map<string, number>(), thisWeek = new Map<string, number>();
   const week = weekOf(currentBudget().weekStartsAt, now);
@@ -176,7 +177,7 @@ function nextFairJob(): ForgeJob | null {
 
 /** Where a player stands with the forge budget; `ip` is their address (the per-network cap on guests). */
 export function standingOf(player: Player, ip: string, now = Date.now()): ForgeStanding {
-  return standing(player, ip, [...jobs.values()], now, workerOfflineSince(now));
+  return { ...standing(player, ip, [...jobs.values()], now, workerState(now)), gift: giftOf(player.id) };
 }
 
 /**
@@ -360,6 +361,7 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
   strokesDir = path.join(opts.dataDir, "strokes");
   attachModeration(opts.dataDir);
   loadBudget(opts.dataDir);
+  loadBonus(opts.dataDir);
   restore();
   initForgeWatch(opts.dataDir, opts.alert, Date.now());
   setInterval(() => checkForge(Date.now(), [...jobs.values()].filter((j) => j.status === "queued").length), 15_000).unref();
@@ -429,6 +431,23 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
     if (d.blocked) { job.blocked = true; setStatus(job, "failed", "", blockedError(d.flags)); }
     else changed(job);
     res.json({ blocked: d.blocked, held: d.held, before: d.before, after: d.after });
+  });
+  // { until: epoch ms | null, retryAt: epoch ms }: the worker's agent ran out of usage. The job goes back to the
+  // front of the line as if never claimed (no claim, no attempt, the player's retry untouched), and the forge is
+  // unavailable until the worker claims again.
+  api.post("/forge/jobs/:id/release", (req, res) => {
+    if (!forgeAuth(req, res)) return;
+    const job = jobs.get(req.params.id);
+    if (!job || job.status !== "running") return res.status(409).json({ error: "job not running" });
+    const { until = null, retryAt } = req.body ?? {};
+    if ((until !== null && !Number.isFinite(until)) || !Number.isFinite(retryAt)) return res.status(400).json({ error: "until (epoch ms or null) and retryAt (epoch ms) required" });
+    job.claims.pop();
+    job.attempts--;
+    queue.unshift(job.id);
+    workerUnavailable({ until, retryAt });
+    events.get(job.id)?.issue("warn", "unavailable", `handed back: the forge agent is out of usage until ${new Date(retryAt).toISOString()}`);
+    setStatus(job, "queued", "waiting in line");
+    res.status(204).end();
   });
   api.post("/forge/jobs/:id/fail", (req, res) => {
     if (!forgeAuth(req, res)) return;

@@ -87,8 +87,15 @@ export interface ForgeStanding {
   wall: null | "day" | "guest" | "network" | "waiting";
   /** When "day" or "network": when the next forge comes back. */
   moreAt: number | null;
-  /** The forge isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, or this week's forges are spent (`until` the next week). */
-  resting: { kind: "paused"; reason: string } | { kind: "offline" } | { kind: "week"; until: number } | null;
+  /**
+   * The forge isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, its agent's account is out of
+   * usage (`until` it resets, null when it didn't say), or this week's forges are spent (`until` the next week).
+   */
+  resting: { kind: "paused"; reason: string } | { kind: "offline" } | { kind: "unavailable"; until: number | null } | { kind: "week"; until: number } | null;
+  /** Bonus characters they have left (server/bonus.ts): spent once `left` is 0, never expiring. */
+  bonus: number;
+  /** A bonus grant's card they haven't closed: how many it gave, and the characters of theirs it's about. */
+  gift: { characters: number; fighterIds: string[] } | null;
   /** Their drawings queued for the forge (while it rests, waiting for it to open). */
   waiting: number;
   /** How many drawings one player may leave waiting while the forge rests. */

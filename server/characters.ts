@@ -7,6 +7,7 @@ import type { WideEvent } from "../shared/wide";
 import type { LibraryEntry } from "../shared/account";
 import { drawingUrlOf, enqueueJob, entryOf, jobOf, newFighterId, retryJob, reviseCharacter, standingOf, storeCharacter } from "./forge";
 import { admit, resetAllowance, staffIds } from "./budget";
+import { closeGift, giftOf } from "./bonus";
 import { clientIp } from "./school";
 import { favoritesOf, setFavorite, isListed, communityCharacters, rankedCommunity, bestIds, lookOf, saveCount, setBest, setLooks, dummyEntry, everyCharacter, findCharacter, libraryOf, removeCharacter, saveCharacter, savedOf, setDummy, setPublic, setStarters, starterEntries, starterIds, setHeld, takeDown, unsaveCharacter, upsertCharacter } from "./library";
 import { HOUSE_ROSTER } from "../shared/house";
@@ -193,6 +194,15 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     if (!player) return res.status(401).json({ error: "not signed in" });
     if (!staffIds().has(player.id)) return res.status(403).json({ error: "only admins can reset their limit" });
     resetAllowance(player.id, Date.now());
+    res.json({ forge: standingOf(player, clientIp(req)) });
+  });
+
+  // the player closed their bonus grant's card: it doesn't show again
+  api.post("/characters/bonus/close", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    if (!giftOf(player.id)) return res.status(409).json({ error: "no bonus card to close" });
+    closeGift(player.id);
     res.json({ forge: standingOf(player, clientIp(req)) });
   });
 

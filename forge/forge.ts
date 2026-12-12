@@ -9,6 +9,7 @@ import type { CheckReport } from "./checks";
 import type { CpuStudy } from "../shared/cpu-study";
 import { FORGE_JOB_MINUTES } from "../shared/config";
 import { AGENT_STAGES } from "../shared/forge-steps";
+import { agentLimit } from "./limit";
 
 export const AGENT_MODEL = process.env.FORGE_MODEL ?? "claude-opus-5-5";
 const AGENT_EFFORT = process.env.FORGE_EFFORT;
@@ -134,7 +135,8 @@ export interface AgentResult { costUsd: number; text: string; sessionId: string 
 
 /**
  * One Opus session on `prompt` in the worktree, streamed to <dir>/session.jsonl, its tool calls logged and
- * turned into progress stages. A non-zero exit is a failure unless `finished()` says the work landed anyway.
+ * turned into progress stages. A non-zero exit is a failure unless `finished()` says the work landed anyway; an
+ * agent stopped by its account's usage limit rejects with an AgentLimit (limit.ts).
  */
 export function runAgent(wt: string, prompt: string, dir: string, io: ForgeIO, finished: () => boolean, opts: AgentOptions = { timeoutMs: TIMEOUT_MS, stages: AGENT_STAGES, stageOf: fighterStage }): Promise<AgentResult> {
   const { timeoutMs, stages, stageOf } = opts;
@@ -173,6 +175,8 @@ export function runAgent(wt: string, prompt: string, dir: string, io: ForgeIO, f
       clearTimeout(timer); log.end();
       if (timedOut) return reject(new ForgeError(`the agent ran out of time (${timeoutMs / 60000} minutes)`));
       if (lost) return reject(new Error(`the site stopped this job: ${lost}`));
+      const limit = finished() ? null : agentLimit([err, text, ...results].join("\n"), Date.now());
+      if (limit) return reject(limit);
       if (code !== 0 && !finished()) return reject(new Error(`agent exited ${code}: ${(err || text).trim().slice(-400)}`));
       resolve({ costUsd, text: results.length ? results.join("\n\n") : text, sessionId });
     });

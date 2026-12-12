@@ -7,7 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadForgeEnv } from "./env";
 import { pollMaps } from "./map-worker";
-import { abandonForge, prepareForge, runForge, stopSheet, ForgeError, type JobSpec, type PreparedForge } from "./forge";
+import { abandonForge, prepareForge, runForge, stopSheet, type JobSpec, type PreparedForge } from "./forge";
+import { ClaimPause, endUnmade } from "./claim-pause";
 import { moderate, moderateName, ModerationUnavailable } from "./moderate";
 import { alertFlagged, alertFlaggedName, alertUnavailable, checkAlertConfig, queueReview, tellBen, type Submission } from "./mod-alerts";
 
@@ -34,6 +35,9 @@ async function post(p: string, body: unknown): Promise<Response> {
   if (!res.ok) throw new Error(`POST ${p}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
   return res;
 }
+
+/** Shut while the forge agent's account is out of usage (claim-pause.ts). */
+const pause = new ClaimPause();
 
 /** Jobs this worker is on right now, so a job handed out twice (a server that lost track) isn't run twice. */
 const active = new Set<string>();
@@ -66,10 +70,10 @@ async function handle(job: Claimed): Promise<void> {
     if (verdict === "unjudged") await queueReview(submissionOf(job, drawing)).catch((e) => log(tag, `REVIEW QUEUE FAILED: ${e instanceof Error ? e.message : String(e)}`));
     log(tag, `DONE ${payload.name} in ${((Date.now() - t0) / 1000).toFixed(0)}s, agent $${payload.report.costUsd.toFixed(2)}, sheets $${payload.report.sheetCostUsd.toFixed(2)}`);
   } catch (e) {
-    const msg = e instanceof ForgeError ? e.message : `something broke: ${e instanceof Error ? e.message : String(e)}`;
     fs.writeFileSync(path.join(dir, "error.txt"), e instanceof Error ? e.stack ?? e.message : String(e));
-    log(tag, `FAILED after ${((Date.now() - t0) / 1000).toFixed(0)}s: ${msg}`);
-    await post(`/jobs/${job.id}/fail`, { error: msg }).catch((err) => log(tag, `could not report the failure: ${err.message}`));
+    const paused = await endUnmade({ post, log }, job, e, pause, Math.round((Date.now() - t0) / 1000));
+    if (paused) await tellBen(`⏸️ the forge agent is out of usage (${paused.until ? "it resets" : "no reset time given, trying again"} <t:${Math.floor(pause.until / 1000)}:R>): drawings wait in line until then`)
+      .catch((err) => log(tag, `ALERT FAILED (out of usage): ${err instanceof Error ? err.message : String(err)}`));
   } finally {
     if (prep) stopSheet(prep);
     active.delete(job.id);
@@ -153,7 +157,7 @@ log("forge", `polling ${SITE} with ${CONCURRENCY} slots, and for names and maps`
 void pollNames();
 void pollMaps({ api, post, log, runs: RUNS });
 for (;;) {
-  if (running >= CONCURRENCY) { await sleep(500); continue; }
+  if (running >= CONCURRENCY || !pause.open(Date.now())) { await sleep(500); continue; }
   let job: Claimed | null = null;
   try {
     const res = await api("/jobs/next", undefined, false);

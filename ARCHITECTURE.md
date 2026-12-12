@@ -143,8 +143,18 @@ stops the server; a change takes a restart, which hands off like a deploy):
 - A player's allowance is charged when they send a drawing: `perPlayerPerDay` in any 24 hours for a signed-in
   player; a guest (`guest-…` id) gets `lifetime` ever, and guests from one address (`clientIp`, kept only as a
   hash, `ipKey`) get `perIpPerDay` between them. Staff (`<data>/staff.json`) have no per-player limit.
-- Resting: `paused` (the kill switch, with the reason players read), the worker offline, or the week spent. Nothing
-  is claimed; drawings are still taken, `waitingPerPlayer` each, and forged when it reopens.
+- Bonus characters (`server/bonus.ts`, `<data>/bonus-grants.json`: player or guest id -> characters, fighterIds,
+  note, grantedAt) are spent only once a player's own allowance is used up and never expire; a job sent on one has
+  allowance "bonus" and doesn't use up the day. The player gets one card (the tour's card set in
+  client/src/screens/tour.ts, words in gift-words.ts) naming the grant's characters as they're called now, closed
+  with POST /characters/bonus/close and remembered in `<data>/bonus-seen.json`.
+- Resting: `paused` (the kill switch, with the reason players read), the worker offline, its agent unavailable, or
+  the week spent. Nothing is claimed; drawings are still taken, `waitingPerPlayer` each, and forged when it reopens.
+- Unavailable: the forge agent's Claude account out of usage ("You've hit your weekly limit · resets 1pm …",
+  `AgentLimit` in forge/limit.ts). The worker hands the job back (POST /forge/jobs/:id/release: back to the front of
+  the line, its claim and attempt undone, the player's retry untouched), claims nothing until the reset (30 min when
+  it didn't say; forge/claim-pause.ts) and tells Ben once. Players read that character creation is temporarily
+  unavailable, never a limit or a pause (`UNAVAILABLE` in client/src/screens/character.ts).
 - Offline: `server/forge-watch.ts` takes the worker's polls as its heartbeat; five minutes without one and players
   read that the forge is taking a break. `FORGE_ALERT_WEBHOOK` (a Discord webhook URL, in the server's .env) gets one
   message when it goes offline and one when it has been back two minutes; unset, nobody is told. `nextFairJob` puts players with nothing

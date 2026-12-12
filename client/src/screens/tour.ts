@@ -3,12 +3,12 @@ import { INK } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { fingers } from "../input/fingers";
-import { account } from "../account";
+import { account, library } from "../account";
 import { couldDrawFirst, libraryChoices, myLibrary, refreshLibrary } from "../fighters";
 import { sessionList } from "../telemetry/events";
 import type { LibraryEntry } from "../../../shared/account";
 import { ButtonMenu, type Button } from "./buttons";
-import { drawCharacterArt, RED } from "./character";
+import { drawCharacterArt, RED, restWords } from "./character";
 import { CommunityScreen } from "./community";
 import { CreateScreen } from "./create";
 import { DescribeScreen } from "./describe";
@@ -19,6 +19,7 @@ import type { Nav } from "./nav";
 import { SignInScreen } from "./signin";
 import { ClassScreen, SketchScreen } from "./classtime";
 import { wrapped } from "./text";
+import { giftWords } from "./gift-words";
 import { card, label, title, type Screen } from "./ui";
 import { VersusScreen } from "./versus";
 
@@ -26,10 +27,11 @@ import { VersusScreen } from "./versus";
  * A player's first fighter takes about ten minutes to forge. The tour fills the wait: a battle, a fighter saved from
  * COMMUNITY, a battle with that one, and then theirs is ready. Each step opens with a card over the screen they're on;
  * a card never interrupts a match or a drawing. Before any of that, a player who has drawn nothing comes out of their
- * first battle to one card that offers the pad.
+ * first battle to one card that offers the pad. A bonus grant (server/bonus.ts) is one card, the next time they're
+ * on a screen it can go over.
  */
 type Step = "battle" | "community" | "battleSaved" | "waiting";
-type Card = "intro" | "afterBattle" | "afterSave" | "almost" | "ready" | "failed" | "draw";
+type Card = "intro" | "afterBattle" | "afterSave" | "almost" | "ready" | "failed" | "draw" | "gift";
 interface Tour { fighter: string; step: Step; saved: string | null; card: Card | null }
 
 const KEY = "sketchbattle.tour";
@@ -44,6 +46,8 @@ let tour: Tour | null = null;
 let tourOf: string | null = null;
 /** The player the pad's card is up for. */
 let drawFor: string | null = null;
+/** The player who closed their bonus card, so a library fetched before the server heard doesn't bring it back. */
+let giftClosedBy: string | null = null;
 const menu = new ButtonMenu();
 let sincePoll = 0;
 let t = 0;
@@ -58,10 +62,11 @@ function current(): Tour | null {
   return tour;
 }
 
-/** The card to show: the tour's, else the pad's offer while they still have nothing of their own. */
+/** The card to show: the tour's, else a bonus grant's, else the pad's offer while they still have nothing of their own. */
 function cardUp(): Card | null {
   const card = current()?.card;
   if (card) return card;
+  if (myLibrary.forge?.gift && giftClosedBy !== tourOf) return "gift";
   return drawFor && drawFor === tourOf && couldDrawFirst(myLibrary) ? "draw" : null;
 }
 
@@ -176,6 +181,7 @@ function buttons(card: Card): Button[] {
     case "ready": return pair(["go", "FIGHT WITH IT"], ["skip", "LATER"]);
     case "failed": return fighterEntry()?.retryable ? pair(["go", "TRY AGAIN"], ["skip", "LATER"]) : one("skip", "OK");
     case "draw": return pair(["go", "DRAW ONE"], ["skip", "LATER"]);
+    case "gift": return one("ok", "THANKS!");
   }
 }
 
@@ -212,6 +218,11 @@ export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
       drawFor = null;
       noted(skip ? "drawLater" : "drawGo");
       return skip ? null : nav.create();
+    case "gift":
+      giftClosedBy = tourOf;
+      noted("gift");
+      library.closeBonus().then(({ forge }) => { myLibrary.forge = forge; }, (error: unknown) => console.error("closing the bonus card failed", error));
+      return null;
   }
 }
 
@@ -219,6 +230,7 @@ const eta = (): string => {
   const e = fighterEntry();
   if (!e) return "";
   if (e.status === "queued" && myLibrary.forge?.resting?.kind === "offline") return "saved for when the forge is back from its break";
+  if (e.status === "queued" && myLibrary.forge?.resting?.kind === "unavailable") return restWords(myLibrary.forge.resting).below;
   const p = forgeProgress(e);
   return p.etaS === null ? "waiting in line" : etaWords(p.etaS);
 };
@@ -270,6 +282,14 @@ function drawCard(ctx: CanvasRenderingContext2D, which: Card): void {
     case "draw":
       text("NOW DRAW YOUR OWN FIGHTER", "That was a starter. Draw anything you like and it becomes a fighter with its own moves, ready to battle in about 10 minutes.");
       break;
+    case "gift": {
+      const g = myLibrary.forge!.gift!;
+      // their names now: a character renamed since, or one not made yet, is said as it is
+      const names = g.fighterIds.map((id) => myLibrary.entries?.find((e) => e.id === id)?.name).filter((n): n is string => !!n);
+      const w = giftWords(g.characters, names);
+      text(w.heading.toUpperCase(), w.body);
+      break;
+    }
   }
   menu.draw(ctx, buttons(which));
 }

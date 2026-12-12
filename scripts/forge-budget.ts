@@ -40,7 +40,7 @@ for (const j of jobs) {
   byOwner.set(j.owner, o);
 }
 // the worker's polls are in the server's memory, not its data: this is the budget's rest alone
-const resting = restingOf(jobs, now, null, budget);
+const resting = restingOf(jobs, now, { offline: null, unavailable: null }, budget);
 console.log(JSON.stringify({
   source: data ?? "ssd-server",
   budget: budgetText === null ? { ...budget, note: "no forge-budget.json: the default" } : budget,

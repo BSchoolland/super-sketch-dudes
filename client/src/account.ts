@@ -263,4 +263,5 @@ export const library = {
   get: (id: string) => api<{ character: LibraryEntry }>(`/characters/${id}`),
   /** Admins only: start today's allowance over. */
   resetAllowance: () => api<{ forge: ForgeStanding }>("/characters/allowance/reset", { method: "POST" }),
+  closeBonus: () => api<{ forge: ForgeStanding }>("/characters/bonus/close", { method: "POST" }),
 };

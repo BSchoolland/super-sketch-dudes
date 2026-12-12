@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import type { ForgeStanding, Player } from "../shared/account";
+import type { WorkerState } from "./forge-watch";
+import { bonusLeft, currentGrants, type BonusGrant } from "./bonus";
 
 /**
  * The forge's budget. Every forge is an Opus agent session paid for out of a weekly subscription limit, so the
@@ -14,10 +16,11 @@ import type { ForgeStanding, Player } from "../shared/account";
  *   weekStartsAt     an ISO instant a window starts at; windows run 7 days from it in both directions
  *   paused           null, or why the forge is paused (the kill switch: nothing new is claimed)
  *   perPlayerPerDay  drawings a signed-in player may send in any 24 hours
- *   waitingPerPlayer drawings a player may leave waiting while the forge rests (paused, offline or the week spent)
+ *   waitingPerPlayer drawings a player may leave waiting while the forge rests (paused, offline, unavailable or the week spent)
  *   guest            { lifetime: drawings one guest may ever send, perIpPerDay: guest drawings per network per 24 hours }
  * Missing, it is DEFAULT_BUDGET. <dataDir>/staff.json (a JSON array of player ids; missing means none) lists
- * players with no per-player limits; their forges still count toward the week.
+ * players with no per-player limits; their forges still count toward the week. Bonus characters (server/bonus.ts)
+ * come after a player's own allowance and count toward the week too.
  */
 export interface ForgeBudget {
   perWeek: number;
@@ -37,8 +40,8 @@ export const DEFAULT_BUDGET: ForgeBudget = {
   guest: { lifetime: 1, perIpPerDay: 3 },
 };
 
-/** Which allowance a job drew on when it was sent. */
-export type Allowance = "player" | "guest" | "staff";
+/** Which allowance a job drew on when it was sent: the player's own, or a bonus character once that was used up. */
+export type Allowance = ForgeStanding["kind"] | "bonus";
 
 /** What the budget reads off a forge job. */
 export interface BudgetJob {
@@ -131,15 +134,16 @@ export function claimsBetween(jobs: Iterable<BudgetJob>, start: number, end: num
   return n;
 }
 
-/** Why the forge isn't taking jobs, or null when it is. `offline`: since when the worker hasn't polled (forge-watch.ts), null while it's there. */
-export function restingOf(jobs: Iterable<BudgetJob>, now: number, offline: number | null, b = budget): ForgeStanding["resting"] {
+/** Why the forge isn't taking jobs, or null when it is. `worker`: whether it's there and able to work (forge-watch.ts). */
+export function restingOf(jobs: Iterable<BudgetJob>, now: number, worker: WorkerState, b = budget): ForgeStanding["resting"] {
   if (b.paused !== null) return { kind: "paused", reason: b.paused };
-  if (offline !== null) return { kind: "offline" };
+  if (worker.offline !== null) return { kind: "offline" };
+  if (worker.unavailable && now < worker.unavailable.retryAt) return { kind: "unavailable", until: worker.unavailable.until };
   const week = weekOf(b.weekStartsAt, now);
   return claimsBetween(jobs, week.start, week.end) >= b.perWeek ? { kind: "week", until: week.end } : null;
 }
 
-export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): Allowance =>
+export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): ForgeStanding["kind"] =>
   s.has(player.id) ? "staff" : player.id.startsWith("guest-") ? "guest" : "player";
 
 /** A network's key on a guest's jobs: the address itself isn't kept. */
@@ -154,26 +158,30 @@ function rolling(at: number[], limit: number, now: number): { used: number; more
   return { used: recent.length, moreAt: limit > 0 && recent.length >= limit ? recent[recent.length - limit] + DAY_MS : null };
 }
 
-export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, offline: number | null, b = budget, s: ReadonlySet<string> = staff, r: ReadonlyMap<string, number> = resets): ForgeStanding {
+export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, worker: WorkerState, b = budget, s: ReadonlySet<string> = staff, r: ReadonlyMap<string, number> = resets, g: ReadonlyMap<string, BonusGrant> = currentGrants()): Omit<ForgeStanding, "gift"> {
   const kind = allowanceOf(player, s);
   const mine = jobs.filter((j) => j.owner === player.id);
+  // what a player's own allowance has gone on: bonus characters don't use it up
+  const own = mine.filter((j) => j.allowance !== "bonus");
+  const bonus = bonusLeft(player.id, mine, g);
   const waiting = mine.filter((j) => j.status === "queued").length;
-  const resting = restingOf(jobs, now, offline, b);
-  const base = { kind, perPlayerPerDay: b.perPlayerPerDay, resting, waiting, waitingPerPlayer: b.waitingPerPlayer };
+  const resting = restingOf(jobs, now, worker, b);
+  const base = { kind, perPlayerPerDay: b.perPlayerPerDay, resting, waiting, waitingPerPlayer: b.waitingPerPlayer, bonus };
   let left: number, wall: ForgeStanding["wall"] = null, moreAt: number | null = null;
   if (kind !== "guest") {
     const since = r.get(player.id) ?? 0;
-    const day = rolling(mine.filter((j) => j.createdAt > since).map((j) => j.createdAt), b.perPlayerPerDay, now);
+    const day = rolling(own.filter((j) => j.createdAt > since).map((j) => j.createdAt), b.perPlayerPerDay, now);
     left = Math.max(0, b.perPlayerPerDay - day.used);
     if (!left) { wall = "day"; moreAt = day.moreAt; }
   } else {
     const key = ipKeyOf(ip);
     const net = rolling(jobs.filter((j) => j.allowance === "guest" && j.ipKey === key).map((j) => j.createdAt), b.guest.perIpPerDay, now);
-    const ever = Math.max(0, b.guest.lifetime - mine.length);
+    const ever = Math.max(0, b.guest.lifetime - own.length);
     left = Math.min(ever, Math.max(0, b.guest.perIpPerDay - net.used));
     if (!ever) wall = "guest";
     else if (!left) { wall = "network"; moreAt = net.moreAt; }
   }
+  if (wall && bonus) { wall = null; moreAt = null; }
   if (!wall && resting && waiting >= b.waitingPerPlayer) wall = "waiting";
   return { ...base, left, allowance: kind === "guest" ? b.guest.lifetime : b.perPlayerPerDay, wall, moreAt };
 }
@@ -185,9 +193,12 @@ const REFUSALS: Record<NonNullable<ForgeStanding["wall"]>, string> = {
   waiting: "new characters are paused and your drawing is already waiting in line",
 };
 const OFFLINE_WAITING = "the forge is taking a break and your drawing is already saved for when it's back";
+const UNAVAILABLE_WAITING = "character creation is temporarily unavailable and your drawing is already saved for when it's back";
 
 /** May this player send a drawing now: the allowance it draws on, or why not. */
-export function admit(st: ForgeStanding): { allowance: Allowance } | { refused: string } {
-  if (!st.wall) return { allowance: st.kind };
-  return { refused: st.wall === "waiting" && st.resting?.kind === "offline" ? OFFLINE_WAITING : REFUSALS[st.wall] };
+export function admit(st: Omit<ForgeStanding, "gift">): { allowance: Allowance } | { refused: string } {
+  if (!st.wall) return { allowance: st.left ? st.kind : "bonus" };
+  if (st.wall === "waiting" && st.resting?.kind === "offline") return { refused: OFFLINE_WAITING };
+  if (st.wall === "waiting" && st.resting?.kind === "unavailable") return { refused: UNAVAILABLE_WAITING };
+  return { refused: REFUSALS[st.wall] };
 }

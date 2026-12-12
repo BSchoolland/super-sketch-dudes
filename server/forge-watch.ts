@@ -9,6 +9,10 @@ import path from "node:path";
  *
  * <dataDir>/forge-outage.json holds an outage that was alerted, so a restart during one neither alerts again nor
  * forgets when it began. A server that starts without one gives the worker OFFLINE_MS to show up.
+ *
+ * A worker that's there may still be unable to work: its agent's account out of usage. It says so when it hands a job
+ * back (POST /forge/jobs/:id/release), with when the account resets (`until`, null when it didn't say) and when it
+ * will claim again (`retryAt`); <dataDir>/forge-unavailable.json keeps that across a restart.
  */
 export const OFFLINE_MS = 5 * 60_000;
 export const SETTLE_MS = 2 * 60_000;
@@ -53,8 +57,13 @@ export const webhookAlert = (url: string): Alert => async (content) => {
   if (!res.ok) throw new Error(`forge alert webhook: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
 };
 
+/** Whether the worker is there (`offline`: since when it hasn't polled) and able to work. */
+export interface WorkerState { offline: number | null; unavailable: Unavailable | null }
+export interface Unavailable { until: number | null; retryAt: number }
+
 let watch: Watch = { lastPoll: 0, down: null };
-let file = "";
+let unavailable: Unavailable | null = null;
+let file = "", unavailableFile = "";
 let alert: Alert | null = null;
 
 /** `alert` null: no alerts (no webhook configured), though players are still told. */
@@ -64,6 +73,14 @@ export function initForgeWatch(dataDir: string, send: Alert | null, now: number)
   const down = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as { since: number }) : null;
   if (down && !Number.isFinite(down.since)) throw new Error(`${file}: since must be epoch ms`);
   watch = down ? { lastPoll: down.since, down: { since: down.since, backAt: null } } : { lastPoll: now, down: null };
+  unavailableFile = path.join(dataDir, "forge-unavailable.json");
+  unavailable = fs.existsSync(unavailableFile) ? (JSON.parse(fs.readFileSync(unavailableFile, "utf8")) as Unavailable) : null;
+  if (unavailable && !Number.isFinite(unavailable.retryAt)) throw new Error(`${unavailableFile}: retryAt must be epoch ms`);
+}
+
+export function workerUnavailable(u: Unavailable): void {
+  unavailable = u;
+  fs.writeFileSync(unavailableFile, JSON.stringify(u));
 }
 
 export function workerPolled(now = Date.now()): void {
@@ -71,6 +88,7 @@ export function workerPolled(now = Date.now()): void {
 }
 
 export const workerOfflineSince = (now = Date.now()): number | null => offlineAt(watch, now);
+export const workerState = (now = Date.now()): WorkerState => ({ offline: offlineAt(watch, now), unavailable });
 export const lastWorkerPoll = (): number => watch.lastPoll;
 
 /** Moves the watch on to `now`, alerting on an outage starting or ending. */
