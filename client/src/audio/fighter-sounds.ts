@@ -153,12 +153,8 @@ export function playFighterSounds(state: State, events: readonly GameEvent[]): v
         break;
       }
       case "hookError": cut(e.slot); break;
-      case "ko": {
-        cut(e.slot);
-        const cue = cueOf(state, e.slot, "ko");
-        if (cue) sound(cue, e.x);
-        break;
-      }
+      // a KO plays the game's own sting, never the fighter's (older bundles still carry a ko sound)
+      case "ko": cut(e.slot); break;
     }
   }
   frameSounds(state);
