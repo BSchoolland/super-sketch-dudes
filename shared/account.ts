@@ -1,7 +1,7 @@
 import type { Fresh } from "./releases";
 
 /** The game's version. Each player's record keeps the last one they played. */
-export const GAME_VERSION = "0.2.0";
+export const GAME_VERSION = "0.3.0";
 export const GAME_STAGE = "Alpha";
 
 /** When a player last played, and which version. */
@@ -68,6 +68,8 @@ export interface LibraryEntry {
   held?: boolean;
   /** It failed through no fault of the player: TRY AGAIN forges it once more without using up a forge of theirs. */
   retryable?: boolean;
+  /** The character is playable and the generator's second pass (its sounds and taunt) is still on it. */
+  polishing?: true;
 }
 
 /**

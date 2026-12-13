@@ -5,7 +5,7 @@ import { RollbackSession } from "../client/src/net/rollback";
 import { NetLink, type RelayInputs } from "../client/src/net/link";
 import type { PeerMesh } from "../client/src/net/mesh";
 import type { HashCallback, InputsCallback, RelayMessage, Unsubscribe } from "../client/src/net/transport";
-import { loadAllHouse } from "./house";
+import { loadAllHouse, loadTaunter } from "./house";
 import { loadForgedDir } from "../shared/gen/map-files";
 import { liveRuns } from "../server/lobby";
 
@@ -238,12 +238,12 @@ function play(net: Room, peers: Peer[], ticks: number, active: (p: Peer, tick: n
 }
 
 /** Plays until every peer's sim reaches `frame` (clocks stop there), then lets the network settle. */
-function playTo(net: Room, peers: Peer[], frame: number, limit = frame * 4): void {
+function playTo(net: Room, peers: Peer[], frame: number, limit = frame * 4, input = scriptedInput): void {
   let ticks = 0;
   while (peers.some((p) => p.session.state.frame < frame) && ticks < limit) {
     net.tick();
     // everyone keeps ticking (and resending) until every sim is there: a peer that stopped would strand lost packets
-    for (const p of peers) p.session.advance(scriptedInput(p.session.localSlot, p.session.clock + p.session.inputDelay + 1));
+    for (const p of peers) p.session.advance(input(p.session.localSlot, p.session.clock + p.session.inputDelay + 1));
     ticks++;
   }
   expect(ticks, "ticks to reach the frame").toBeLessThan(limit);
@@ -288,6 +288,22 @@ describe("rollback session over links and the relay", () => {
     playTo(net, peers, 3000);
     sameAt(peers, 3000);
   }, 120_000);
+
+  it("keeps taunting fighters identical, taunts pressed often, links lossy", async () => {
+    await loadTaunter();
+    // every few seconds a player lets go of everything, then taunts
+    const taunting = (slot: number, frame: number): InputFrame => {
+      const t = (frame + slot * 40) % 240;
+      if (t >= 150) return { x: 0, y: 0, cx: 0, cy: 0, b: t === 200 || t === 201 ? B.TAUNT : 0 };
+      return scriptedInput(slot, frame);
+    };
+    const config: MatchConfig = { ...makeConfig(3), players: [{ fighter: "tauntjack" }, { fighter: "tauntjack" }, { fighter: "lampjack" }] };
+    const { net, peers } = room(config, 0x7a0e7, { relay: [8, 20], link: [1, 9], loss: 0.25 });
+    playTo(net, peers, 1800, 1800 * 4, taunting);
+    sameAt(peers, 1800);
+    const taunts = peers[0].session.takeEvents().filter((e) => e.t === "move" && e.move === "taunt");
+    expect(new Set(taunts.map((e) => e.t === "move" && e.slot))).toEqual(new Set([0, 1]));
+  });
 
   it("stays identical with a third of link packets lost and reordered, four players", () => {
     const { net, peers } = room(makeConfig(4), 0x10551055, { relay: [8, 20], link: [1, 9], loss: 0.33 });

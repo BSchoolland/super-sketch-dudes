@@ -127,6 +127,12 @@ export class LibraryScreen implements Screen {
       void refreshLibrary();
     }
     if (this.next) { const n = this.next; this.next = null; this.selected = null; return n; }
+    // the generator's second pass landed a new bundle under the one open
+    const fresh = this.selected && this.entries.find((x) => x.id === this.selected!.id);
+    if (fresh && this.selected && (fresh.bundleUrl !== this.selected.bundleUrl || fresh.polishing !== this.selected.polishing)) {
+      this.selected = fresh;
+      if (this.detail) this.detail = new CharacterDetail(fresh);
+    }
     const taps = consumeTaps();
     if (this.selected) return this.updateDetail(this.selected, m, taps);
     const buttons = this.gridButtons();

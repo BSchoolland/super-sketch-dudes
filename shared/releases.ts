@@ -8,6 +8,8 @@ export interface Release {
   /** Ben's note, one paragraph per entry; {made} becomes how many characters players have made. */
   note: string[];
   fresh: Fresh[];
+  /** A picture for the card's art band, under client/public; without one, the most played community fighters hop there. */
+  image?: string;
 }
 
 /** Oldest first. */
@@ -22,6 +24,18 @@ export const RELEASES: Release[] = [
       "The more people who save a character and play matches with it, the higher it will appear on the list!",
     ],
     fresh: ["characters", "community"],
+  },
+  {
+    version: "0.3.0",
+    title: "SUPER SKETCH UPDATE",
+    note: [
+      "Hey Dudes!",
+      "This is the biggest update to the game so far! New characters now come with their own sound effects and a taunt. Press T (or Back on a controller) in a battle to show off.",
+      "You can draw your own maps now too, and when you battle with friends, everyone's maps are in the stage picker.",
+      "Bounties give out new characters and maps every day for playing the game. Maps only come from bounties, so get battling!",
+    ],
+    fresh: [],
+    image: "news/0.3.0.png",
   },
 ];
 
