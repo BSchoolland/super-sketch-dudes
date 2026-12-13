@@ -3,7 +3,8 @@
 A map maker draws a map on two layers, writes notes on the second, and submits it. The same two judges that look at
 characters look at it; then a forge agent (Opus, medium effort, a session with full tools like the character forge)
 turns it into a playable stage: the floors traced from the strokes, a stage script for what the map does, and its
-own drawing code for how it looks. It replaces the staff map editor. Who may make maps is still `map-makers.json`.
+own drawing code for how it looks. It replaces the staff map editor. Sending a map spends one of the player's map
+generations (server/bounties.ts; bounties pay them); staff and a DEV_LOGIN server's players don't need one.
 
 For now this is a developer tool (Ben adds maps to the game with it), so every limit is generous on purpose and
 says so where it is set.
@@ -34,14 +35,14 @@ interface MapStrokes {
 
 ## Client and server
 
-All under `/api`, signed in, `map-makers.json` gate (403 `{ error }` otherwise).
+All under `/api`, signed in; a map that isn't the caller's is a 404.
 
-- `GET /map-forge` → `{ canMake: boolean, maps: MapEntry[] }`, the caller's maps, newest first.
-- `POST /map-forge` `{ name, drawing, markup, strokes }` → `{ id }`.
+- `GET /map-forge` → `{ canMake: true, maps: MapEntry[] }`, the caller's maps, newest first.
+- `POST /map-forge` `{ name, drawing, markup, strokes }` → `{ id }`, spending a map generation (429 `{ error }` with none).
   `drawing`: data-URL PNG of the drawing layer alone on paper, at pad size. `markup`: data-URL PNG of the markup
   layer (strokes and text) over the drawing at 35% opacity, at pad size: what the judges and the agent look at.
   Name: the usual name filter; `MAP_NAME_MAX` 28.
-- `POST /map-forge/:id/retry` (a failed one), `DELETE /map-forge/:id`.
+- `POST /map-forge/:id/retry` (a failed one, once: `retryable` on its entry), `DELETE /map-forge/:id`.
 
 ```ts
 interface MapEntry {
@@ -53,6 +54,7 @@ interface MapEntry {
   createdAt: number; updatedAt: number;
   drawingUrl: string;            // owner-only (served through /api, not public)
   bundleUrl: string | null;      // when ready: public <base>map-gen/<id>/<version>/bundle.json
+  retryable: boolean;            // failed through no fault of the maker's, not yet sent back
 }
 ```
 

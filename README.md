@@ -43,9 +43,9 @@ ship with the game and stand in as CPU opponents and the forge's balance ladder:
 
 ## Maps
 
-Players on the allowlist (`server-data/map-makers.json`, a list of account ids or `"*"`) get a
-MAPS card on the title screen: they draw a map on the map pad, the judges look at it, and the map
-forge builds it into a stage (docs/MAP-FORGE.md). A ready map can be played from MAPS, and a
+Every player has a MAPS card on the title screen: they draw a map on the map pad, spending a map
+generation (bounties pay them), the judges look at it, and the map generator builds it into a stage
+(docs/MAP-FORGE.md). A ready map can be played from MAPS, and a
 FAVORITE one sits next to the shipped stages in the stage picker, for bot matches and online; a
 host's pick names the map's bundle, which every client in the match loads.
 
