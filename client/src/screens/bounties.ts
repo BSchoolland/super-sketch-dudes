@@ -3,17 +3,20 @@ import { FONT, inkPath } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { sfx } from "../audio/audio";
 import { claimWaiting, convertWaiting, myBounties, refreshBounties } from "../bounties";
-import type { BountyBoard, BountyCard, Reward, Waiting } from "../../../shared/bounties";
+import { TIERS, type BountyBoard, type BountyCard, type Reward, type Waiting } from "../../../shared/bounties";
 import { backButton, bg, button, card, goTo, grow, hover, keyHint, label, title, type Screen, INK } from "./ui";
 import { drawInkBar, drawLevelBadge, drawMapIcon, drawPencil, drawXpRing } from "./status";
 import { myLibrary } from "../fighters";
 
-const X = VIEW_W / 2 - 420, W = 840, Y0 = 270, BOTTOM = VIEW_H - 150, FADED = "rgba(41,39,34,0.8)";
+const X = VIEW_W / 2 - 600, W = 1200, Y0 = 270, BOTTOM = VIEW_H - 150, FADED = "rgba(41,39,34,0.8)";
+/** The bounties' grid: a row per difficulty, its name in the margin, its cards side by side. */
+const TIER_W = 150, GAP = 20;
 
 /** There's room for some of it now. */
 const claimable = (b: BountyBoard, w: Waiting): boolean => (w.draws > 0 && b.held < b.cap) || (w.maps > 0 && b.maps < b.mapCap);
 
-type Row = { kind: "waiting"; w: Waiting } | { kind: "bounty"; c: BountyCard };
+/** One line of the screen: a waiting reward across it, or a difficulty's bounties side by side. */
+type Row = { kind: "waiting"; w: Waiting } | { kind: "tier"; tier: string; cards: BountyCard[] };
 
 /** Icons for drawings and map generations, a pencil or a map each, from `x` toward the right; how wide they took. */
 function drawIcons(ctx: CanvasRenderingContext2D, draws: number, maps: number, x: number, cy: number, seed: number): number {
@@ -43,10 +46,12 @@ function tick(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number)
   ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
 }
 
-/** BOUNTIES: rewards waiting to be claimed, then today's bounties, one column like BATTLE's. */
+/** BOUNTIES: rewards waiting to be claimed, then today's bounties, a row for each difficulty. */
 export class BountiesScreen implements Screen {
   t = 0;
   sel = 0;
+  /** Which of a difficulty's bounties is picked. */
+  private col = 0;
   /** On a waiting reward: 0 CLAIM, 1 its XP. */
   private choice = 0;
   private busy = false;
@@ -55,7 +60,8 @@ export class BountiesScreen implements Screen {
     void refreshBounties();
   }
   private rows(b: BountyBoard): Row[] {
-    return [...b.waiting.map((w) => ({ kind: "waiting" as const, w })), ...b.cards.map((c) => ({ kind: "bounty" as const, c }))];
+    const tiers = TIERS.map((tier) => ({ kind: "tier" as const, tier, cards: b.cards.filter((c) => c.tier === tier) })).filter((r) => r.cards.length);
+    return [...b.waiting.map((w) => ({ kind: "waiting" as const, w })), ...tiers];
   }
   private layout(n: number): { step: number; h: number } {
     const step = Math.min(130, (BOTTOM - Y0) / Math.max(1, n));
@@ -71,6 +77,11 @@ export class BountiesScreen implements Screen {
     if (m.up) { this.sel = (this.sel + n - 1) % n; sfx.menuMove(); }
     if (m.down) { this.sel = (this.sel + 1) % n; sfx.menuMove(); }
     const row = rows[this.sel];
+    if (row?.kind === "tier") {
+      this.col = Math.min(this.col, row.cards.length - 1);
+      if (m.left && this.col > 0) { this.col--; sfx.menuMove(); }
+      if (m.right && this.col < row.cards.length - 1) { this.col++; sfx.menuMove(); }
+    }
     if (row?.kind === "waiting") {
       if (!claimable(b, row.w)) this.choice = 1;
       else if (m.left || m.right) { this.choice = 1 - this.choice; sfx.menuMove(); }
@@ -89,14 +100,23 @@ export class BountiesScreen implements Screen {
       const rows = this.rows(b), { step, h } = this.layout(rows.length);
       rows.forEach((row, i) => {
         const y = Y0 + i * step, selected = i === this.sel;
-        if (hover(X, y, W, h)) { this.sel = i; }
-        if (row.kind === "waiting") this.drawWaiting(ctx, b, row.w, y, h, selected, i);
-        else this.drawBounty(ctx, row.c, y, h, selected, i);
+        if (row.kind === "waiting") {
+          if (hover(X, y, W, h)) this.sel = i;
+          this.drawWaiting(ctx, b, row.w, y, h, selected, i);
+          return;
+        }
+        label(ctx, row.tier.toUpperCase(), X + TIER_W - 24, y + h / 2 + 10, 28, FADED, "right", 900);
+        const n = row.cards.length, cw = (W - TIER_W - GAP * (n - 1)) / n;
+        row.cards.forEach((c, j) => {
+          const x = X + TIER_W + j * (cw + GAP);
+          if (hover(x, y, cw, h)) { this.sel = i; this.col = j; }
+          this.drawBounty(ctx, c, x, y, cw, h, selected && j === this.col, i * 2 + j);
+        });
       });
       label(ctx, `New bounties in ${until(b.resetsAt)}`, VIEW_W / 2, BOTTOM + 40, 22, FADED, "center", 700);
     }
     if (backButton(ctx)) goTo(this.onBack());
-    keyHint(ctx, "click, or up/down · Esc: back");
+    keyHint(ctx, "click, or arrows · Esc: back");
   }
 
   /** The level and its XP bar on the left; on the right the map generations, then the drawings, each out of the most they can hold. */
@@ -124,16 +144,19 @@ export class BountiesScreen implements Screen {
     held(b.maps, b.mapCap, left - 20, (x) => drawMapIcon(ctx, x - 6, cy, 50, 19, 2.4));
   }
 
-  private drawBounty(ctx: CanvasRenderingContext2D, c: BountyCard, y: number, h: number, selected: boolean, i: number): void {
+  private drawBounty(ctx: CanvasRenderingContext2D, c: BountyCard, x: number, y: number, w: number, h: number, selected: boolean, i: number): void {
     ctx.save();
     if (c.done) ctx.globalAlpha = 0.45;
-    card(ctx, X, y, W, h, INK, selected);
-    title(ctx, c.text.toUpperCase(), VIEW_W / 2, y + h * 0.44, 34, INK, "center", W - 380);
-    drawInkBar(ctx, VIEW_W / 2 - 150, y + h * 0.62, 300, 14, c.progress / c.count, 20 + i);
-    label(ctx, `${c.progress} / ${c.count}`, VIEW_W / 2 + 165, y + h * 0.62 + 13, grow(20, 11), selected ? INK : FADED, "left", 700);
-    drawReward(ctx, c.reward, X + W - 30, y + h / 2, 30 + i * 10);
+    card(ctx, x, y, w, h, INK, selected);
+    // the text and its progress on the left, the reward on the right
+    const tx = x + 28, room = w - 28 - 150;
+    title(ctx, c.text.toUpperCase(), tx, y + h * 0.44, 28, INK, "left", room);
+    const bar = Math.min(220, room - 70);
+    drawInkBar(ctx, tx, y + h * 0.62, bar, 14, c.progress / c.count, 20 + i);
+    label(ctx, `${c.progress} / ${c.count}`, tx + bar + 14, y + h * 0.62 + 13, grow(20, 11), selected ? INK : FADED, "left", 700);
+    drawReward(ctx, c.reward, x + w - 26, y + h / 2, 30 + i * 10);
     ctx.restore();
-    if (c.done) tick(ctx, X + 50, y + h / 2, 60 + i);
+    if (c.done) tick(ctx, x + w - 60, y + h * 0.3, 60 + i);
   }
 
   /** A reward that didn't fit: CLAIM it once there's room, or take its XP. */
