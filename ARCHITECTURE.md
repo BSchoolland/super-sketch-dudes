@@ -132,18 +132,18 @@ stops the server; a change takes a restart, which hands off like a deploy):
 
 ```json
 { "perWeek": 100, "weekStartsAt": "2026-11-06T19:00:00Z", "paused": null,
-  "perPlayerPerDay": 3, "waitingPerPlayer": 1, "guest": { "lifetime": 1, "perIpPerDay": 3 } }
+  "waitingPerPlayer": 1, "guest": { "perIpPerDay": 3 } }
 ```
 
 - A forge counts against the week when the worker claims it (`claims` on the job in forge-jobs.json: the count
   is derived from the jobs, so it survives restarts and handoffs). Failed, moderator-blocked and retried forges
   count. Weeks are 7-day windows from `weekStartsAt`, in both directions, so moving the anchor moves every window.
-- A player's allowance is charged when they send a drawing: `perPlayerPerDay` in any 24 hours for a signed-in
-  player; a guest (`guest-…` id) gets `lifetime` ever, and guests from one address (`clientIp`, kept only as a
-  hash, `ipKey`) get `perIpPerDay` between them. Staff (`<data>/staff.json`) have no per-player limit.
+- Sending a drawing spends one of the drawings the player holds (below). Guests (`guest-…` ids) from one address
+  (`clientIp`, kept only as a hash, `ipKey`) may send `perIpPerDay` between them a day. Staff (`<data>/staff.json`)
+  spend like anyone and may fill their pile to the cap (REFILL on the creator's wall).
 - Bonus characters (`server/bonus.ts`, `<data>/bonus-grants.json`: player or guest id -> characters, fighterIds,
-  note, grantedAt) are spent only once a player's own allowance is used up and never expire; a job sent on one has
-  allowance "bonus" and doesn't use up the day. The player gets one card (the tour's card set in
+  note, grantedAt) are spent only once a player's pile is empty and never expire; a job sent on one has allowance
+  "bonus" and doesn't touch the pile. The player gets one card (the tour's card set in
   client/src/screens/tour.ts, words in gift-words.ts) naming the grant's characters as they're called now, closed
   with POST /characters/bonus/close and remembered in `<data>/bonus-seen.json`.
 - Resting: `paused` (the kill switch, with the reason players read), the worker offline, its agent unavailable, or
@@ -166,6 +166,30 @@ stops the server; a change takes a restart, which hands off like a deploy):
   resting. The title, the creator, the describe page, MY CHARACTERS and the forging screen word it
   (`forgeWords` in client/src/screens/character.ts). `npm run forge-budget` prints the week from the live data;
   `node scripts/budgetcheck.mjs` walks every state in a browser.
+
+## Drawings, bounties and levels
+
+A player holds a pile of drawings, at most `DRAWING_CAP`, that never expire. The first look each day (midnight
+Central) adds the day's gift (`DAILY_GIFT`, fewer for guests) and deals bounties; bounties and levels add more.
+A reward that doesn't fit under the cap waits on the BOUNTIES board to be claimed once there's room, or turned into
+XP (`XP_PER_DRAWING` each); what is still waiting at the day's end turns into XP by itself. Every number is in
+`server/progression.ts`: the cap, the gift, the bounty pool (each an easy, medium or hard task, a goal over finished
+matches and a reward of `draws`, `xp` or both), how many of each tier a day deals and the range of drawings a day's
+deal pays (redrawn until it does), the XP a match pays, and the level table. `server/bounties.ts` keeps each
+player's pile, waiting rewards, today's deal and progress, and XP in `<data>/bounties.json`, and logs every gift,
+deal, completion, level-up, claim, conversion and spend to `<data>/bounties.jsonl`.
+
+- A match counts when the client reports it (`POST /api/bounties/match`, from `reportMatch` in
+  client/src/bounties.ts when the result screen comes up): online and VS BOTS matches from NetVersusScreen, local
+  ones from localmatch.ts with the first person at the keyboard as the player; practice and map tests never. The
+  server works out what it was for that player (won, KOs, online, against the CPU, whose characters, by
+  `findCharacter`'s owner), counts each match trace once, ignores matches under 10 seconds and counts at most 60 a
+  day. It takes the client's word for the result: the daily ceiling, the guest network cap and the forge week
+  bound what a forged report can get.
+- The result screen shows what the match paid (`drawPayout`, screens/payout.ts); BOUNTIES on the title is the
+  board (screens/bounties.ts); the title's corner shows the pile and the level (screens/status.ts). A guest who
+  signs in brings their drawings, waiting rewards and XP (`moveBounties`).
+- `node scripts/bountyshots.mjs` screenshots the title, the board and a result's payout from a fresh data dir.
 
 ## Determinism (non-negotiable; rollback depends on it)
 

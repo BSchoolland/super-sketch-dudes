@@ -17,6 +17,7 @@ import { initLibrary } from "./library";
 import { attachForge } from "./forge";
 import { webhookAlert } from "./forge-watch";
 import { attachCharacters } from "./characters";
+import { attachBounties, loadBounties } from "./bounties";
 import { attachMapForge } from "./map-forge";
 import { attachBrawlStats } from "./brawl-stats";
 import { attachEvents, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
@@ -72,6 +73,7 @@ const FORGE_ALERT_WEBHOOK = process.env.FORGE_ALERT_WEBHOOK || null;
 if (!FORGE_ALERT_WEBHOOK) console.warn("FORGE_ALERT_WEBHOOK unset: nobody is told when the forge worker stops polling");
 // sign-in, libraries, the forge queue, the creator
 initLibrary(DATA_DIR);
+loadBounties(DATA_DIR);
 attachAuth(api, {
   dataDir: DATA_DIR, devLogin: process.env.DEV_LOGIN === "1", botKey: process.env.BOT_LOGIN_KEY || null,
   discord: { api: process.env.DISCORD_API ?? "https://discord.com/api", clientSecret: DISCORD_CLIENT_SECRET },
@@ -83,6 +85,7 @@ attachNameJudging(api, { token: FORGE_TOKEN, rename: applyName });
 // before the characters: their GET /characters/:id would take /characters/shared
 attachShareApi(api, FORGE_TOKEN);
 attachCharacters(api, FORGE_TOKEN, DATA_DIR);
+attachBounties(api);
 // forged maps: drawings from the accounts in map-makers.json in, the forge worker's stages out, served under map-gen/
 const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, devLogin: process.env.DEV_LOGIN === "1" });
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
@@ -129,9 +132,10 @@ api.use(requestErrors());
 
 const clientDir = fs.existsSync(path.join(root, "dist", "client")) ? path.join(root, "dist", "client") : path.join(root, "client");
 const staticOpts = { maxAge: "1h", setHeaders: (res: express.Response, p: string) => { if (p.endsWith(".html")) res.setHeader("Cache-Control", "no-cache"); } };
-// the game's old host: its page sends the browser to the new home
+// the game's old host: its page sends the browser to the new home. Staging is served from the old host on purpose,
+// under its own base, and stays there.
 app.get([...at("/"), ...at("/index.html")], (req, res, next) => {
-  if (req.get("x-forwarded-host") !== OLD_HOST) return next();
+  if (BASE || req.get("x-forwarded-host") !== OLD_HOST) return next();
   const q = req.originalUrl.indexOf("?");
   res.setHeader("Cache-Control", "no-cache");
   res.type("html").send(oldHostPage(q < 0 ? "" : req.originalUrl.slice(q)));

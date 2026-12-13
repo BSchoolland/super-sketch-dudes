@@ -8,6 +8,8 @@ import { activity } from "../activity";
 import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
 import { forgeWords, restWords } from "./character";
+import { myBounties, refreshBounties } from "../bounties";
+import { drawLevelBadge, drawStatus, drawXpRing } from "./status";
 import { myForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
 import { pointer } from "../input/pointer";
@@ -32,7 +34,7 @@ function menuCards(n: number): { x: number; w: number; h: number; step: number }
   return { x: MENU_CARD.x, w: MENU_CARD.w, h, step: h + gap };
 }
 
-export type Mode = "battle" | "library" | "create" | "maps" | "settings" | "feedback";
+export type Mode = "battle" | "library" | "create" | "bounties" | "maps" | "settings" | "feedback";
 
 const NOTE = { x: 36, y: 24, w: 290, h: 120 };
 /** `sel` for the FEEDBACK note in the top left, above the menu, and a guest's SIGN IN in the top right. */
@@ -104,6 +106,11 @@ function drawPlayerBadge(ctx: CanvasRenderingContext2D, signInFocused: boolean):
   }
   const r = 30, cx = VIEW_W - 40 - r, cy = 30 + r;
   drawAvatar(ctx, p, cx, cy, r);
+  const lv = myBounties.board?.level;
+  if (lv) {
+    drawXpRing(ctx, cx, cy, r + 7, (lv.xp - lv.from) / (lv.to - lv.from));
+    drawLevelBadge(ctx, cx + r * 0.85, cy + r * 0.85, 15, lv.level);
+  }
   label(ctx, p.name, cx - r - 16, cy + 10, grow(30, 13), INK, "right", 800);
 }
 
@@ -139,6 +146,7 @@ export class TitleScreen implements Screen {
     return [
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
       { id: "create", name: "NEW CHARACTER", desc: this.forgeNote || "Draw a new character" },
+      { id: "bounties", name: "BOUNTIES", desc: this.bountyNote },
       { id: "library", name: "CHARACTERS", desc: "Yours, and everyone else's to save" },
       ...(myForgedMaps.canMake ? [{ id: "maps" as const, name: "MAPS", desc: "Draw a stage to fight on" }] : []),
       { id: "settings", name: "SETTINGS", desc: "Change settings" },
@@ -153,6 +161,12 @@ export class TitleScreen implements Screen {
   private get forgeNote(): string {
     return myLibrary.forge ? forgeWords(myLibrary.forge).short : "";
   }
+  private get bountyNote(): string {
+    const b = myBounties.board;
+    if (!b) return "Play to earn new characters";
+    const left = b.cards.filter((c) => !c.done).length;
+    return left ? `${left} left today: finish them to earn new characters` : "All done today: new ones at midnight";
+  }
   brawl: MenuBrawl | null = null;
   /** What's new since this player last played, over the menu until they close it. */
   private whatsNew: UpdateCard | null = unseenReleases.length ? new UpdateCard(unseenReleases.splice(0)) : null;
@@ -162,6 +176,7 @@ export class TitleScreen implements Screen {
   constructor(private onPick: (m: Mode) => Screen, private onInspect: (id: string) => Screen, private onSignIn: () => Screen) {}
   enter(): void {
     void refreshLibrary();
+    void refreshBounties();
     void refreshForgedMaps();
     unseenResponses().then(
       (items) => { if (items.length) this.responses = new FeedbackResponseCard(items); },
@@ -215,6 +230,11 @@ export class TitleScreen implements Screen {
       const st = myLibrary.forge;
       if (it.id === "create" && st && (st.wall || st.resting)) label(ctx, st.resting ? restWords(st.resting).tag : "none left", x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
       if (it.id === "library" && isNew("characters")) drawNewSticker(ctx, x + w - 20, y + 8);
+      const bb = myBounties.board;
+      if (it.id === "bounties" && bb) {
+        label(ctx, `LV ${bb.level.level}`, x + 16, y + h - 12, grow(20, 10), PENCIL, "left", 800);
+        label(ctx, `${bb.cards.filter((c) => c.done).length}/${bb.cards.length}`, x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
+      }
     });
     // the brawl plays over the menu: fighters stand on the cards and the logo
     if (this.brawl) { this.brawl.update(dt); this.brawl.draw(ctx, dt); }
@@ -227,6 +247,8 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(b.x, b.y, b.w, b.h)) { sfx.menuConfirm(); goTo(this.onSignIn()); }
     }
     drawPlayerBadge(ctx, this.sel === SIGN_IN);
+    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn() });
+    if (live && !under && !tapped && status?.clicked) goTo(this.pick("bounties"));
     const desc = this.sel === FEEDBACK ? "Ideas, bugs, anything: Ben reads these" : this.sel === SIGN_IN ? (crazyGames ? "Keep your characters with your CrazyGames account" : "Keep your characters on any device, with Discord or Google") : this.items[this.sel].desc;
     // what the picked row does: on a touchscreen nothing is picked before it's tapped, and a small screen has no room
     if (keysInHand() && !small()) label(ctx, desc, VIEW_W / 2, this.rowRect(this.items.length).y + 30, 26, INK, "center");

@@ -75,17 +75,13 @@ export interface LibraryEntry {
  * Times are epoch ms; the client words them in the player's own time zone.
  */
 export interface ForgeStanding {
-  /** Whose allowance: a signed-in player's daily one, a guest's lifetime one, or staff, who have a player's and may reset it. */
+  /** Whose: a signed-in player's, a guest's, or staff, who may fill their pile to try things. */
   kind: "player" | "guest" | "staff";
-  /** Forges they may still start. */
+  /** Characters they may still start: the drawings they hold (server/bounties.ts), less any network cap. */
   left: number;
-  /** The allowance itself: per day for a player or staff, ever for a guest. */
-  allowance: number;
-  /** A signed-in player's daily allowance, for telling a guest what signing in gets them. */
-  perPlayerPerDay: number;
-  /** Why they can't start one now, or null if they can. */
-  wall: null | "day" | "guest" | "network" | "waiting";
-  /** When "day" or "network": when the next forge comes back. */
+  /** Why they can't start one now, or null if they can: out of drawings, the network's guests used today's, or one is already waiting while the forge rests. */
+  wall: null | "empty" | "network" | "waiting";
+  /** When "empty" or "network": when the next day starts, with its gift. */
   moreAt: number | null;
   /**
    * The forge isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, its agent's account is out of
