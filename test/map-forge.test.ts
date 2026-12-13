@@ -158,6 +158,13 @@ describe("map forge", () => {
     expect((await s.call("GET", ready.bundleUrl)).status).toBe(404);
   });
 
+  it("a map's name goes through the name filter: other players see it", async () => {
+    const s = await site("dev");
+    const ann = await s.signIn("Filter Ann");
+    for (const name of ["big ass hill", "SH1T CREEK"]) expect(await (await s.call("POST", "/map-forge", { name, drawing: PNG, markup: PNG, strokes }, ann)).json()).toEqual({ error: "pick a different name" });
+    expect((await (await s.call("GET", "/map-forge", undefined, ann)).json()).maps).toEqual([]);
+  });
+
   it("a map both judges flag is blocked with the reason, and can't be tried again", async () => {
     const s = await site(["dev-ben"]);
     const ben = await s.signIn("Ben");
@@ -178,8 +185,16 @@ describe("map forge", () => {
     await s.call("GET", "/forge/map-jobs/next", undefined, s.worker);
     await s.call("POST", `/forge/map-jobs/${id}/fail`, { error: "agent stopped: stage.js lint line 3" }, s.worker);
     const entry = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0];
-    expect(entry.status).toBe("failed");
+    expect(entry).toMatchObject({ status: "failed", retryable: true });
     expect(entry.error).not.toMatch(/lint/);
+    // TRY AGAIN once, like a character: it goes back in line; failed again, it's sorry and has no more
+    expect((await (await s.call("POST", `/map-forge/${id}/retry`, {}, ben)).json()).status).toBe("queued");
+    expect((await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json()).id).toBe(id);
+    await s.call("POST", `/forge/map-jobs/${id}/fail`, { error: "agent stopped again" }, s.worker);
+    const again = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0];
+    expect(again).toMatchObject({ status: "failed", retryable: false });
+    expect((await s.call("POST", `/map-forge/${id}/retry`, {}, ben)).status).toBe(409);
+    // the site's own failures go back by the token's requeue, not held to that once
     expect((await (await s.call("POST", `/forge/map-jobs/${id}/requeue`, {}, s.worker)).json()).status).toBe("queued");
     expect((await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json()).id).toBe(id);
     // and deleting it takes everything with it

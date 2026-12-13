@@ -1,10 +1,11 @@
-// This week's forge budget: the window, used and remaining, the top spenders, guests' share, and the drawings
-// waiting for a resting forge. Reads the live server's data over ssh (read-only), or a local data dir.
+// This week's forge budget: the window, used and remaining (map claims count MAP_CLAIM_COST each), the top spenders,
+// guests' share, and the drawings waiting for a resting forge. Reads the live server's data over ssh (read-only), or a local data dir.
 // Usage: npm run forge-budget [-- --data <dir>] [--top 10]
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { claimsOf, DEFAULT_BUDGET, parseBudget, parseStaff, restingOf, weekOf, type BudgetJob } from "../server/budget";
+import { claimsOf, DEFAULT_BUDGET, parseBudget, parseStaff, restingOf, spendsTheWeekToo, weekOf, type BudgetJob } from "../server/budget";
+import { MAP_CLAIM_COST } from "../server/map-forge";
 
 const arg = (name: string): string | null => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
 const data = arg("--data");
@@ -24,19 +25,30 @@ const jobsText = read("forge-jobs.json");
 if (jobsText === null) throw new Error("no forge-jobs.json");
 type Job = BudgetJob & { playerName: string; claimedAt: number };
 const jobs = (JSON.parse(jobsText) as Job[]).map((j) => ({ ...j, claims: claimsOf(j), allowance: j.allowance ?? "player", ipKey: j.ipKey ?? null }));
+const mapJobsText = read("map-jobs.json");
+const mapJobs = mapJobsText === null ? [] : (JSON.parse(mapJobsText) as { owner: string; ownerName: string; claimedAt: number; claims?: number[] }[]).map((j) => ({ ...j, claims: claimsOf(j) }));
+spendsTheWeekToo(() => mapJobs.map((j) => ({ claims: j.claims.flatMap((t) => Array<number>(MAP_CLAIM_COST).fill(t)) })));
 
 const now = Date.now();
 const week = weekOf(budget.weekStartsAt, now);
 const inWeek = (t: number) => t >= week.start && t < week.end;
-const used = jobs.reduce((n, j) => n + j.claims.filter(inWeek).length, 0);
-const byOwner = new Map<string, { name: string; forges: number; kind: string }>();
+const mapClaims = mapJobs.reduce((n, j) => n + j.claims.filter(inWeek).length, 0);
+const used = jobs.reduce((n, j) => n + j.claims.filter(inWeek).length, 0) + mapClaims * MAP_CLAIM_COST;
+const byOwner = new Map<string, { name: string; forges: number; maps: number; kind: string }>();
 let guests = 0;
 for (const j of jobs) {
   const n = j.claims.filter(inWeek).length;
   if (!n) continue;
   if (j.allowance === "guest") guests += n;
-  const o = byOwner.get(j.owner) ?? { name: j.playerName, forges: 0, kind: staff.has(j.owner) ? "staff" : j.owner.startsWith("guest-") ? "guest" : "player" };
+  const o = byOwner.get(j.owner) ?? { name: j.playerName, forges: 0, maps: 0, kind: staff.has(j.owner) ? "staff" : j.owner.startsWith("guest-") ? "guest" : "player" };
   o.forges += n;
+  byOwner.set(j.owner, o);
+}
+for (const j of mapJobs) {
+  const n = j.claims.filter(inWeek).length;
+  if (!n) continue;
+  const o = byOwner.get(j.owner) ?? { name: j.ownerName, forges: 0, maps: 0, kind: staff.has(j.owner) ? "staff" : j.owner.startsWith("guest-") ? "guest" : "player" };
+  o.maps += n;
   byOwner.set(j.owner, o);
 }
 // the worker's polls are in the server's memory, not its data: this is the budget's rest alone
@@ -45,9 +57,9 @@ console.log(JSON.stringify({
   source: data ?? "ssd-server",
   budget: budgetText === null ? { ...budget, note: "no forge-budget.json: the default" } : budget,
   week: { from: new Date(week.start).toISOString(), to: new Date(week.end).toISOString() },
-  used, remaining: Math.max(0, budget.perWeek - used),
+  used, maps: mapClaims, remaining: Math.max(0, budget.perWeek - used),
   resting: resting && (resting.kind === "week" ? { until: new Date(resting.until).toISOString() } : resting),
   guests: { forges: guests, share: used ? +(guests / used).toFixed(3) : 0 },
   waiting: { drawings: jobs.filter((j) => j.status === "queued").length, players: new Set(jobs.filter((j) => j.status === "queued").map((j) => j.owner)).size, forTheForgeToReopen: !!resting },
-  topSpenders: [...byOwner.values()].sort((a, b) => b.forges - a.forges).slice(0, top),
+  topSpenders: [...byOwner.values()].sort((a, b) => b.forges + b.maps * MAP_CLAIM_COST - (a.forges + a.maps * MAP_CLAIM_COST)).slice(0, top),
 }, null, 1));

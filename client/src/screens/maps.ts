@@ -81,7 +81,7 @@ export class MapsScreen implements Screen {
     const b: Button[] = [];
     const w = 320;
     if (m.status === "ready") b.push({ id: "play", x: 0, y, w, h: 110, text: "PLAY", size: 44, disabled: this.busy });
-    if (m.status === "failed") b.push({ id: "retry", x: 0, y, w, h: 110, text: "TRY AGAIN", size: 44 });
+    if (m.retryable) b.push({ id: "retry", x: 0, y, w, h: 110, text: "TRY AGAIN", size: 44 });
     b.push({ id: "copy", x: 0, y, w, h: 110, text: "COPY & EDIT", size: 38, disabled: this.busy });
     b.push({ id: "delete", x: 0, y, w, h: 110, text: armed ? "SURE?" : "DELETE", size: 44 });
     b.push({ id: "back", x: 0, y, w, h: 110, text: "BACK", size: 44 });

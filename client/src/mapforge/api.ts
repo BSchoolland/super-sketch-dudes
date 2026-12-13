@@ -7,6 +7,8 @@ export interface MapEntry {
   id: string; name: string; description: string;
   status: "queued" | "judging" | "forging" | "ready" | "failed" | "blocked";
   stage: string | null; error: string | null;
+  /** TRY AGAIN: failed, not for the drawing, and not tried again yet. */
+  retryable: boolean;
   createdAt: number; updatedAt: number;
   /** Under the API root; the player's own, so it's fetched with their session. */
   drawingUrl: string;

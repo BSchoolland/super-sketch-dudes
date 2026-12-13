@@ -33,7 +33,7 @@ sketch-battle/
     src/audio/       procedural WebAudio sfx + music
     src/telemetry/   wide events: the page session, each online match's view, sent to /api/events
   server/index.ts    static files, /api/health, /api/events, lobby + input relay over /ws
-  server/map-forge.ts  /api/map-forge: map makers' drawings in (gated by map-makers.json), forged stages out
+  server/map-forge.ts  /api/map-forge: players' map drawings in, generated stages out, and each room's map offer
   server/events.ts   wide event store writer, request/process events; eventlog.ts reads it back
   scripts/           headless: ladder (CPU vs CPU matchups), frames (dump move data),
                      shots (Playwright screenshots of every screen), smoke, deploy.sh
@@ -50,6 +50,18 @@ The shipped maps are bundles in the client (`SHIPPED_MAPS`, client/src/mapforge/
 player's map carries the bundle's path in `config.mapBundle` (checked with `isForgedBundlePath`), and every client
 loads it before the match: locally, over the relay (the host's stage pick and start message carry it), and across a
 bundle swap. Fighters start standing on whatever platform their spawn is on.
+
+Every player has MAPS (sending a new one is the server's gate). A room offers its members' maps: the relay knows each
+member's player from the session their page sends (`{ t: "name", session }`), and its room message lists `maps`
+(`roomMaps` in server/map-forge.ts, `RoomMap` in shared/lobby.ts): each member's made maps, newest first, with the
+maker's name and a card picture (`/map-forge/:id/thumb.webp`, made once from the drawing). A map one judge flagged is
+`held`: its maker plays it from MAPS and in a room of one (VS BOTS), nobody else is offered it until Ben releases it
+(`POST /forge/map-jobs/:id/release-hold`, or `/hold` to hold one by hand). Blocked and deleted maps are never offered.
+A member leaving, a map made, deleted, held or released, or a maker renamed sends the room a new list
+(`onMapsChanged`), and the relay refuses a pick or a start on a map that's no longer on offer (one already loading or
+playing carries on). The stage screen shows the offer after the game's stages, each card with its maker's name, and
+loads a map's bundle only once it's picked (`mapLoad`; the match waits for it); RANDOM lands on the room's maps at most
+half the time (`rollStage`). `node scripts/mapscheck.mjs` walks it in real pages.
 
 ## Guests and accounts
 
@@ -158,6 +170,11 @@ stops the server; a change takes a restart, which hands off like a deploy):
   message when it goes offline and one when it has been back two minutes; unset, nobody is told. `nextFairJob` puts players with nothing
   forging first, then whoever has had fewer forges this week, then the queue order, so a backlog is taken a
   player at a time.
+- Maps spend the same week (server/map-forge.ts): a map job is claimed only while the forge isn't resting
+  (`forgeResting`), and each map claim counts `MAP_CLAIM_COST` (2) forges, a map session being 10-15 minutes of Opus
+  to a character's 5-7. The worker makes two maps at once (`MAP_FORGE_CONCURRENCY`) beside its six characters; a map
+  whose agent runs out of usage, or whose judges can't run, goes back to the front of the line unclaimed
+  (`POST /forge/map-jobs/:id/release`). No map is made unjudged: other players see it.
 - TRY AGAIN on a failed forge (`retryable`, not one the moderator blocked) requeues the same job once without
   charging the player; its claim still counts toward the week.
   POST /characters/:id/requeue with the forge token does the same for the site's own failures (an outage, a

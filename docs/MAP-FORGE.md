@@ -3,10 +3,12 @@
 A map maker draws a map on two layers, writes notes on the second, and submits it. The same two judges that look at
 characters look at it; then a forge agent (Opus, medium effort, a session with full tools like the character forge)
 turns it into a playable stage: the floors traced from the strokes, a stage script for what the map does, and its
-own drawing code for how it looks. It replaces the staff map editor. Who may make maps is still `map-makers.json`.
+own drawing code for how it looks. It replaces the staff map editor. Every player has MAPS; who may send a new map
+is the server's gate (`map-makers.json`). Each room offers its members' ready maps (ARCHITECTURE.md, "Player-made
+maps"). Map jobs spend the character forge's weekly budget, two forges a claim, and are claimed only while it isn't
+resting (ARCHITECTURE.md, "The forge budget").
 
-For now this is a developer tool (Ben adds maps to the game with it), so every limit is generous on purpose and
-says so where it is set.
+Payload limits are generous on purpose (a map can be big) and say so where they are set.
 
 Sky Island (`shared/stages/skyisland.ts`, `client/src/render/skyisland.ts`) is the bar: the forge's exemplar is
 Sky Island rebuilt in the forged format.
@@ -34,14 +36,17 @@ interface MapStrokes {
 
 ## Client and server
 
-All under `/api`, signed in, `map-makers.json` gate (403 `{ error }` otherwise).
+All under `/api`, signed in; the maps are the caller's own (404 otherwise).
 
-- `GET /map-forge` → `{ canMake: boolean, maps: MapEntry[] }`, the caller's maps, newest first.
-- `POST /map-forge` `{ name, drawing, markup, strokes }` → `{ id }`.
+- `GET /map-forge` → `{ maps: MapEntry[] }`, the caller's maps, newest first.
+- `POST /map-forge` `{ name, description, drawing, markup, strokes }` → `{ id }`; 403 `{ error }` past the gate.
   `drawing`: data-URL PNG of the drawing layer alone on paper, at pad size. `markup`: data-URL PNG of the markup
   layer (strokes and text) over the drawing at 35% opacity, at pad size: what the judges and the agent look at.
   Name: the usual name filter; `MAP_NAME_MAX` 28.
-- `POST /map-forge/:id/retry` (a failed one), `DELETE /map-forge/:id`.
+- `POST /map-forge/:id/retry` (a failed one, once: `retryable`), `DELETE /map-forge/:id`,
+  `GET /map-forge/:id/source` (what it was drawn and written with, for COPY & EDIT), `GET /map-forge/:id/drawing.png`.
+- `GET /map-forge/:id/thumb.webp`: its card picture, 640x400, anyone's for an offerable map (made, not held or
+  blocked), and the maker's own for a held one.
 
 ```ts
 interface MapEntry {
@@ -50,6 +55,7 @@ interface MapEntry {
   status: "queued" | "judging" | "forging" | "ready" | "failed" | "blocked";
   stage: string | null;          // progress shown while forging ("tracing the drawing", …)
   error: string | null;
+  retryable: boolean;            // TRY AGAIN: failed, not blocked, not tried again yet
   createdAt: number; updatedAt: number;
   drawingUrl: string;            // owner-only (served through /api, not public)
   bundleUrl: string | null;      // when ready: public <base>map-gen/<id>/<version>/bundle.json
@@ -61,11 +67,17 @@ interface MapEntry {
 Header `x-forge-token`, same token as the character forge. The worker's map loop runs beside the character loop
 and never blocks it.
 
-- `GET /forge/map-jobs/next` → 204, or `{ id, mapId, name, playerName, attempts, moderated }`.
+- `GET /forge/map-jobs/next` → 204 (nothing waiting, or the forge resting), or `{ id, mapId, name, description,
+  playerName, attempts, moderated }`. Each claim is recorded in the job's `claims`.
 - `GET /forge/map-jobs/:id/drawing.png`, `/markup.png`, `/strokes.json`.
 - `POST /forge/map-jobs/:id/progress { stage }`.
 - `POST /forge/map-jobs/:id/moderation { harsh, lenient }` → `{ blocked, held, before, after }`: the judges ran on
-  `markup.png` (drawing + notes), the name, and every markup text listed in their prompt.
+  `markup.png` (drawing + notes), the name, the description and every markup text listed in their prompt. Both
+  flagging (or one, from a player under 75 reputation) blocks it; one flag holds it out of other players' rooms.
+  Judges that can't run hand the job back (`release`) and the worker waits 5 minutes before the next claim.
+- `POST /forge/map-jobs/:id/release { until?, retryAt? }`: back to the front of the line, its claim undone; with
+  `until`/`retryAt` the agent is out of usage and the forge is unavailable until then, as for characters.
+- `POST /forge/map-jobs/:id/hold`, `/release-hold`: Ben holding a map out of other players' rooms, or letting it in.
 - `POST /forge/map-jobs/:id/complete MapPayload`, `POST /forge/map-jobs/:id/fail { error }`.
 
 ```ts
@@ -77,7 +89,7 @@ interface MapPayload {
 }
 ```
 
-Limits (generous, developer tool): 60 MB a payload, 400 files, one job at a time per map maker is not enforced.
+Limits (generous): 60 MB a payload, 400 files. The worker makes two maps at once (`MAP_FORGE_CONCURRENCY`).
 The server stores files at `server-data/map-gen/<mapId>/<version>/` and serves them at
 `<base>map-gen/<mapId>/<version>/` once the map is ready. Map job timeout: 60 minutes.
 

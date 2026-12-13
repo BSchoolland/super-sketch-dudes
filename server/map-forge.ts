@@ -50,12 +50,16 @@ export interface MapJob {
   held?: true;
   /** Every time the worker claimed it: each spends MAP_CLAIM_COST of the generator's week. */
   claims: number[];
+  /** Its maker pressed TRY AGAIN on it once: a failed map gets one, like a character. */
+  retried?: true;
 }
 
 export interface MapEntry {
   id: string; name: string; description: string;
   status: "queued" | "judging" | "forging" | "ready" | "failed" | "blocked";
   stage: string | null; error: string | null;
+  /** Failed for a reason that isn't the drawing's, and not tried again yet: TRY AGAIN. */
+  retryable: boolean;
   createdAt: number; updatedAt: number;
   drawingUrl: string; bundleUrl: string | null;
 }
@@ -123,7 +127,8 @@ export function entryOf(job: MapJob): MapEntry {
     status: job.blocked ? "blocked" : job.status === "done" ? "ready" : job.status === "failed" ? "failed" : job.status === "queued" ? "queued" : judging ? "judging" : "forging",
     stage: job.status === "running" || job.status === "queued" ? job.stage || null : null,
     // the moderator's reason is written for the maker; the rest is our plumbing
-    error: job.status === "failed" ? (job.blocked ? job.error : "Something went wrong making this map. You can try it again.") : null,
+    error: job.status === "failed" ? (job.blocked ? job.error : retryable(job) ? "Something went wrong making this map. You can try it again." : "Something went wrong making this map again. Sorry!") : null,
+    retryable: retryable(job),
     createdAt: job.createdAt, updatedAt: job.updatedAt,
     // under the API root, like every /api path the client asks for
     drawingUrl: `/map-forge/${job.id}/drawing.png`,
@@ -131,6 +136,7 @@ export function entryOf(job: MapJob): MapEntry {
   };
 }
 
+const retryable = (job: MapJob): boolean => job.status === "failed" && !job.blocked && !job.retried;
 const bundleUrlOf = (job: MapJob): string | null => (job.status === "done" && job.version ? `${genBase}/${job.id}/${job.version}/bundle.json` : null);
 /** Made and playable by its maker. */
 const made = (job: MapJob): boolean => job.status === "done" && !!job.version && !job.blocked;
@@ -333,7 +339,8 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
   api.post("/map-forge/:id/retry", (req, res) => {
     const job = own(req, res);
     if (!job) return;
-    if (job.status !== "failed" || job.blocked) return res.status(409).json({ error: "only a failed map can be tried again" });
+    if (!retryable(job)) return res.status(409).json({ error: job.retried ? "it was already tried again" : "only a failed map can be tried again" });
+    job.retried = true;
     job.attempts = 0; queue.push(job.id); set(job, "queued", "waiting in line");
     res.json(entryOf(job));
   });
@@ -367,7 +374,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     if (!job) return res.status(204).end();
     job.claimedAt = Date.now(); job.attempts++;
     job.claims.push(job.claimedAt);
-    set(job, "running", job.moderation ? "being made" : "being judged");
+    set(job, "running", job.moderation ? "reading the drawing" : "being judged");
     res.json({ id: job.id, mapId: job.id, name: job.name, description: job.description, playerName: job.ownerName, attempts: job.attempts, moderated: !!job.moderation });
   });
   for (const file of ["drawing.png", "markup.png"]) {
