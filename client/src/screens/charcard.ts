@@ -10,6 +10,7 @@ import { wrapped } from "./text";
 import { MoveDemo } from "./movedemo";
 import { demoMoves, type DemoMove } from "./demorun";
 import { roster } from "../../../shared/fighters/index";
+import { drawStillPolishing } from "./character";
 
 export const DEMO = { x: 90, y: 100, w: 1060 };
 export const COL_X = 1210, COL_W = 620, ROW_H = 56, ROW_GAP = 10;
@@ -28,7 +29,7 @@ export function moveRows(e: Pick<LibraryEntry, "id">, top: number): MoveRow[] {
   return demoMoves(def).map((move, i) => ({ i, head: move.name, move, x: COL_X, y: top + i * (ROW_H + ROW_GAP), w: COL_W, h: ROW_H }));
 }
 
-export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl">;
+export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl" | "polishing">;
 /** Who made someone else's character, and how many online matches it has been in. */
 export interface Credit { creator: Pick<Player, "name">; plays: number }
 
@@ -99,6 +100,11 @@ export class CharacterDetail {
       // the bars that make this move something else when full
       const bars = demo?.barsFor(r.move);
       if (bars?.length) label(ctx, `+ ${bars.join(" + ")}`, r.x + r.w - 20, r.y + r.h / 2 + 8 + (note - 22) * 0.36, note, PENCIL, "right", 800);
+    }
+    if (e.polishing) {
+      const last = rows[rows.length - 1], y = (last ? last.y + last.h : this.movesTop) + grow(46, 18), size = grow(40, 16);
+      drawStillPolishing(ctx, COL_X + 6, y, size, performance.now() / 1000);
+      label(ctx, "still adding its sounds and a taunt", COL_X + size * 1.8, y + size * 0.15, grow(24, 11), PENCIL, "left", 700, COL_W - size * 1.8);
     }
     if (!practiceDummy.choice) label(ctx, "no practice dummy yet", DEMO.x + DEMO.w / 2, DEMO.y + h + 34, grow(22, 11), PENCIL);
   }
