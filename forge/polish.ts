@@ -69,7 +69,8 @@ async function download(url: string, to: string): Promise<void> {
 
 /** The live bundle, its cells (with a cells.json for them) and the drawing, into `dir`. */
 export async function fetchLive(site: string, job: PolishJobSpec, dir: string): Promise<GeneratedBundle> {
-  const at = (u: string) => (/^https?:/.test(u) ? u : `${site}${u}`);
+  // fighter URLs stored before the game moved to the site root carry its old base
+  const at = (u: string) => (/^https?:/.test(u) ? u : `${site}${u.replace(/^\/(?:sketch-battle|play)\/(?=gen\/)/, "/")}`);
   fs.mkdirSync(path.join(dir, "cells"), { recursive: true });
   await download(at(job.bundleUrl), path.join(dir, "bundle.json"));
   const base = JSON.parse(fs.readFileSync(path.join(dir, "bundle.json"), "utf8")) as GeneratedBundle;
