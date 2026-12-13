@@ -134,6 +134,11 @@ export function stageArt(stage: Stage): StageArt | null {
   return ART_THEMES.has(stage.theme) ? entry(full, stage.theme, false).art : null;
 }
 
+/** Resolves once the stage's art is drawable (at once for a pencil stage); rejects if it failed to load. */
+export async function stageArtReady(stage: Stage): Promise<void> {
+  if (ART_THEMES.has(stage.theme)) await entry(full, stage.theme, false).promise;
+}
+
 /** The stage's art for a picker card, small; null as for stageArt. */
 export function stageArtThumb(stage: Stage): StageArt | null {
   return ART_THEMES.has(stage.theme) ? entry(thumbs, stage.theme, true).art : null;
@@ -178,12 +183,12 @@ function drawLayerImage(ctx: CanvasRenderingContext2D, layer: ArtLayer, vx1: num
   ctx.drawImage(img, sx1, sy1, sx2 - sx1, sy2 - sy1, x1 + sx1 / kx, y1 + sy1 / ky, (sx2 - sx1) / kx, (sy2 - sy1) / ky);
 }
 
-/** The backdrop, mid layers and platform art, then the thin platforms, onto a context in screen space. `chrome` off skips the layers behind the stage plane. */
-export function drawStageArt(ctx: CanvasRenderingContext2D, art: StageArt, state: State, stage: Stage, cam: Camera, chrome: boolean): void {
+/** The backdrop, mid layers and platform art, then the thin platforms, onto a context in screen space. `backdrop` off skips the layers behind the stage plane. */
+export function drawStageArt(ctx: CanvasRenderingContext2D, art: StageArt, state: State, stage: Stage, cam: Camera, backdrop: boolean): void {
   const deviceScale = Math.hypot(ctx.getTransform().a, ctx.getTransform().b);
   const hw = VIEW_W / 2 + cam.bleed.x, hh = VIEW_H / 2 + cam.bleed.y;
   for (const layer of art.layers) {
-    if (!chrome && layer.depth < 1) continue;
+    if (!backdrop && layer.depth < 1) continue;
     ctx.save();
     if (layer.depth === 1) {
       cam.apply(ctx);
