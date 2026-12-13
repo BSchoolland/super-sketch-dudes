@@ -5,7 +5,7 @@
 //   npx tsx generator/tools/sound.ts look <file> [--from s] [--to s]           describe any audio file, or a stretch of it
 //   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--from s] [--to s] [--speed 1.3] [--keep-silence]
 //       -> <sfxDir>/<slot>.mp3: mono, trimmed, levelled to -16 LUFS, 96 kbps; warns if it drops a word; refused if it comes
-//          out silent, clipped or too long (moves 4 s, ko, win and taunt 6 s)
+//          out silent or clipped
 //   npx tsx generator/tools/sound.ts check <sfxDir>                            every finished sound, against what the game takes
 import fs from "node:fs";
 import path from "node:path";

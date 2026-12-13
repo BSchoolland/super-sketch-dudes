@@ -10,8 +10,6 @@ import { SOUND_EVENTS } from "../shared/gen/load";
 /** The level every fighter's sound is cut to (the game's 1.0 gain), in LUFS. */
 export const SOUND_LUFS = -16;
 const LUFS_SLACK = 1.5, MAX_TRUE_PEAK = -0.5, SILENT_LUFS = -45;
-/** Longest sound per slot, seconds: room for a whole line or sting, so a sound never has to lose its payoff to fit. */
-export const soundCap = (slot: string): number => (slot === "taunt" || (SOUND_EVENTS as readonly string[]).includes(slot) ? 6 : 4);
 const WHISPER_PYTHON = process.env.WHISPER_PYTHON ?? path.join(os.homedir(), ".local/share/whisper-venv/bin/python");
 const WORDS_PY = path.join(path.dirname(fileURLToPath(import.meta.url)), "tools", "words.py");
 const RATE = 16_000;
@@ -114,7 +112,6 @@ export function soundProblems(slot: string, st: SoundStats): string[] {
   else if (Math.abs(st.lufs - SOUND_LUFS) > LUFS_SLACK) p.push(`its loudness is ${st.lufs.toFixed(1)} LUFS, not ${SOUND_LUFS}: cut it again with the sound tool`);
   if (st.truePeak > MAX_TRUE_PEAK) p.push(`it peaks at ${st.truePeak.toFixed(1)} dBTP: over ${MAX_TRUE_PEAK}, it would distort`);
   if (st.clipped > 0.02) p.push(`${(st.clipped * 100).toFixed(1)}% of it is clipped: it will sound distorted`);
-  if (st.seconds > soundCap(slot) + 0.02) p.push(`it's ${st.seconds.toFixed(2)} s: ${slot} gets ${soundCap(slot)} s at most`);
   if (st.seconds < 0.05) p.push(`it's ${st.seconds.toFixed(2)} s: too short to hear`);
   if (st.codec !== "mp3" || st.channels !== 1) p.push(`it's ${st.channels}-channel ${st.codec}, not mono mp3: cut it with the sound tool`);
   return p;
@@ -156,7 +153,7 @@ export function fetchSound(url: string, rawDir: string, section?: string): strin
 /**
  * `src` (from..to seconds, played `speed` times as fast and as high) as `<sfxDir>/<slot>.mp3`: mono, silence trimmed
  * off both ends, levelled to SOUND_LUFS under a limiter, 96 kbps. Throws, leaving nothing, if the result is silent,
- * clipped or too long for the slot.
+ * or clipped.
  */
 export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: number; to?: number; speed?: number; keepSilence?: boolean } = {}): SoundStats & { warning: string | null } {
   if (!/^\w+$/.test(slot)) throw new Error(`slot ${slot}: a move id, or ${[...SOUND_EVENTS, "taunt"].join(", ")}`);
@@ -182,7 +179,6 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: 
     const raw = look(tmp);
     if (raw.lufs < SILENT_LUFS) throw new Error(`that stretch is silent (${raw.lufs.toFixed(1)} LUFS): pick another --from/--to`);
     if (raw.clipped > 0.02) throw new Error(`${(raw.clipped * 100).toFixed(1)}% of that stretch is clipped (distorted at the source): find a cleaner copy`);
-    if (raw.seconds > soundCap(slot) + 0.02) throw new Error(`it's ${raw.seconds.toFixed(2)} s after trimming: ${slot} gets ${soundCap(slot)} s at most. Find a shorter copy, or cut only lead-in and tail that carry nothing; where the sound is:\n${raw.text}`);
     let gain = SOUND_LUFS - raw.lufs;
     let st: SoundStats | null = null;
     // a peaky sound loses loudness to the limiter: once more with the shortfall made up
