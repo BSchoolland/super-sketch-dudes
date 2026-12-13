@@ -5,7 +5,6 @@ import { isBundlePath, type Player } from "../shared/account";
 import { CPU_TIERS } from "../shared/cpu-skill";
 import { MAX_PLAYERS, TEAMS, smallestTeam } from "../shared/sim";
 import { isForgedBundlePath } from "../shared/gen/map-load";
-import { checkMap, MAP_JSON_MAX, type MapDoc } from "../shared/maps";
 import { matchTrace, TRACE_RE, type WideEvent } from "../shared/wide";
 import { finish, newTrace, openEvent } from "./events";
 import { recordPlays } from "./library";
@@ -87,28 +86,19 @@ export const nextClientId = (): number => nextId;
 export const clients = new Map<number, Client>();
 export const rooms = new Map<string, Room>();
 const ROOM_SIZE = MAX_PLAYERS;
-/** `map` is the player-made map `stage` names, so guests can see and later play it. */
-export interface StagePick { stage: string; stocks: number; time: number; map?: MapDoc; mapBundle?: string }
+export interface StagePick { stage: string; stocks: number; time: number; mapBundle?: string }
 function stagePick(v: unknown): StagePick | null {
   if (!v || typeof v !== "object") return null;
   const p = v as Record<string, unknown>;
   if (typeof p.stage !== "string" || typeof p.stocks !== "number" || typeof p.time !== "number") return null;
   const pick: StagePick = { stage: p.stage.slice(0, 32), stocks: p.stocks | 0, time: p.time | 0 };
-  if (p.map !== undefined && p.map !== null) {
-    const map = mapInMessage(p.map);
-    if (!map || map.id !== pick.stage) return null;
-    pick.map = map;
-  }
+  // a map document from a client older than forged maps: no client can play it now
+  if (p.map !== undefined && p.map !== null) return null;
   if (p.mapBundle !== undefined && p.mapBundle !== null) {
     if (typeof p.mapBundle !== "string" || !isForgedBundlePath(p.mapBundle, pick.stage)) return null;
     pick.mapBundle = p.mapBundle;
   }
   return pick;
-}
-/** A map a client sent: only ever relayed once it checks out, so nobody can push a broken one at a room. */
-function mapInMessage(v: unknown): MapDoc | null {
-  if (JSON.stringify(v).length > MAP_JSON_MAX || checkMap(v).length) return null;
-  return v as MapDoc;
 }
 
 const RTT_PING_MS = 1000;
@@ -653,11 +643,7 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           if (room.teams && new Set([...room.members.map((m) => m.team), ...room.bots.map((b) => b.team)]).size < 2) { send(c, { t: "error", error: "everyone is on one team" }); break; }
           if (!msg.config || typeof msg.config !== "object" || Array.isArray(msg.config)) { send(c, { t: "error", error: "invalid match config" }); break; }
           const requested = msg.config as Record<string, unknown>;
-          if (requested.map !== undefined) {
-            const map = mapInMessage(requested.map);
-            if (!map || map.id !== requested.stage) { send(c, { t: "error", error: "invalid map" }); break; }
-            requested.map = map;
-          }
+          if (requested.map !== undefined && requested.map !== null) { send(c, { t: "error", error: "invalid map" }); break; }
           if (requested.mapBundle !== undefined && (typeof requested.mapBundle !== "string" || !isForgedBundlePath(requested.mapBundle, String(requested.stage)))) {
             send(c, { t: "error", error: "invalid map" }); break;
           }

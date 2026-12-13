@@ -527,7 +527,7 @@ export class OnlineScreen implements Screen {
     if (room && room.members.length === 1 && room.bots?.length) { this.startLocal(room, setup); return; }
     this.context.transport.sendLobby({
       t: "start",
-      config: { stage: setup.stage, rules: { stocks: setup.stocks, time: setup.time }, ...(setup.map ? { map: setup.map } : {}), ...(setup.mapBundle ? { mapBundle: setup.mapBundle } : {}) },
+      config: { stage: setup.stage, rules: { stocks: setup.stocks, time: setup.time }, ...(setup.mapBundle ? { mapBundle: setup.mapBundle } : {}) },
     });
     sfx.go();
   }
@@ -560,8 +560,8 @@ export class OnlineScreen implements Screen {
     const isHost = room.host === this.context.id;
     if (!this.picker) {
       this.picker = new StagePicker(!isHost, (setup) => this.context.transport.sendLobby({ t: "picking", pick: setup }));
-      this.picker.show({ ...room.picking, map: room.picking.map ?? null });
-    } else if (!isHost) this.picker.show({ ...room.picking, map: room.picking.map ?? null });
+      this.picker.show(room.picking);
+    } else if (!isHost) this.picker.show(room.picking);
   }
 
   leave(): void {

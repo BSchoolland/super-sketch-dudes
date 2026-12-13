@@ -3,8 +3,7 @@ import { guestSignIn, signOut, signedIn } from "../account";
 import { activity } from "../activity";
 import { crazyGames, crazyGamesLogin, crazyGamesPlayer } from "../crazygames";
 import { allChoices, forgetLibrary, practiceDummy, refreshLibrary, type FighterChoice } from "../fighters";
-import { forgetMaps, refreshMaps } from "../maps";
-import { forgetForgedMaps } from "../mapforge/api";
+import { forgetForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { MapsScreen } from "./maps";
 import { MapDrawScreen } from "./mapdraw";
 import { settings } from "./ui";
@@ -40,7 +39,7 @@ export function menus(): Nav {
       if (mode === "library") return nav.library();
       if (mode === "maps") return nav.maps();
       if (mode === "feedback") return new FeedbackScreen(() => nav.title());
-      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetMaps(); forgetForgedMaps(); return activity ? signInScreen(nav) : nav.guest(); });
+      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetForgedMaps(); return activity ? signInScreen(nav) : nav.guest(); });
     }, (id) => nav.community(id), () => (crazyGames ? new WaitScreen(crazyGamesLogin(), () => nav.title(), (error) => signInScreen(nav, error)) : signInScreen(nav))),
     // inside CrazyGames a lost session goes back to the CrazyGames user, if there is one
     guest: () => new WaitScreen(crazyGames ? crazyGamesPlayer() : guestSignIn(), () => nav.title(), (error) => signInScreen(nav, error)),
@@ -50,8 +49,8 @@ export function menus(): Nav {
     library: (focus) => new LibraryScreen(nav, focus),
     community: (open) => new CommunityScreen(nav, open),
     // the Activity opens here, not on the title screen that fetches these for the website
-    call: () => { void refreshLibrary(); void refreshMaps(); return new OnlineScreen(() => nav.title(), "call", null); },
-    room: (code) => { void refreshLibrary(); void refreshMaps(); return new OnlineScreen(() => nav.title(), code ? { join: code } : "private", null); },
+    call: () => { void refreshLibrary(); void refreshForgedMaps(); return new OnlineScreen(() => nav.title(), "call", null); },
+    room: (code) => { void refreshLibrary(); void refreshForgedMaps(); return new OnlineScreen(() => nav.title(), code ? { join: code } : "private", null); },
     battle: (fighter) => new BattleMenuScreen((entry) => {
       const menu = () => nav.battle(fighter);
       // VS BOTS is a room like the others: one nobody else can find, started with a bot in it
@@ -76,7 +75,7 @@ export function menus(): Nav {
       const you = mine[0] ?? house[0];
       const rival = house.find((h) => h.id !== you.id) ?? house[0];
       const players: LocalPlayer[] = [{ fighter: you, source: { device, cpu: 0 } }, { fighter: rival, source: { device: null, cpu: settings.cpuTier } }];
-      return localMatch(players, { stage: stageId, stocks: 3, time: 0, map: null }, back, false, "maptest");
+      return localMatch(players, { stage: stageId, stocks: 3, time: 0 }, back, false, "maptest");
     },
   };
 

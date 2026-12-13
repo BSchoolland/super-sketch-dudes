@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { checkMap } from "./check";
-import { MAP_NAME_MAX } from "../../shared/maps";
+import { MAP_NAME_MAX } from "../../shared/map-strokes";
 
 const args = process.argv.slice(2);
 const i = args.indexOf("--name");

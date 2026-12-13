@@ -1,12 +1,12 @@
 import { site } from "../base";
-import type { BrawlRow, BrawlTally } from "../../../server/brawl-stats";
+import { emptyBrawlRow, type BrawlRow, type BrawlTally } from "../../../shared/brawl-stats";
 
 /** Kills, deaths, time survived and damage dealt from this browser's menu brawls, posted to the server's running totals once a minute and on the way out. */
 const FLUSH_MS = 60_000;
 let pending: BrawlTally = {};
 let started = false;
 
-const row = (id: string): BrawlRow => pending[id] ??= { kills: 0, deaths: 0, lives: 0, survivedSec: 0, dealt: 0, dealtLives: 0 };
+const row = (id: string): BrawlRow => pending[id] ??= emptyBrawlRow();
 
 /** `survivedSec` is how long the victim lasted from dropping in, `dealt` the damage it did in that time. */
 export function tallyKo(victim: string, killer: string | null, survivedSec: number, dealt: number): void {

@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import type { Player } from "../shared/account";
 import { forgetPlayer, guestRecords, moveLibrary, starterIds, dummyEntry } from "./library";
-import { forgetMaps, moveMaps } from "./maps";
 import { forgetMapJobs, moveMapJobs } from "./map-forge";
 import { forgetForged, hasOpenJobs, moveJobs } from "./forge";
 import { moveReputation } from "./moderation";
@@ -21,7 +20,6 @@ export function newGuest(): Player {
 export function adoptGuest(from: string, to: Player): { characters: number; saved: number } {
   const moved = moveLibrary(from, to.id);
   moveJobs(from, to);
-  moveMaps(from, to);
   moveMapJobs(from, to);
   moveReputation(from, to.id);
   endSessionsOf(from);
@@ -40,7 +38,6 @@ export function sweepGuests(now: number): { swept: number; kept: string[] } {
     if (now - g.lastPlayed < (g.made ? GUEST_KEEP_DAYS : GUEST_EMPTY_DAYS) * 86_400_000) continue;
     if (hasOpenJobs(g.id) || g.characters.some((id) => pinned.has(id))) { kept.push(g.id); continue; }
     endSessionsOf(g.id);
-    forgetMaps(g.id);
     forgetMapJobs(g.id);
     forgetForged(g.id, g.characters);
     moveReputation(g.id, null);

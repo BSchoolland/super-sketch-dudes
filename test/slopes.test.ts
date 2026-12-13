@@ -1,16 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { checkMap, newMapDoc, stageFromMap, type MapPiece } from "../shared/maps";
 import { cloneState, createMatch, hashState, stageOf, step, type MatchConfig } from "../shared/sim";
 import { B, EMPTY_INPUT, type InputFrame } from "../shared/input";
 import { roster } from "../shared/fighters/index";
 import { cpuInput } from "../shared/cpu";
-import { FLOOR_GRADE, gradeAt, topAt, walkRun, walkRuns } from "../shared/ground";
+import { checkTop, FLOOR_GRADE, gradeAt, topAt, walkRun, walkRuns } from "../shared/ground";
 import { surfaces, route, legs, surfaceOn } from "../shared/nav";
 import { stepProjectiles } from "../shared/physics";
 import type { State } from "../shared/types";
-import { stageList, stages } from "../shared/stages/index";
+import { registerStage, stageList, stages } from "../shared/stages/index";
 import { loadForgedDir } from "../shared/gen/map-files";
 import { loadAllHouse } from "./house";
+import { testStage, type TestBlock, type TestPiece } from "./arena";
 
 let landingAt: (dir: number) => { x: number; y: number };
 beforeAll(async () => {
@@ -20,16 +20,18 @@ beforeAll(async () => {
   landingAt = sky.shared.landingAt as typeof landingAt;
 });
 
-const ID = "map-5109e5a1d0";
-/** A match on a map made of `pieces` (the first is the ground); fighter 0 standing at `x`, fighter 1 parked out of the way. */
-function arena(pieces: MapPiece[], x: number, park = -100000): State {
-  const d = newMapDoc(ID, "x", "X", "SLOPES", 1);
-  d.pieces = pieces;
-  d.spawns = d.spawns.map((s) => ({ ...s, x: pieces[0].x + 40, y: topAt(stageFromMap(d).platforms[0], pieces[0].x + 40) }));
-  const cfg: MatchConfig = { stage: ID, map: d, players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 };
+const ID = "test-slopes";
+/** The ground of a stage made of `pieces`: its first block. */
+const groundOf = (pieces: TestPiece[]) => testStage(ID, pieces).platforms[0];
+/** A match on a stage made of `pieces` (the first is the ground); fighter 0 standing at `x`, fighter 1 parked out of the way. */
+function arena(pieces: TestPiece[], x: number, park = -100000): State {
+  const ground = groundOf(pieces);
+  const at = { x: pieces[0].x + 40, y: topAt(ground, pieces[0].x + 40) };
+  registerStage(testStage(ID, pieces, ([1, -1, 1, -1] as const).map((facing) => ({ ...at, facing }))));
+  const cfg: MatchConfig = { stage: ID, players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 };
   const s = createMatch(cfg);
   const f = s.fighters[0];
-  f.x = x; f.y = topAt(stageFromMap(d).platforms[0], x);
+  f.x = x; f.y = topAt(ground, x);
   if (park > -100000) s.fighters[1].x = park;
   else { s.fighters[1].stocks = 0; s.fighters[1].action = "dead"; }
   return s;
@@ -38,10 +40,10 @@ const inp = (p: Partial<InputFrame>): InputFrame => ({ ...EMPTY_INPUT, ...p });
 const run = (s: State, frames: number, input: InputFrame, watch?: (f: State["fighters"][0]) => void) => { for (let i = 0; i < frames; i++) { s.events.length = 0; step(s, [input, EMPTY_INPUT]); watch?.(s.fighters[0]); } };
 
 /** A hill: flat, up 30° to a plateau, down 30° and flat again, on a 2400-wide block. */
-const HILL: MapPiece = { kind: "terrain", x: -1200, y: 0, w: 2400, h: 600, top: [[0, 0], [700, 0], [1000, -173], [1400, -173], [1700, 0], [2400, 0]] };
+const HILL: TestBlock = { kind: "terrain", x: -1200, y: 0, w: 2400, h: 600, top: [[0, 0], [700, 0], [1000, -173], [1400, -173], [1700, 0], [2400, 0]] };
 
 describe("ground geometry", () => {
-  const p = stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0];
+  const p = groundOf([HILL]);
   it("tops interpolate between points and clamp at the ends", () => {
     expect(topAt(p, -1200)).toBe(0);
     expect(topAt(p, -350)).toBeCloseTo(-86.5, 5);
@@ -54,20 +56,16 @@ describe("ground geometry", () => {
     expect(gradeAt(p, -500, -1)).toBe(0);
   });
   it("a wall too steep to stand on splits the top into walkable runs", () => {
-    const cliff = stageFromMap({ ...newMapDoc(ID, "x", "X", "C", 1), pieces: [{ kind: "terrain", x: 0, y: 0, w: 1000, h: 500, top: [[0, 0], [400, 0], [420, -200], [1000, -200]] }] }).platforms[0];
+    const cliff = groundOf([{ kind: "terrain", x: 0, y: 0, w: 1000, h: 500, top: [[0, 0], [400, 0], [420, -200], [1000, -200]] }]);
     expect(walkRuns(cliff)).toEqual([{ x1: 0, x2: 400 }, { x1: 420, x2: 1000 }]);
     expect(walkRun(cliff, 100)).toMatchObject({ x2: 400, wallR: true });
     expect(walkRun(cliff, 700)).toMatchObject({ x1: 420, wallL: false });
     expect(200 / 20).toBeGreaterThan(FLOOR_GRADE);
   });
-  it("maps check their sloped tops", () => {
-    const d = newMapDoc(ID, "x", "X", "M", 1);
-    d.pieces = [{ ...HILL, top: [[0, 0], [10, 700]] }];
-    expect(checkMap(d).join(" ")).toMatch(/runs from dx 0 to the piece's width/);
-    d.pieces = [{ ...HILL, top: [[0, 0], [700, 0], [600, -10], [2400, 0]] }];
-    expect(checkMap(d).join(" ")).toMatch(/left to right/);
-    d.pieces = [HILL];
-    expect(checkMap(d)).toEqual([]);
+  it("stages check their sloped tops", () => {
+    expect(checkTop(groundOf([{ ...HILL, top: [[0, 0], [10, 700]] }])).join(" ")).toMatch(/run from x1 to x2/);
+    expect(checkTop(groundOf([{ ...HILL, top: [[0, 0], [700, 0], [600, -10], [2400, 0]] }])).join(" ")).toMatch(/left to right/);
+    expect(checkTop(groundOf([HILL]))).toEqual([]);
   });
 });
 
@@ -76,7 +74,7 @@ describe("walking on slopes", () => {
     const s = arena([HILL], -800);
     const f = s.fighters[0];
     let air = 0, off = 0;
-    run(s, 240, inp({ x: 100 }), (g) => { if (!g.grounded) air++; off = Math.max(off, Math.abs(g.y - topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0], g.x))); });
+    run(s, 240, inp({ x: 100 }), (g) => { if (!g.grounded) air++; off = Math.max(off, Math.abs(g.y - topAt(groundOf([HILL]), g.x))); });
     expect(f.x).toBeGreaterThan(350);
     expect(air).toBe(0);
     expect(off).toBeLessThan(0.001);
@@ -98,19 +96,19 @@ describe("walking on slopes", () => {
     f.grounded = false; f.platform = -1; f.action = "air"; f.y = -400; f.vy = 0;
     run(s, 60, EMPTY_INPUT);
     expect(f.grounded).toBe(true);
-    expect(f.y).toBeCloseTo(topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0], f.x), 6);
+    expect(f.y).toBeCloseTo(topAt(groundOf([HILL]), f.x), 6);
   });
   it("running up a slope fast and hopping doesn't sink into it", () => {
     const s = arena([HILL], -700);
     const f = s.fighters[0];
     let below = 0;
-    const hill = stageFromMap({ ...newMapDoc(ID, "x", "X", "H", 1), pieces: [HILL] }).platforms[0];
+    const hill = groundOf([HILL]);
     run(s, 20, inp({ x: 100 }));
     run(s, 80, inp({ x: 100, b: B.JUMP }), (g) => { if (g.y > topAt(hill, g.x) + 0.5) below++; });
     expect(below).toBe(0);
   });
   it("a wall too steep to climb stops a walker; a jump gets over it", () => {
-    const cliff: MapPiece = { kind: "terrain", x: -600, y: 0, w: 1400, h: 500, top: [[0, 0], [700, 0], [710, -120], [1400, -120]] };
+    const cliff: TestBlock = { kind: "terrain", x: -600, y: 0, w: 1400, h: 500, top: [[0, 0], [700, 0], [710, -120], [1400, -120]] };
     const s = arena([cliff], -100);
     const f = s.fighters[0];
     run(s, 80, inp({ x: 100 }));
@@ -122,7 +120,7 @@ describe("walking on slopes", () => {
     expect(f.y).toBe(-120);
   });
   it("too steep to stand on: it slides down, never stopping on the face", () => {
-    const spire: MapPiece = { kind: "terrain", x: -600, y: 0, w: 1200, h: 500, top: [[0, 0], [500, 0], [600, -300], [700, 0], [1200, 0]] };
+    const spire: TestBlock = { kind: "terrain", x: -600, y: 0, w: 1200, h: 500, top: [[0, 0], [500, 0], [600, -300], [700, 0], [1200, 0]] };
     const s = arena([spire], -100);
     const f = s.fighters[0];
     f.grounded = false; f.platform = -1; f.action = "air"; f.x = -30; f.y = -280; f.vy = 0; f.vx = 0;
@@ -132,10 +130,10 @@ describe("walking on slopes", () => {
     expect(f.x).toBeLessThan(-100);
   });
   it("a tumble off a slope bounces the way the slope faces", () => {
-    const ramp: MapPiece = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, -800 * 0.5774 * 2]] };
+    const ramp: TestBlock = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, -800 * 0.5774 * 2]] };
     const s = arena([ramp], 0);
     const f = s.fighters[0];
-    const top = topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "R", 1), pieces: [ramp] }).platforms[0], 0);
+    const top = topAt(groundOf([ramp]), 0);
     f.grounded = false; f.platform = -1; f.action = "tumble"; f.hitstun = 60; f.frame = 2; f.techWindow = 0; f.x = 0; f.y = top - 30; f.vx = 0; f.vy = 25;
     run(s, 2, EMPTY_INPUT);
     // the slope rises to the right, so a straight drop onto it bounces up and to the left
@@ -143,12 +141,12 @@ describe("walking on slopes", () => {
     expect(f.vx).toBeLessThan(-5);
   });
   it("a bouncing shot comes off a slope at its angle", () => {
-    const ramp: MapPiece = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, -924]] };
+    const ramp: TestBlock = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, -924]] };
     const s = arena([ramp], -700);
-    const top = topAt(stageFromMap({ ...newMapDoc(ID, "x", "X", "R", 1), pieces: [ramp] }).platforms[0], 0);
+    const top = topAt(groundOf([ramp]), 0);
     s.projectiles.push({ id: 1, owner: 0, from: 0, kind: "ball", x: 0, y: top - 5, vx: 0, vy: 10, age: 0, life: 99, facing: 1, hb: { frames: [0, 99], x: 0, y: 0, r: 10, damage: 1, angle: 0, base: 0, growth: 0 }, hitLog: {}, reflected: 0, dead: false, data: { bounce: 3 } } as never);
     const p = s.projectiles[0];
-    stepProjectiles(s, stageFromMap({ ...newMapDoc(ID, "x", "X", "R", 1), pieces: [ramp] }));
+    stepProjectiles(s, testStage(ID, [ramp]));
     expect(p.vy).toBeLessThan(0);
     expect(p.vx).toBeLessThan(0);
   });
@@ -156,16 +154,16 @@ describe("walking on slopes", () => {
 
 describe("CPUs on slopes", () => {
   it("splits a cliffed top into two surfaces and routes up the cliff with a jump", () => {
-    const cliff: MapPiece = { kind: "terrain", x: -600, y: 0, w: 1400, h: 500, top: [[0, 0], [700, 0], [710, -120], [1400, -120]] };
+    const cliff: TestBlock = { kind: "terrain", x: -600, y: 0, w: 1400, h: 500, top: [[0, 0], [700, 0], [710, -120], [1400, -120]] };
     const s = arena([cliff], -100);
-    const st = stageFromMap({ ...newMapDoc(ID, "x", "X", "C", 1), pieces: [cliff] });
+    const st = testStage(ID, [cliff]);
     const surfs = surfaces(s, st);
     expect(surfs).toHaveLength(2);
     const path = route(surfs, surfaceOn(surfs, 0, -100)!, surfaceOn(surfs, 0, 400)!, legs(s.fighters[0], st));
     expect(path?.map((p) => p.id)).toEqual([0, 1]);
   });
   it("a CPU climbs a cliff to reach its target on top", () => {
-    const cliff: MapPiece = { kind: "terrain", x: -900, y: 0, w: 1800, h: 500, top: [[0, 0], [900, 0], [910, -150], [1800, -150]] };
+    const cliff: TestBlock = { kind: "terrain", x: -900, y: 0, w: 1800, h: 500, top: [[0, 0], [900, 0], [910, -150], [1800, -150]] };
     const s = arena([cliff], -500, 500);
     const v = s.fighters[1];
     v.y = -150; v.grounded = true; v.platform = 0; v.action = "idle";
@@ -279,8 +277,8 @@ describe("a stage script that throws", () => {
 
 describe("a platform rising into someone falling onto it", () => {
   // a ledge that rises 300 and comes back every 120 frames (up to ~8 px a frame), over the ground
-  const LIFT: MapPiece = { kind: "platform", x: -200, y: -100, w: 400, motion: { kind: "line", dx: 0, dy: -300, period: 120, phase: 0 } };
-  const GROUND: MapPiece = { kind: "terrain", x: -1200, y: 400, w: 2400, h: 400 };
+  const LIFT: TestPiece = { kind: "platform", x: -200, y: -100, w: 400, motion: { kind: "line", dx: 0, dy: -300, period: 120, phase: 0 } };
+  const GROUND: TestBlock = { kind: "terrain", x: -1200, y: 400, w: 2400, h: 400 };
   /** Where each drop (one per frame of the lift's cycle) ended up: the platform it landed on, or -1. */
   function drops(solid: boolean, fast: boolean): string[] {
     const missed: string[] = [];
@@ -325,7 +323,7 @@ describe("the drawn maps in the stage select", () => {
 });
 
 describe("a platform dropping away under someone", () => {
-  const GROUND: MapPiece = { kind: "terrain", x: -1200, y: 600, w: 2400, h: 400 };
+  const GROUND: TestBlock = { kind: "terrain", x: -1200, y: 600, w: 2400, h: 400 };
   /** Stands fighter 0 on a ledge that sinks 400 and back every `period` frames; whether it stays on all the way down. */
   function ride(period: number): { stayed: boolean; lowest: number } {
     const s = arena([GROUND, { kind: "platform", x: -200, y: -100, w: 400, motion: { kind: "line", dx: 0, dy: 400, period, phase: 0 } }], 0);

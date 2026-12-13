@@ -8,12 +8,12 @@ import path from "node:path";
 import { attachAuth } from "../server/auth";
 import { attachForge } from "../server/forge";
 import { attachCharacters } from "../server/characters";
-import { attachMaps, initMaps } from "../server/maps";
+import { attachMapForge } from "../server/map-forge";
 import { initLibrary, upsertCharacter } from "../server/library";
 import { initEvents } from "../server/events";
 import { sweepGuests } from "../server/guests";
-import { newMapDoc } from "../shared/maps";
 import type { LibraryEntry, Player } from "../shared/account";
+import { blankMap } from "./blank-map";
 
 /** Guest play: a real player with no account, whose things move to the account they sign in to. */
 const TOKEN = "t0k";
@@ -51,8 +51,7 @@ beforeAll(async () => {
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
   attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN, dataDir);
-  initMaps({ dataDir, devLogin: true });
-  attachMaps(router);
+  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: true });
   server = http.createServer(a);
   server.listen(0, "127.0.0.1");
   await new Promise<void>((r) => server.once("listening", () => r()));
@@ -103,8 +102,9 @@ describe("guests", () => {
     expect((await post("/library/saved/gen-pub-b", {}, g.session)).status).toBe(200);
     expect((await post("/library/saved/gen-haver-own", {}, g.session)).status).toBe(200); // the account's own
     const queued = (await (await post("/characters", { png: `data:image/png;base64,${png1x1}` }, g.session)).json()) as { character: LibraryEntry };
-    const mapId = "map-0123456789";
-    expect((await post("/maps", newMapDoc(mapId, g.player.id, g.player.name, "GUEST MAP", 1), g.session)).status).toBe(200);
+    const drawn = await post("/map-forge", blankMap("GUEST MAP"), g.session);
+    expect(drawn.status).toBe(200);
+    const mapId = ((await drawn.json()) as { id: string }).id;
 
     const back = await signedIn(await post("/auth/dev", { name: "Haver" }, g.session));
     const lib = await library(back.session);
@@ -114,8 +114,10 @@ describe("guests", () => {
     const saves = ((await (await api("/characters/community?sort=best")).json()) as { characters: { id: string; saves: number }[] }).characters;
     expect(saves.find((c) => c.id === "gen-pub-a")?.saves).toBe(1);
     expect(saves.find((c) => c.id === "gen-haver-own")?.saves ?? 0).toBe(0);
-    const maps = ((await (await api("/maps", H(back.session))).json()) as { maps: { id: string; owner: string; ownerName: string }[] }).maps;
-    expect(maps).toEqual([expect.objectContaining({ id: mapId, owner: "dev-haver", ownerName: "Haver" })]);
+    const maps = ((await (await api("/map-forge", H(back.session))).json()) as { maps: { id: string; name: string }[] }).maps;
+    expect(maps).toEqual([expect.objectContaining({ id: mapId, name: "GUEST MAP" })]);
+    const mapJobs = JSON.parse(fs.readFileSync(path.join(dataDir, "map-jobs.json"), "utf8")) as { id: string; owner: string; ownerName: string }[];
+    expect(mapJobs.find((j) => j.id === mapId)).toMatchObject({ owner: "dev-haver", ownerName: "Haver" });
     // the guest is over
     expect((await api("/me", H(g.session))).status).toBe(401);
     expect(fs.existsSync(playerFile(g.player.id))).toBe(false);

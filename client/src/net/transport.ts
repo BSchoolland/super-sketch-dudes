@@ -1,7 +1,6 @@
 import { packInput, unpackInput, type InputFrame } from "../../../shared/input";
 import { site } from "../base";
 import { sessionTrace } from "../telemetry/events";
-import type { MapDoc } from "../../../shared/maps";
 import { CLOSE_CANNOT_RESUME, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../../../shared/resume";
 
 /** Mid-match, own inputs the relay hasn't confirmed (`final`) for this long mean the link is stuck: a fresh socket takes over. */
@@ -76,7 +75,7 @@ export type RelayMessage =
   | { t: "hello"; id: number }
   /** `trace` is the room's wide-event trace; absent from servers older than wide events. */
   /** `call`: the Discord Activity's room for a voice channel (absent from older servers). */
-  | { t: "room"; code: string; trace?: string; host: number; started: boolean; public: boolean; picking: { stage: string; stocks: number; time: number; map?: MapDoc } | null; members: RoomMember[]; game: string | null; bots?: RoomBot[]; teams: boolean; call?: boolean }
+  | { t: "room"; code: string; trace?: string; host: number; started: boolean; public: boolean; picking: { stage: string; stocks: number; time: number; mapBundle?: string } | null; members: RoomMember[]; game: string | null; bots?: RoomBot[]; teams: boolean; call?: boolean }
   /** The call's room is mid-match: this client joins when it reopens. */
   | { t: "waiting" }
   /** The call's room holds no more. */

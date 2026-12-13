@@ -4,8 +4,8 @@ import type { Stage } from "../types";
 export const BRANCH = { x1: 330, x2: 500, y: -210 };
 export const PINE_X = 540;
 export const HAT = { x1: -60, x2: 60, y: -335 };
-/** Traction on ice (player maps' icy pieces too). */
-export const ICE_GRIP = 0.25;
+/** Traction on ice. */
+const ICE_GRIP = 0.25;
 
 /** Snow Day: the whole floor is a frozen pond, so you slide; pine branches and a snowman's hat to stand on. */
 export const snow: Stage = {

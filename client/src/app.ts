@@ -29,8 +29,7 @@ import { crazyGames, crazyGamesLaunch, crazyGamesLoggedIn, crazyGamesPlayer, fol
 import { CreateScreen } from "./screens/create";
 import { ForgeScreen } from "./screens/forging";
 import { forgetLibrary, refreshLibrary } from "./fighters";
-import { forgetMaps, refreshMaps } from "./maps";
-import { forgetForgedMaps } from "./mapforge/api";
+import { forgetForgedMaps, refreshForgedMaps } from "./mapforge/api";
 import { loadFighters, quickMatch } from "./quick";
 import { site, setSiteBase } from "./base";
 import { swap, type Handoff } from "./handoff";
@@ -133,7 +132,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   } else if (crazyGames) {
     // the CrazyGames user if they're logged in to CrazyGames, else this browser's guest; never a Discord, Google or email account
     try { await crazyGamesPlayer(); } catch (error) { console.error(error); signInError = error instanceof Error ? error.message : String(error); }
-    onCrazyGamesLogin(() => crazyGamesLoggedIn().then(() => { void refreshLibrary(); void refreshMaps(); }, (error: unknown) => console.error("signing in the CrazyGames login failed", error)));
+    onCrazyGamesLogin(() => crazyGamesLoggedIn().then(() => { void refreshLibrary(); void refreshForgedMaps(); }, (error: unknown) => console.error("signing in the CrazyGames login failed", error)));
     onCrazyGamesInvite((room) => { invitedTo = room; });
   } else {
     // back from Discord or Google (a token, a refusal, or nothing: the trip died), or ?dev=<name> against a DEV_LOGIN server
@@ -224,7 +223,6 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     if (!signedIn() && !(shown instanceof SignInScreen || shown instanceof WaitScreen || shown instanceof VersusScreen || shown instanceof SheetScreen || shown instanceof ClassScreen || shown instanceof FeedbackScreen || shown instanceof SketchScreen)) {
       shown.abandon?.();
       forgetLibrary();
-      forgetMaps();
       forgetForgedMaps();
       next = launch ? signInScreen(nav) : nav.guest();
     }

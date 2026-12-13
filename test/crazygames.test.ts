@@ -8,13 +8,13 @@ import type { Server } from "node:http";
 import { attachAuth } from "../server/auth";
 import { initLibrary, upsertCharacter } from "../server/library";
 import { initEvents } from "../server/events";
-import { attachMaps, initMaps } from "../server/maps";
+import { attachMapForge } from "../server/map-forge";
 import { attachCharacters } from "../server/characters";
 import { crazyGamesPlayerId, verifyCrazyGamesToken, type Jwk } from "../server/crazygames";
 import { isCrazyGames, isGuest, type LibraryEntry, type Player } from "../shared/account";
-import { newMapDoc } from "../shared/maps";
 // @ts-expect-error a plain .mjs script, no types
 import { fakeCrazyGamesUserId, signJwt, startFakeCrazyGames } from "../scripts/fake-crazygames.mjs";
+import { blankMap } from "./blank-map";
 
 /** Signing in inside CrazyGames: the SDK's user token, checked against the published keys, against a fake CrazyGames. */
 const GAME = "test-game-1";
@@ -34,9 +34,8 @@ async function gameServer(gameId: string | null, jwks = fake.jwks): Promise<Game
   dirs.push(dataDir);
   initLibrary(dataDir);
   initEvents(dataDir);
-  initMaps({ dataDir, devLogin: true });
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks, gameId } });
-  attachMaps(api);
+  attachMapForge(api, { token: "t0k", dataDir, genBase: "/map-gen", devLogin: true });
   attachCharacters(api, "t0k", dataDir);
   app.use("/api", api);
   const server = app.listen(0, "127.0.0.1");
@@ -121,13 +120,14 @@ describe("POST /auth/crazygames", () => {
     const game = await gameServer(GAME);
     const userId = fakeCrazyGamesUserId("Old_Name");
     const before = await signedIn(await game.post("/auth/crazygames", { token: fake.mint("Old_Name") }));
-    const mapId = "map-0c00000001";
-    expect((await game.post("/maps", newMapDoc(mapId, before.player.id, before.player.name, "CG MAP", 1), before.session)).status).toBe(200);
+    const drawn = await game.post("/map-forge", blankMap("CG MAP"), before.session);
+    expect(drawn.status).toBe(200);
+    const mapId = ((await drawn.json()) as { id: string }).id;
     const after = await signedIn(await game.post("/auth/crazygames", { token: fake.mint("New_Name", { payload: { userId } }) }));
     expect(after.player).toMatchObject({ id: before.player.id, name: "New_Name" });
     expect(((await (await game.get("/me", before.session)).json()) as { player: Player }).player.name).toBe("New_Name");
-    const maps = ((await (await game.get("/maps", after.session)).json()) as { maps: { id: string; ownerName: string }[] }).maps;
-    expect(maps.find((m) => m.id === mapId)?.ownerName).toBe("New_Name");
+    const mapJobs = JSON.parse(fs.readFileSync(path.join(game.dataDir, "map-jobs.json"), "utf8")) as { id: string; ownerName: string }[];
+    expect(mapJobs.find((j) => j.id === mapId)?.ownerName).toBe("New_Name");
     const rename = await game.post("/me/name", { name: "PICKED" }, after.session);
     expect(rename.status).toBe(403);
     expect((await rename.json()).error).toBe("your name is your CrazyGames username");

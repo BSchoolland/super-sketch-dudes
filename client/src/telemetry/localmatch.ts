@@ -25,7 +25,7 @@ export class LocalMatchRecord {
    */
   constructor(private readonly cfg: MatchConfig, private readonly names: (string | null)[], private readonly bundles: string[], private readonly recorder: InputRecorder, origin: LocalOrigin) {
     this.event = clientEvent("localmatch", `l-${randomHex(12)}`)
-      .set("match", { seed: cfg.seed, stage: cfg.stage, rules: cfg.rules ?? null, origin, map: cfg.map?.id ?? null })
+      .set("match", { seed: cfg.seed, stage: cfg.stage, rules: cfg.rules ?? null, origin })
       .set("slots", cfg.players.map((p, slot) => ({ slot, fighter: p.fighter, cpu: p.cpu ?? 0, team: p.team ?? null, name: names[slot] })));
     // the server takes a replay only for a match it knows: it hears of this one now, not at the next 10 s flush
     soon();

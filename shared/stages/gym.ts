@@ -4,8 +4,8 @@ import type { Stage } from "../types";
 export const TRAMPOLINE = { x1: -130, x2: 130, y: -70 };
 export const BLEACHERS = { x1: 340, x2: 540, y: -250 };
 export const BACKBOARD = { x1: -90, x2: 90, y: -540 };
-/** How high a trampoline springs you (player maps' bouncy pieces too). */
-export const BOUNCE = 380;
+/** How high a trampoline springs you. */
+const BOUNCE = 380;
 
 /** Gym class: a trampoline in the middle bounces you up toward the basketball backboard. */
 export const gym: Stage = {
