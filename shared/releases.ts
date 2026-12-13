@@ -35,7 +35,7 @@ export const RELEASES: Release[] = [
       "Bounties give out new characters and maps every day for playing the game. Maps only come from bounties, so get battling!",
     ],
     fresh: [],
-    image: "news/0.3.0.png",
+    image: "news/0.3.0.jpg",
   },
 ];
 
