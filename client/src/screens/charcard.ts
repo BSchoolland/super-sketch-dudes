@@ -11,22 +11,24 @@ import { MoveDemo } from "./movedemo";
 import { demoMoves, type DemoMove } from "./demorun";
 import { roster } from "../../../shared/fighters/index";
 import { drawStillPolishing } from "./character";
+import { Celebration } from "../render/celebration";
 
 export const DEMO = { x: 90, y: 100, w: 1060 };
 export const COL_X = 1210, COL_W = 620, ROW_H = 56, ROW_GAP = 10;
 
-/** One of the fighter's moves as a button in the right-hand column. */
-export interface MoveRow { i: number; head: string; move: DemoMove; x: number; y: number; w: number; h: number }
+/** One of the fighter's moves as a button in the right-hand column, or its win celebration. */
+export interface MoveRow { i: number; head: string; move: DemoMove | "win"; x: number; y: number; w: number; h: number }
 
 /** The fighter's moves (none until its bundle has loaded): one column, or on a small screen two of taller rows. */
 export function moveRows(e: Pick<LibraryEntry, "id">, top: number): MoveRow[] {
   const def = roster[e.id];
   if (!def) return [];
+  const moves: { head: string; move: DemoMove | "win" }[] = [...demoMoves(def).map((move) => ({ head: move.name, move })), { head: "WIN", move: "win" }];
   if (small()) {
     const gap = 12, w = (COL_W - gap) / 2, h = 84;
-    return demoMoves(def).map((move, i) => ({ i, head: move.name, move, x: COL_X + (i % 2) * (w + gap), y: top + Math.floor(i / 2) * (h + gap), w, h }));
+    return moves.map((m, i) => ({ i, ...m, x: COL_X + (i % 2) * (w + gap), y: top + Math.floor(i / 2) * (h + gap), w, h }));
   }
-  return demoMoves(def).map((move, i) => ({ i, head: move.name, move, x: COL_X, y: top + i * (ROW_H + ROW_GAP), w: COL_W, h: ROW_H }));
+  return moves.map((m, i) => ({ i, ...m, x: COL_X, y: top + i * (ROW_H + ROW_GAP), w: COL_W, h: ROW_H }));
 }
 
 export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl" | "polishing">;
@@ -40,6 +42,10 @@ export interface Credit { creator: Pick<Player, "name">; plays: number }
  */
 export class CharacterDetail {
   private demo: MoveDemo | null = null;
+  /** The WIN row's celebration, while it's the one shown; `rest`: seconds since it finished, before it goes again. */
+  private win: { show: Celebration; rest: number } | null = null;
+  /** The celebration has played through once since the cycle came to it. */
+  private winShown = false;
   /** The row the preview is on while nothing is hovered or focused. */
   private cycle = 0;
   /** Where the move buttons start, below however many lines the tagline took. */
@@ -61,13 +67,21 @@ export class CharacterDetail {
     const h = (DEMO.w * VIEW_H) / VIEW_W;
     const demo = this.demoReady();
     if (!active && rows.length) {
-      if (demo?.shownAll) this.cycle++;
+      if (demo?.shownAll || this.winShown) { this.cycle++; this.winShown = false; }
       active = rows[this.cycle % rows.length];
     }
+    const shown = active?.move ?? null;
     if (demo) {
-      demo.play(active?.move ?? null);
-      demo.update(dt);
-      demo.draw(ctx, DEMO.x, DEMO.y, DEMO.w, dt);
+      if (shown === "win") {
+        // the demo stands still under it, and its last move's sound stops
+        demo.play(null);
+        this.drawWin(ctx, h, dt);
+      } else {
+        if (this.win) { this.win.show.skip(); this.win = null; }
+        demo.play(shown);
+        demo.update(dt);
+        demo.draw(ctx, DEMO.x, DEMO.y, DEMO.w, dt);
+      }
     } else {
       drawImageIn(ctx, e.drawingUrl, DEMO.x, DEMO.y + (h - DEMO.w * 0.5) / 2, DEMO.w * 0.5);
       label(ctx, "…", DEMO.x + DEMO.w / 2, DEMO.y + h / 2, 60, PENCIL);
@@ -98,7 +112,7 @@ export class CharacterDetail {
       card(ctx, r.x, r.y, r.w, r.h, INK, on);
       title(ctx, r.head, r.x + 20, r.y + r.h / 2 + 9 + (head - 24) * 0.36, head, INK, "left", small() ? r.w - 40 : undefined);
       // the bars that make this move something else when full
-      const bars = demo?.barsFor(r.move);
+      const bars = r.move === "win" ? null : demo?.barsFor(r.move);
       if (bars?.length) label(ctx, `+ ${bars.join(" + ")}`, r.x + r.w - 20, r.y + r.h / 2 + 8 + (note - 22) * 0.36, note, PENCIL, "right", 800);
     }
     if (e.polishing) {
@@ -107,5 +121,24 @@ export class CharacterDetail {
       label(ctx, "still adding its sounds and a taunt", COL_X + size * 2.2, y + size * 0.15, grow(24, 11), PENCIL, "left", 700, COL_W - size * 2.2);
     }
     if (!practiceDummy.choice) label(ctx, "no practice dummy yet", DEMO.x + DEMO.w / 2, DEMO.y + h + 34, grow(22, 11), PENCIL);
+  }
+
+  /** The win celebration in the preview box, over and over with a beat between; the cycle moves on after one. */
+  private drawWin(ctx: CanvasRenderingContext2D, h: number, dt: number): void {
+    const def = roster[this.entry.id];
+    if (!this.win || this.win.rest > 1) {
+      this.win = { show: new Celebration({ fighters: [def], title: def.name, sub: "", ring: null, inkOnly: INK, voice: def }), rest: 0 };
+    }
+    const w = this.win;
+    if (w.show.done) {
+      w.rest += dt;
+      this.winShown = true;
+    } else w.show.update(dt);
+    const box = { x: DEMO.x, y: DEMO.y, w: DEMO.w, h };
+    ctx.save();
+    ctx.fillStyle = "#f4efe4"; ctx.fillRect(box.x, box.y, box.w, box.h);
+    if (!w.show.done) w.show.draw(ctx, box, { x1: box.x, y1: box.y, x2: box.x + box.w, y2: box.y + box.h }, false);
+    ctx.restore();
+    inkRect(ctx, box.x, box.y, box.w, box.h, INK, 1.6);
   }
 }

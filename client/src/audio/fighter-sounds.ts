@@ -8,7 +8,8 @@ import { live, play } from "./engine";
 /**
  * Each fighter's own sounds (bundle.sounds, from the character generator's second pass), over the synthesised core.
  * A move's "start" sound belongs to that move: it fades out fast when the fighter is knocked out of it, and the
- * fighter's next move with a sound replaces it.
+ * fighter's next move with a sound replaces it. A move can have more sounds at later frames (`<move>@<frame>`, a charge's
+ * release): each replaces the one playing the same way. A projectile's hit has its own (`<kind>@hit`).
  */
 
 /** Per file, its decoded sound; null while it loads or after it failed (reported once). */
@@ -45,6 +46,35 @@ function cut(slot: number): void {
   const t = p.gain.context.currentTime;
   p.gain.gain.setTargetAtTime(0, t, 0.015);
   p.source.stop(t + 0.08);
+}
+
+/** Stops every fighter's move sound: the character card's demo starting a showing over. */
+export function cutFighterSounds(): void {
+  for (const slot of [...playing.keys()]) cut(slot);
+  reached.clear();
+}
+
+/** How far into its move each fighter slot was when last looked at, for its frame sounds. */
+const reached = new Map<number, { instance: number; frame: number }>();
+
+/** The `<move>@<frame>` sounds of the frames each fighter's move went through since the last look. */
+function frameSounds(state: State): void {
+  for (const f of state.fighters) {
+    const move = f.action === "attack" || f.action === "attackHold" || f.action === "smashCharge" ? f.move : null;
+    if (!move) { reached.delete(f.slot); continue; }
+    const was = reached.get(f.slot);
+    // a new move counts from its start (frame sounds are frame 1 on)
+    const from = was && was.instance === f.moveInstance ? was.frame : 0;
+    reached.set(f.slot, { instance: f.moveInstance, frame: f.frame });
+    const sounds = defOf(f).sounds;
+    if (!sounds) continue;
+    for (let n = from + 1; n <= f.frame; n++) {
+      const cue = sounds[`${move}@${n}`];
+      if (!cue) continue;
+      cut(f.slot);
+      sound(cue, f.x, { slot: f.slot, move });
+    }
+  }
 }
 
 function cueOf(state: State, slot: number, name: string): SoundCue | null {
@@ -116,8 +146,9 @@ export function playFighterSounds(state: State, events: readonly GameEvent[]): v
         break;
       }
       case "hit": {
-        if (e.move === undefined) break;
-        const cue = cueOf(state, e.attacker, e.move);
+        const name = e.proj !== undefined ? `${e.proj}@hit` : e.move;
+        if (name === undefined) break;
+        const cue = cueOf(state, e.attacker, name);
         if (cue?.on === "hit") sound(cue, e.x);
         break;
       }
@@ -130,6 +161,7 @@ export function playFighterSounds(state: State, events: readonly GameEvent[]): v
       }
     }
   }
+  frameSounds(state);
   for (const slot of playing.keys()) if (KNOCKED.has(state.fighters[slot]?.action)) cut(slot);
 }
 

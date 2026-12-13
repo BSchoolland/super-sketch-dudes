@@ -6,7 +6,7 @@ import { Renderer } from "../render/render";
 import { grow, keysInHand, label } from "./ui";
 import { drawKeyIcons, type KeyIcon } from "./keyicons";
 import { bindingsOf, keyName } from "../input/bindings";
-import { playFighterSounds, prepareFighterSounds } from "../audio/fighter-sounds";
+import { cutFighterSounds, playFighterSounds, prepareFighterSounds } from "../audio/fighter-sounds";
 import { DemoRun, demoMoves, holds, restScene, showings, stage, staged, type DemoMove, type Dir, type Rep, type Showing } from "./demorun";
 
 const STEP = 1000 / 60;
@@ -77,6 +77,8 @@ export class MoveDemo {
   }
 
   private start(): void {
+    // the last showing's move is over: its sound with it
+    cutFighterSounds();
     const cur = this.cur, move = this.move;
     const showing = move && cur ? staged(this.fighter, this.dummy, move, cur) : null;
     this.due = move && cur && !showing ? { rep: cur, job: stage(this.fighter, this.dummy, move, cur) } : null;
