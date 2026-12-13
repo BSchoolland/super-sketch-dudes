@@ -104,7 +104,7 @@ export class CharacterDetail {
     if (e.polishing) {
       const last = rows[rows.length - 1], y = (last ? last.y + last.h : this.movesTop) + grow(46, 18), size = grow(40, 16);
       drawStillPolishing(ctx, COL_X + 6, y, size, performance.now() / 1000);
-      label(ctx, "still adding its sounds and a taunt", COL_X + size * 1.8, y + size * 0.15, grow(24, 11), PENCIL, "left", 700, COL_W - size * 1.8);
+      label(ctx, "still adding its sounds and a taunt", COL_X + size * 2.2, y + size * 0.15, grow(24, 11), PENCIL, "left", 700, COL_W - size * 2.2);
     }
     if (!practiceDummy.choice) label(ctx, "no practice dummy yet", DEMO.x + DEMO.w / 2, DEMO.y + h + 34, grow(22, 11), PENCIL);
   }

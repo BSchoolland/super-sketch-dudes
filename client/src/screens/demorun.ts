@@ -138,8 +138,12 @@ export function restScene(fighter: string, dummy: string | null): Scene {
   return { kind: "stand", x: YOU_X + (roster[fighter].stats.width + roster[dummy ?? fighter].stats.width) / 2 + 60 };
 }
 
+/** Where the dummy stands for a taunt: across the floor, the one it's aimed at. */
+const TAUNTED_X = 160;
+
 function* search(fighter: string, dummy: string | null, move: DemoMove, rep: Rep): Generator<void, Showing> {
   const idle = restScene(fighter, dummy);
+  if (move.kind === "taunt") return { rep, scene: { kind: "stand", x: TAUNTED_X }, hitAt: null };
   if (!dummy) return { rep, scene: idle, hitAt: null };
   const ghost = new DemoRun(fighter, dummy, move, rep, { kind: "stand", x: AWAY_X }, null, true);
   while (!ghost.done) { ghost.tick(); yield; }
