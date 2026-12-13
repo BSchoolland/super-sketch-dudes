@@ -7,7 +7,7 @@ import { site } from "../base";
 import { activity } from "../activity";
 import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
-import { standingWords, restWords } from "./character";
+import { standingWords } from "./character";
 import { myBounties, refreshBounties } from "../bounties";
 import { drawLevelBadge, drawStatus, drawXpRing } from "./status";
 import { myMadeMaps, refreshMadeMaps } from "../mapgen/api";
@@ -38,8 +38,22 @@ export type Mode = "battle" | "library" | "create" | "bounties" | "maps" | "sett
 
 const NOTE = { x: 36, y: 24, w: 290, h: 120 };
 /** `sel` for the FEEDBACK note in the top left, above the menu, and a guest's SIGN IN in the top right. */
-const FEEDBACK = -1, SIGN_IN = -2;
+const FEEDBACK = -1, SIGN_IN = -2, BOUNTIES = -3;
 const signInBox = (): { x: number; y: number; w: number; h: number } => (small() ? { x: VIEW_W - 30 - 280, y: 24, w: 280, h: 110 } : { x: VIEW_W - 40 - 220, y: 30, w: 220, h: 76 });
+
+/** BOUNTIES, top right under what the player holds (what they earn). */
+const bountiesBox = (signIn: boolean): { x: number; y: number; w: number; h: number } => {
+  const w = small() ? 300 : 250, h = small() ? 96 : 70;
+  return { x: VIEW_W - 40 - w, y: (signIn ? (small() ? 180 : 150) : 150) + (small() ? 50 : 42), w, h };
+};
+
+function drawBountiesCard(ctx: CanvasRenderingContext2D, b: { x: number; y: number; w: number; h: number }, done: string, sel: boolean): void {
+  const size = grow(34, 14);
+  card(ctx, b.x, b.y, b.w, b.h, "", sel);
+  title(ctx, "BOUNTIES", b.x + 18, b.y + b.h / 2 + 12 + (size - 34) * 0.37, size, INK, "left");
+  label(ctx, done, b.x + b.w - 16, b.y + b.h / 2 + 9, grow(24, 11), PENCIL, "right", 800);
+  if (isNew("bounties")) drawNewSticker(ctx, b.x - 14, b.y + b.h / 2 - 4);
+}
 
 function drawFeedbackNote(ctx: CanvasRenderingContext2D, sel: boolean): void {
   const { x, y, w, h } = NOTE;
@@ -144,9 +158,7 @@ export class TitleScreen implements Screen {
   get items(): { id: Mode; name: string; desc: string }[] {
     return [
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
-      { id: "create", name: "NEW CHARACTER", desc: this.createNote || "Draw a new character" },
-      { id: "bounties", name: "BOUNTIES", desc: this.bountyNote },
-      { id: "library", name: "CHARACTERS", desc: "Yours, and everyone else's to save" },
+      { id: "library", name: "CHARACTERS", desc: this.createNote ? `Yours, everyone else's, and new ones: ${this.createNote}` : "Yours, everyone else's, and new ones" },
       { id: "maps", name: "MAPS", desc: "Draw a stage to fight on" },
       { id: "settings", name: "SETTINGS", desc: "Change settings" },
     ];
@@ -200,13 +212,18 @@ export class TitleScreen implements Screen {
       return null;
     }
     const n = this.items.length;
-    if (this.sel === SIGN_IN && !offerSignIn()) this.sel = 0;
+    if ((this.sel === SIGN_IN && !offerSignIn()) || (this.sel === BOUNTIES && !myBounties.board)) this.sel = 0;
     if (m.up) { this.sel = this.sel < 0 ? n - 1 : this.sel === 0 ? FEEDBACK : this.sel - 1; sfx.menuMove(); }
     if (m.down) { this.sel = this.sel < 0 ? 0 : (this.sel + 1) % n; sfx.menuMove(); }
-    if ((m.left || m.right) && this.sel < 0 && offerSignIn()) { this.sel = this.sel === FEEDBACK ? SIGN_IN : FEEDBACK; sfx.menuMove(); }
+    if ((m.left || m.right) && this.sel < 0) {
+      const top = [FEEDBACK, ...(myBounties.board ? [BOUNTIES] : []), ...(offerSignIn() ? [SIGN_IN] : [])];
+      const i = top.indexOf(this.sel);
+      this.sel = top[(i + (m.right ? 1 : top.length - 1)) % top.length];
+      sfx.menuMove();
+    }
     if (m.confirm || m.start) {
       if (this.sel === SIGN_IN) { sfx.menuConfirm(); return this.onSignIn(); }
-      return this.pick(this.sel === FEEDBACK ? "feedback" : this.items[this.sel].id);
+      return this.pick(this.sel === FEEDBACK ? "feedback" : this.sel === BOUNTIES ? "bounties" : this.items[this.sel].id);
     }
     return null;
   }
@@ -226,16 +243,8 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(x, y, w, h)) goTo(this.pick(it.id));
       card(ctx, x, y, w, h, "", i === this.sel);
       title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK);
-      // the character generator's word on the card itself, not only under it when it's picked: resting, or none left
-      const st = myLibrary.standing;
-      if (it.id === "create" && st && (st.wall || st.resting)) label(ctx, st.resting ? restWords(st.resting).tag : "none left", x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
-      const fresh = it.id === "library" ? "characters" : it.id === "bounties" || it.id === "maps" ? it.id : null;
+      const fresh = it.id === "library" ? "characters" : it.id === "maps" ? it.id : null;
       if (fresh && isNew(fresh)) drawNewSticker(ctx, x + w + 14, y + h / 2 - 4);
-      const bb = myBounties.board;
-      if (it.id === "bounties" && bb) {
-        label(ctx, `LV ${bb.level.level}`, x + 16, y + h - 12, grow(20, 10), PENCIL, "left", 800);
-        label(ctx, `${bb.cards.filter((c) => c.done).length}/${bb.cards.length}`, x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
-      }
     });
     // the brawl plays over the menu: fighters stand on the cards and the logo
     if (this.brawl) { this.brawl.update(dt); this.brawl.draw(ctx, dt); }
@@ -250,7 +259,14 @@ export class TitleScreen implements Screen {
     drawPlayerBadge(ctx, this.sel === SIGN_IN);
     const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn(), bonus: myLibrary.standing?.bonus ?? 0, madeMaps: myMadeMaps.maps?.length ?? 0 });
     if (live && !under && !tapped && status?.clicked) goTo(this.pick("bounties"));
-    const desc = this.sel === FEEDBACK ? "Ideas, bugs, anything: Ben reads these" : this.sel === SIGN_IN ? (crazyGames ? "Keep your characters with your CrazyGames account" : "Keep your characters on any device, with Discord or Google") : this.items[this.sel].desc;
+    const bb = myBounties.board;
+    if (bb) {
+      const b = bountiesBox(offerSignIn());
+      if (live && !under && hover(b.x, b.y, b.w, b.h)) { this.sel = BOUNTIES; document.body.style.cursor = "pointer"; }
+      if (live && !under && !tapped && clicked(b.x, b.y, b.w, b.h)) goTo(this.pick("bounties"));
+      drawBountiesCard(ctx, b, `${bb.cards.filter((c) => c.done).length}/${bb.cards.length}`, this.sel === BOUNTIES);
+    }
+    const desc = this.sel === FEEDBACK ? "Ideas, bugs, anything: Ben reads these" : this.sel === BOUNTIES ? this.bountyNote : this.sel === SIGN_IN ? (crazyGames ? "Keep your characters with your CrazyGames account" : "Keep your characters on any device, with Discord or Google") : this.items[this.sel].desc;
     // what the picked row does: on a touchscreen nothing is picked before it's tapped, and a small screen has no room
     if (keysInHand() && !small()) label(ctx, desc, VIEW_W / 2, this.rowRect(this.items.length).y + 30, 26, INK, "center");
     keyHint(ctx, "click, or arrows + Enter · gamepad: stick + A");
