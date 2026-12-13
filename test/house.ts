@@ -36,3 +36,14 @@ export function houseId(arg: string): HouseId {
   if (!h) throw new Error(`${arg} is not a house fighter (${HOUSE_ROSTER.map((x) => x.id).join(", ")})`);
   return h.id;
 }
+
+/** LAMPJACK with a 60-frame taunt, registered as `tauntjack`: what the character generator's second pass adds. */
+export async function loadTaunter(): Promise<FighterDef> {
+  const base = await loadExemplar();
+  const def: FighterDef = {
+    ...base, id: "tauntjack", sprite: { ...base.sprite, cells: { ...base.sprite.cells, taunt: base.sprite.cells.idle } },
+    moves: { ...base.moves, taunt: { id: "taunt", total: 60, hitboxes: [], poses: [{ frame: 0, pose: {} }, { frame: 30, pose: { sy: 1.1 } }, { frame: 60, pose: {} }], cell: "taunt" } },
+  };
+  registerFighter(def);
+  return def;
+}

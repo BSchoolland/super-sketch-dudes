@@ -96,6 +96,9 @@ function toBase64(s: string): string {
   return btoa(bin);
 }
 
+/** A fighter's own sound for one of its moves or one event; files live beside the bundle (/gen/<id>/<ver>/sfx/<slot>.<ext>). */
+export interface SoundCue { url: string; on: "start" | "hit"; gain: number }
+
 export interface GeneratedBundle {
   id: string;
   source: string;
@@ -103,6 +106,8 @@ export interface GeneratedBundle {
   description: string;
   /** The forge's study of it for the CPU (cpu-study.ts). */
   cpu?: CpuStudy;
+  /** Keyed by a move id the fighter defines (the taunt's too), "ko" (it's KO'd) or "win" (it wins the match). */
+  sounds?: Record<string, SoundCue>;
 }
 
 /** Builds and validates a FighterDef from a bundle. Throws with every problem listed, never a partial fighter. */
@@ -110,11 +115,22 @@ export async function buildGenerated(b: GeneratedBundle): Promise<FighterDef> {
   const make = await instantiateGenerated(b.source);
   let def: FighterDef;
   try { def = make(generatedApi); } catch (e) { throw new Error(`generated fighter factory threw: ${e instanceof Error ? e.message : String(e)}`); }
-  def = { ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu };
+  def = withoutStandInTaunt({ ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu, sounds: b.sounds });
   if (!def.rig) def.rig = { anims: {}, loops: {} };
   const problems = validateGenerated(def);
   if (problems.length) throw new Error(`generated fighter ${b.id} invalid:\n${problems.join("\n")}`);
   return def;
+}
+
+/**
+ * A taunt comes with its own drawing (the sheet's `taunt` cell, from the character generator's second pass). Fighters
+ * made before that carry a stand-in `taunt` move from the old exemplar, a bob on an attack cell: it isn't playable.
+ */
+function withoutStandInTaunt(def: FighterDef): FighterDef {
+  if (def.sprite.cells.taunt) return def;
+  const drop = (moves: Record<string, Move>): Record<string, Move> => Object.fromEntries(Object.entries(moves).filter(([id]) => id !== "taunt"));
+  const forms = def.forms && Object.fromEntries(Object.entries(def.forms).map(([name, o]) => [name, o?.moves ? { ...o, moves: drop(o.moves) } : o]));
+  return { ...def, moves: def.moves && drop(def.moves), ...(forms ? { forms } : {}) };
 }
 
 const STAT_RANGES: Record<string, [number, number]> = {

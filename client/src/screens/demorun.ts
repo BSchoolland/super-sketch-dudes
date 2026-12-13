@@ -8,7 +8,7 @@ import { profileOf } from "../../../shared/cpu-profile";
 import { C } from "../../../shared/config";
 
 export type Dir = "n" | "f" | "u" | "d";
-type Kind = "attack" | "smash" | "air" | "special";
+type Kind = "attack" | "smash" | "air" | "special" | "taunt";
 /** One button on the detail screen: which kind of move, and the directions the fighter has it in. */
 export interface DemoMove { name: string; kind: Kind; dirs: Dir[] }
 /**
@@ -83,13 +83,14 @@ const MOVE_ID: Record<Kind, Partial<Record<Dir, string>>> = {
   smash: { f: "fsmash", u: "usmash", d: "dsmash" },
   air: { n: "nair", f: "fair", u: "uair", d: "dair" },
   special: { n: "nspecial", f: "sspecial", u: "uspecial", d: "dspecial" },
+  taunt: { n: "taunt" },
 };
-const buttonOf = (kind: Kind): number => (kind === "special" ? B.SPECIAL : B.ATTACK);
+const buttonOf = (kind: Kind): number => (kind === "special" ? B.SPECIAL : kind === "taunt" ? B.TAUNT : B.ATTACK);
 const DIRS: Dir[] = ["n", "f", "u", "d"];
 const SPECIAL_NAME: Record<Dir, string> = { n: "SPECIAL", f: "SIDE+SPECIAL", u: "UP+SPECIAL", d: "DOWN+SPECIAL" };
 const harmful = (hb: { damage: number; grab?: boolean }): boolean => hb.damage > 0 || !!hb.grab;
 
-/** Every move the fighter actually has, as detail-screen buttons: its tilts, its smashes, its aerials, each special. */
+/** Every move the fighter actually has, as detail-screen buttons: its tilts, its smashes, its aerials, each special, its taunt. */
 export function demoMoves(def: FighterDef): DemoMove[] {
   const has = (kind: Kind) => DIRS.filter((d) => { const id = MOVE_ID[kind][d]; return id && def.moves[id]; });
   const out: DemoMove[] = [];
@@ -97,6 +98,7 @@ export function demoMoves(def: FighterDef): DemoMove[] {
   if (has("smash").length) out.push({ name: "SMASH", kind: "smash", dirs: has("smash") });
   if (has("air").length) out.push({ name: "AIR", kind: "air", dirs: has("air") });
   for (const d of has("special")) out.push({ name: SPECIAL_NAME[d], kind: "special", dirs: [d] });
+  if (has("taunt").length) out.push({ name: "TAUNT", kind: "taunt", dirs: ["n"] });
   return out;
 }
 
@@ -136,8 +138,12 @@ export function restScene(fighter: string, dummy: string | null): Scene {
   return { kind: "stand", x: YOU_X + (roster[fighter].stats.width + roster[dummy ?? fighter].stats.width) / 2 + 60 };
 }
 
+/** Where the dummy stands for a taunt: across the floor, the one it's aimed at. */
+const TAUNTED_X = 160;
+
 function* search(fighter: string, dummy: string | null, move: DemoMove, rep: Rep): Generator<void, Showing> {
   const idle = restScene(fighter, dummy);
+  if (move.kind === "taunt") return { rep, scene: { kind: "stand", x: TAUNTED_X }, hitAt: null };
   if (!dummy) return { rep, scene: idle, hitAt: null };
   const ghost = new DemoRun(fighter, dummy, move, rep, { kind: "stand", x: AWAY_X }, null, true);
   while (!ghost.done) { ghost.tick(); yield; }

@@ -5,6 +5,14 @@ import type { FighterDef } from "../../shared/types";
 import { cellForAnim } from "../../shared/gen/sprite";
 
 const defs = new Map<string, Promise<FighterDef>>();
+/**
+ * The bundle (its path: one version of the character) each registered fighter was built from. A character's versions
+ * share its id and the roster holds one, so loading another version replaces it, and what was loaded from the old one
+ * is forgotten.
+ */
+const builtFrom = new Map<string, string>();
+const idOf = new Map<string, string>();
+const versionOf = (url: string): string => new URL(url, location.href).pathname;
 
 /** Fetches a generated fighter bundle, builds and registers it (once per URL), without waiting for its images. */
 function fighterDef(url: string): Promise<FighterDef> {
@@ -14,9 +22,16 @@ function fighterDef(url: string): Promise<FighterDef> {
       const res = await fetch(url);
       if (!res.ok) throw new Error(`fighter bundle ${url}: HTTP ${res.status}`);
       const bundle = (await res.json()) as GeneratedBundle;
-      if (roster[bundle.id]?.sprite) return roster[bundle.id];
+      idOf.set(url, bundle.id);
+      const had = roster[bundle.id];
+      if (had?.sprite && builtFrom.get(bundle.id) === versionOf(url)) return had;
       const def = await buildGenerated(bundle);
+      if (had) {
+        forgetOtherVersions(bundle.id, url);
+        releaseSprite(had);
+      }
       registerFighter(def);
+      builtFrom.set(bundle.id, versionOf(url));
       return def;
     })();
     d.catch(() => defs.delete(url));
@@ -32,11 +47,20 @@ export async function loadGeneratedFighter(url: string): Promise<FighterDef> {
   return def;
 }
 
+function forgetOtherVersions(id: string, url: string): void {
+  for (const [u, of] of idOf) {
+    if (of !== id || versionOf(u) === versionOf(url)) continue;
+    loads.delete(u); portraits.delete(u); defs.delete(u); idOf.delete(u);
+  }
+}
+
 /** Forgets a loaded fighter: out of the roster, its images released, loaded from scratch next time. */
 export function unloadFighter(bundleUrl: string, id: string): void {
   loads.delete(bundleUrl);
   portraits.delete(bundleUrl);
   defs.delete(bundleUrl);
+  idOf.delete(bundleUrl);
+  builtFrom.delete(id);
   const def = roster[id];
   if (!def) return;
   releaseSprite(def);

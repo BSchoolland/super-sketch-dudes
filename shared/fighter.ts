@@ -258,6 +258,11 @@ function tryGroundActions(state: State, f: Fighter, def: FighterDef, input: Inpu
         return true;
       }
     }
+    // on the press only (never buffered), and not out of another move's end
+    if ((e.pressed & B.TAUNT) && def.moves.taunt && f.action !== "attack") {
+      startMove(state, f, "taunt");
+      return true;
+    }
   }
   return false;
 }

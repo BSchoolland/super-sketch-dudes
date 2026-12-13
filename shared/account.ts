@@ -68,6 +68,8 @@ export interface LibraryEntry {
   held?: boolean;
   /** It failed through no fault of the player: TRY AGAIN forges it once more without using up a forge of theirs. */
   retryable?: boolean;
+  /** The character is playable and the generator's second pass (its sounds and taunt) is still on it. */
+  polishing?: true;
 }
 
 /**
