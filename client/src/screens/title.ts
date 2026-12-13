@@ -230,7 +230,7 @@ export class TitleScreen implements Screen {
       const st = myLibrary.forge;
       if (it.id === "create" && st && (st.wall || st.resting)) label(ctx, st.resting ? restWords(st.resting).tag : "none left", x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
       const fresh = it.id === "library" ? "characters" : it.id === "bounties" || it.id === "maps" ? it.id : null;
-      if (fresh && isNew(fresh)) drawNewSticker(ctx, x + w - 20, y + 8);
+      if (fresh && isNew(fresh)) drawNewSticker(ctx, x + w + 14, y + h / 2 - 4);
       const bb = myBounties.board;
       if (it.id === "bounties" && bb) {
         label(ctx, `LV ${bb.level.level}`, x + 16, y + h - 12, grow(20, 10), PENCIL, "left", 800);
