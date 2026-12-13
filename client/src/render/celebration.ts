@@ -21,7 +21,7 @@ export interface CelebrationSpec {
   ring: string | null;
   /** The ring when the drawing has no colour in it (all ink). */
   inkOnly: string;
-  /** Whose win and taunt sounds play; null for none at all. */
+  /** Whose win sound plays; null for none at all. */
   voice: FighterDef | null;
 }
 
@@ -107,10 +107,6 @@ export class Celebration {
     // a fighter with no win clip of its own lands with a thud and stamps with the game's sting
     if (at(BEAT.land) && this.winClip === null) play((v) => S.land(v, true), { vary: 0 });
     if (at(BEAT.stamp) && this.winClip === null) play(S.go, { vary: 0 });
-    if (at(BEAT.pose) && this.drawn.some((d) => d.taunt?.src)) {
-      const taunt = sounds?.taunt, secs = taunt && cueSeconds(taunt);
-      if (secs && clip("taunt", BEAT.pose)) music.duck(clipPlan(secs, BEAT.pose, this.length).stop, 0.35);
-    }
   }
 
   /**

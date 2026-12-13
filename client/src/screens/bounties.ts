@@ -150,10 +150,17 @@ export class BountiesScreen implements Screen {
     card(ctx, x, y, w, h, INK, selected);
     // the text and its progress on the left, the reward on the right
     const tx = x + 28, room = w - 28 - 150;
-    title(ctx, c.text.toUpperCase(), tx, y + h * 0.44, 28, INK, "left", room);
+    // a long bounty takes two lines rather than shrinking to fit one
+    const text = c.text.toUpperCase();
+    ctx.font = `900 28px ${FONT}`;
+    if (ctx.measureText(text).width * 0.8 > room) {
+      const words = text.split(" "), half = Math.ceil(words.length / 2);
+      title(ctx, words.slice(0, half).join(" "), tx, y + h * 0.3, 24, INK, "left", room);
+      title(ctx, words.slice(half).join(" "), tx, y + h * 0.3 + 26, 24, INK, "left", room);
+    } else title(ctx, text, tx, y + h * 0.44, 28, INK, "left", room);
     const bar = Math.min(220, room - 70);
-    drawInkBar(ctx, tx, y + h * 0.62, bar, 14, c.progress / c.count, 20 + i);
-    label(ctx, `${c.progress} / ${c.count}`, tx + bar + 14, y + h * 0.62 + 13, grow(20, 11), selected ? INK : FADED, "left", 700);
+    drawInkBar(ctx, tx, y + h * 0.66, bar, 14, c.progress / c.count, 20 + i);
+    label(ctx, `${c.progress} / ${c.count}`, tx + bar + 14, y + h * 0.66 + 13, grow(20, 11), selected ? INK : FADED, "left", 700);
     drawReward(ctx, c.reward, x + w - 26, y + h / 2, 30 + i * 10);
     ctx.restore();
     if (c.done) tick(ctx, x + w - 60, y + h * 0.3, 60 + i);
