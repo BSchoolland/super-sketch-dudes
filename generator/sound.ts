@@ -2,16 +2,12 @@
 // the game's standard, and describing any audio as text (how loud it is over time, where it starts, how bright it is).
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { SOUND_EVENTS } from "../shared/gen/load";
 
 /** The level every fighter's sound is cut to (the game's 1.0 gain), in LUFS. */
 export const SOUND_LUFS = -16;
 const LUFS_SLACK = 1.5, MAX_TRUE_PEAK = -0.5, SILENT_LUFS = -45;
-const WHISPER_PYTHON = process.env.WHISPER_PYTHON ?? path.join(os.homedir(), ".local/share/whisper-venv/bin/python");
-const WORDS_PY = path.join(path.dirname(fileURLToPath(import.meta.url)), "tools", "words.py");
 const RATE = 16_000;
 
 function run(cmd: string, args: string[], opts: { input?: Buffer; maxBuffer?: number } = {}): { out: Buffer; err: string } {
@@ -40,16 +36,6 @@ function loudness(file: string, from?: number, to?: number): { lufs: number; tru
 }
 
 export interface SoundStats { seconds: number; lufs: number; truePeak: number; clipped: number; channels: number; codec: string; text: string }
-export interface Word { word: string; start: number; end: number }
-
-/** The words said in `file`, with their times, from Whisper. */
-export function words(file: string): Word[] {
-  if (!fs.existsSync(WHISPER_PYTHON)) throw new Error(`no faster-whisper interpreter at ${WHISPER_PYTHON}: set WHISPER_PYTHON`);
-  return JSON.parse(run(WHISPER_PYTHON, ["-I", WORDS_PY, path.resolve(file)]).out.toString()) as Word[];
-}
-
-export const wordsText = (ws: Word[], from = 0): string =>
-  ws.length ? `words: ${ws.map((w) => `${w.word} ${(w.start - from).toFixed(2)}-${(w.end - from).toFixed(2)}`).join(" · ")}` : "words: none (no speech heard)";
 
 const db = (x: number) => (x > 0 ? 20 * Math.log10(x) : -Infinity);
 const BARS = " ▁▂▃▄▅▆▇█";
@@ -155,7 +141,7 @@ export function fetchSound(url: string, rawDir: string, section?: string): strin
  * off both ends, levelled to SOUND_LUFS under a limiter, 96 kbps. Throws, leaving nothing, if the result is silent,
  * or clipped.
  */
-export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: number; to?: number; speed?: number; keepSilence?: boolean } = {}): SoundStats & { warning: string | null } {
+export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: number; to?: number; speed?: number; keepSilence?: boolean } = {}): SoundStats {
   if (!/^\w+$/.test(slot)) throw new Error(`slot ${slot}: a move id, or ${[...SOUND_EVENTS, "taunt"].join(", ")}`);
   fs.mkdirSync(sfxDir, { recursive: true });
   const tmp = path.join(sfxDir, `.${slot}.wav`), out = path.join(sfxDir, `${slot}.mp3`);
@@ -166,14 +152,6 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: 
     ...(o.keepSilence ? [] : [trim, "areverse", trim, "areverse"]),
     "afade=t=in:d=0.004", "areverse", "afade=t=in:d=0.02", "areverse",
   ];
-  let warning: string | null = null;
-  if (o.from !== undefined || o.to !== undefined) {
-    const from = o.from ?? 0, to = o.to ?? Infinity;
-    const said = words(src);
-    // Whisper's word times are good to about a tenth of a second
-    const lost = said.filter((w) => w.start < from - 0.1 || w.end > to + 0.1);
-    if (lost.length) warning = `WARNING: this cut drops words: ${lost.map((w) => `"${w.word}" ${w.start.toFixed(2)}-${w.end.toFixed(2)}`).join(", ")}. Keep it only if nothing that matters is in them; otherwise cut again keeping every word, or find another copy.\n${wordsText(said)}`;
-  }
   try {
     run("ffmpeg", ["-v", "error", "-y", ...range(o.from, o.to), "-i", src, "-af", filters.join(","), tmp]);
     const raw = look(tmp);
@@ -190,7 +168,7 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: 
     }
     const problems = soundProblems(slot, st!);
     if (problems.length) throw new Error(`${slot}.mp3 isn't usable: ${problems.join("; ")}\n${st!.text}`);
-    return { ...st!, warning };
+    return st!;
   } catch (e) {
     fs.rmSync(out, { force: true });
     throw e;
