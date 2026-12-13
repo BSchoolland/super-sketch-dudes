@@ -14,11 +14,11 @@ const ids = args.filter((a) => !a.startsWith("--"));
 const site = process.env.SITE, token = process.env.FORGE_TOKEN;
 if (!site || !token) throw new Error("SITE and FORGE_TOKEN must be set (~/.config/sketch-forge/env)");
 if ((!ids.length && !unpolished) || (forgeJob && ids.length !== 1)) { console.error("usage: npx tsx scripts/polish-queue.ts <fighterId>... [--again] [--forge-job <jobId>] | --unpolished"); process.exit(2); }
-const origin = new URL(site).origin;
+const origin = new URL(site).origin, api = `${site.replace(/\/$/, "")}/api`;
 const headers = { "x-forge-token": token, "content-type": "application/json" };
 
 if (unpolished) {
-  const res = await fetch(`${origin}/api/characters/everyone`, { headers });
+  const res = await fetch(`${api}/characters/everyone`, { headers });
   if (!res.ok) throw new Error(`GET /api/characters/everyone: HTTP ${res.status}`);
   const { characters } = (await res.json()) as { characters: { id: string; name: string; bundleUrl: string }[] };
   for (const c of characters) {
@@ -30,9 +30,9 @@ if (unpolished) {
 } else {
   let failed = 0;
   for (const id of ids) {
-    const res = await fetch(`${origin}/api/forge/polish/queue`, { method: "POST", headers, body: JSON.stringify({ fighterId: id, again, ...(forgeJob ? { forgeJob } : {}) }) });
+    const res = await fetch(`${api}/forge/polish/queue`, { method: "POST", headers, body: JSON.stringify({ fighterId: id, again, ...(forgeJob ? { forgeJob } : {}) }) });
     const body = await res.json();
-    if (res.ok) console.log(`${id}: queued (${body.job.id}${body.job.forgeJobId ? `, resumes ${body.job.forgeJobId}'s session if the worker has it` : ", a fresh session"})`);
+    if (res.ok) console.log(`${id}: queued (${body.job.id}${body.job.forgeJobId ? `, first pass ${body.job.forgeJobId}` : ", no first pass on record"})`);
     else { failed++; console.log(`${id}: NOT queued: ${body.error}`); }
   }
   process.exit(failed ? 1 : 0);
