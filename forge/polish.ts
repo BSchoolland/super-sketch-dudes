@@ -85,7 +85,10 @@ export async function runPolish(job: PolishJobSpec, live: string, dir: string, r
   const t0 = Date.now();
   const base = JSON.parse(fs.readFileSync(path.join(live, "bundle.json"), "utf8")) as GeneratedBundle;
   const worktreeOf = (id: string) => path.join(path.resolve(here, ".."), "..", "forge-worktrees", id);
-  const r = resumable(job.forgeJobId, runs, worktreeOf);
+  // POLISH_MODE=fresh never resumes: a resumed session re-reads the whole first pass every turn, which can cost more
+  const forced = process.env.POLISH_MODE ?? "auto";
+  if (forced !== "auto" && forced !== "fresh") throw new Error(`POLISH_MODE must be auto or fresh, not ${forced}`);
+  const r = forced === "fresh" ? { why: "POLISH_MODE=fresh" } : resumable(job.forgeJobId, runs, worktreeOf);
   const mode = "sessionId" in r ? "resumed" : "fresh";
   const resume = "sessionId" in r ? r.sessionId : undefined, why = "why" in r ? r.why : "";
   io.log(resume ? `resuming first-pass session ${resume}` : `FRESH SESSION (nothing to resume): ${why}`);

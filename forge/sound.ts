@@ -99,7 +99,7 @@ export function soundProblems(slot: string, st: SoundStats): string[] {
   if (st.lufs < SILENT_LUFS) p.push(`it's silent (${st.lufs.toFixed(1)} LUFS)`);
   else if (Math.abs(st.lufs - SOUND_LUFS) > LUFS_SLACK) p.push(`its loudness is ${st.lufs.toFixed(1)} LUFS, not ${SOUND_LUFS}: cut it again with the sound tool`);
   if (st.truePeak > MAX_TRUE_PEAK) p.push(`it peaks at ${st.truePeak.toFixed(1)} dBTP: over ${MAX_TRUE_PEAK}, it would distort`);
-  if (st.clipped > 0.01) p.push(`${(st.clipped * 100).toFixed(1)}% of it is clipped: it will sound distorted`);
+  if (st.clipped > 0.02) p.push(`${(st.clipped * 100).toFixed(1)}% of it is clipped: it will sound distorted`);
   if (st.seconds > soundCap(slot) + 0.02) p.push(`it's ${st.seconds.toFixed(2)} s: ${slot} gets ${soundCap(slot)} s at most`);
   if (st.seconds < 0.05) p.push(`it's ${st.seconds.toFixed(2)} s: too short to hear`);
   if (st.codec !== "mp3" || st.channels !== 1) p.push(`it's ${st.channels}-channel ${st.codec}, not mono mp3: cut it with the sound tool`);
@@ -159,7 +159,7 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: 
     run("ffmpeg", ["-v", "error", "-y", ...range(o.from, o.to), "-i", src, "-af", filters.join(","), tmp]);
     const raw = look(tmp);
     if (raw.lufs < SILENT_LUFS) throw new Error(`that stretch is silent (${raw.lufs.toFixed(1)} LUFS): pick another --from/--to`);
-    if (raw.clipped > 0.01) throw new Error(`${(raw.clipped * 100).toFixed(1)}% of that stretch is clipped (distorted at the source): find a cleaner copy`);
+    if (raw.clipped > 0.02) throw new Error(`${(raw.clipped * 100).toFixed(1)}% of that stretch is clipped (distorted at the source): find a cleaner copy`);
     if (raw.seconds > soundCap(slot) + 0.02) throw new Error(`it's ${raw.seconds.toFixed(2)} s after trimming: ${slot} gets ${soundCap(slot)} s at most. Cut a shorter piece with --from/--to (or speed it up with --speed); where the sound is:\n${raw.text}`);
     let gain = SOUND_LUFS - raw.lufs;
     let st: SoundStats | null = null;

@@ -63,7 +63,9 @@ sounds and a taunt, its gameplay untouched. The character plays meanwhile; its l
    `~/.claude/projects/<the worktree path, dashed>/<session>.jsonl` exists with that cwd; the worktree is recreated at the same
    path (`../forge-worktrees/<forgeJobId>`) and the session continues as a fork (`--resume … --fork-session`). Claude Code
    purges sessions after about a month, so a backfill mostly runs fresh: a new session told the name, tagline, description,
-   the player's words and where the fighter, cells and drawing are. The worker logs which, and why.
+   the player's words and where the fighter, cells and drawing are. The worker logs which, and why. `POLISH_MODE=fresh` on
+   the worker never resumes (a resumed session re-reads the whole first pass each turn: $5.80 against $0.81 fresh in the
+   first test).
 3. **Agent.** The work folder has the live fighter, its cells (with a cells.json rebuilt for them), the drawing and
    `base/bundle.json`. It draws the taunt with `taunt.ts` (the sheets' image backend, `FORGE_SHEET_BACKEND`), adds a `taunt`
    move, finds sounds with `sound.ts get/look/cut`, declares them in `sfx/sounds.json`, and runs `polish-deploy.ts`, which

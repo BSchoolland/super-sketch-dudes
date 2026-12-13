@@ -181,3 +181,29 @@ describe("the generator's second pass", () => {
     expect((await fetch(`http://127.0.0.1:${port}/api/forge/polish/queue`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fighterId: id }) })).status).toBe(401);
   });
 });
+
+describe("whether a second pass can resume the character's first-pass session", () => {
+  it("only when this machine still has the session, run in the same folder", async () => {
+    const { resumable, sessionFile } = await import("../forge/polish");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "sb-resume-"));
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, "claude");
+    const runs = path.join(root, "runs"), wt = (id: string) => path.join(root, "forge-worktrees", id);
+    try {
+      expect(resumable(null, runs, wt)).toEqual({ why: expect.stringMatching(/no first-pass job/) });
+      expect(resumable("abc", runs, wt)).toEqual({ why: expect.stringMatching(/no run folder/) });
+      fs.mkdirSync(path.join(runs, "abc"), { recursive: true });
+      fs.writeFileSync(path.join(runs, "abc", "report.json"), JSON.stringify({ sessionId: "s-1" }));
+      expect(resumable("abc", runs, wt)).toEqual({ why: expect.stringMatching(/session s-1 is gone/) });
+      const file = sessionFile(wt("abc"), "s-1");
+      expect(path.basename(path.dirname(file))).toBe(wt("abc").replace(/[^a-zA-Z0-9]/g, "-"));
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `{"type":"x"}\n{"type":"user","cwd":"/elsewhere"}\n`);
+      expect(resumable("abc", runs, wt)).toEqual({ why: expect.stringMatching(/ran in \/elsewhere/) });
+      fs.writeFileSync(file, `{"type":"x"}\n{"type":"user","cwd":${JSON.stringify(wt("abc"))}}\n`);
+      expect(resumable("abc", runs, wt)).toEqual({ sessionId: "s-1", cwd: wt("abc") });
+    } finally {
+      delete process.env.CLAUDE_CONFIG_DIR;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
