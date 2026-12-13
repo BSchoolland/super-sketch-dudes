@@ -3,18 +3,31 @@ import { FONT, inkPath } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { sfx } from "../audio/audio";
 import { claimWaiting, convertWaiting, myBounties, refreshBounties } from "../bounties";
-import type { BountyBoard, BountyCard, Waiting } from "../../../shared/bounties";
+import type { BountyBoard, BountyCard, Reward, Waiting } from "../../../shared/bounties";
 import { backButton, bg, button, card, goTo, grow, hover, keyHint, label, title, type Screen, INK } from "./ui";
-import { drawInkBar, drawLevelBadge, drawPencil, drawXpRing } from "./status";
+import { drawInkBar, drawLevelBadge, drawMapIcon, drawPencil, drawXpRing } from "./status";
+import { myLibrary } from "../fighters";
 
 const X = VIEW_W / 2 - 420, W = 840, Y0 = 270, BOTTOM = VIEW_H - 150, FADED = "rgba(41,39,34,0.8)";
 
+/** There's room for some of it now. */
+const claimable = (b: BountyBoard, w: Waiting): boolean => (w.draws > 0 && b.held < b.cap) || (w.maps > 0 && b.maps < b.mapCap);
+
 type Row = { kind: "waiting"; w: Waiting } | { kind: "bounty"; c: BountyCard };
 
-/** The reward, ending at `right`: a pencil for each drawing, and its XP under them. */
-function drawReward(ctx: CanvasRenderingContext2D, draws: number, xp: number, right: number, cy: number, seed: number): void {
-  if (!draws) return label(ctx, `+${xp} XP`, right, cy + 9, 26, INK, "right", 800);
-  for (let i = 0; i < draws; i++) drawPencil(ctx, right - 18 - i * 34, cy - 10, 38, seed + i * 5, 1.8);
+/** Icons for drawings and map generations, a pencil or a map each, from `x` toward the right; how wide they took. */
+function drawIcons(ctx: CanvasRenderingContext2D, draws: number, maps: number, x: number, cy: number, seed: number): number {
+  for (let i = 0; i < draws; i++) drawPencil(ctx, x + 17 + i * 34, cy, 38, seed + i * 5, 1.8);
+  for (let i = 0; i < maps; i++) drawMapIcon(ctx, x + draws * 34 + 24 + i * 46, cy, 38, seed + 40 + i * 5, 1.8);
+  return draws * 34 + maps * 46 + (maps ? 4 : 0);
+}
+
+/** The reward, ending at `right`: a pencil for each drawing, a map for each map generation, and its XP under them. */
+function drawReward(ctx: CanvasRenderingContext2D, r: Reward, right: number, cy: number, seed: number): void {
+  const draws = r.draws ?? 0, maps = r.maps ?? 0, xp = r.xp ?? 0;
+  if (!draws && !maps) return label(ctx, `+${xp} XP`, right, cy + 9, 26, INK, "right", 800);
+  const w = draws * 34 + maps * 46 + (maps ? 4 : 0);
+  drawIcons(ctx, draws, maps, right - w, cy - 10, seed);
   if (xp) label(ctx, `+${xp} XP`, right, cy + 30, 18, FADED, "right", 700);
 }
 
@@ -59,7 +72,7 @@ export class BountiesScreen implements Screen {
     if (m.down) { this.sel = (this.sel + 1) % n; sfx.menuMove(); }
     const row = rows[this.sel];
     if (row?.kind === "waiting") {
-      if (b.held >= b.cap) this.choice = 1;
+      if (!claimable(b, row.w)) this.choice = 1;
       else if (m.left || m.right) { this.choice = 1 - this.choice; sfx.menuMove(); }
       if (m.confirm) this.act(row.w, this.choice ? "convert" : "claim");
     }
@@ -86,7 +99,7 @@ export class BountiesScreen implements Screen {
     keyHint(ctx, "click, or up/down · Esc: back");
   }
 
-  /** The level and its XP bar on the left; the drawings held, out of the most, on the right. */
+  /** The level and its XP bar on the left; on the right the map generations, then the drawings, each out of the most they can hold. */
   private drawHeader(ctx: CanvasRenderingContext2D, b: BountyBoard): void {
     const cy = 205, lv = b.level;
     drawXpRing(ctx, X + 30, cy, 30, (lv.xp - lv.from) / (lv.to - lv.from));
@@ -94,38 +107,48 @@ export class BountiesScreen implements Screen {
     label(ctx, `LEVEL ${lv.level}`, X + 76, cy - 6, 28, INK, "left", 900);
     drawInkBar(ctx, X + 76, cy + 6, 260, 16, (lv.xp - lv.from) / (lv.to - lv.from), 5);
     label(ctx, `${lv.xp - lv.from} / ${lv.to - lv.from} XP`, X + 348, cy + 21, 18, FADED, "left", 700);
-    ctx.font = `700 26px ${FONT}`;
-    const capW = ctx.measureText(`/ ${b.cap}`).width;
-    ctx.font = `900 56px ${FONT}`;
-    const heldW = ctx.measureText(String(b.held)).width;
-    label(ctx, `/ ${b.cap}`, X + W, cy + 20, 26, FADED, "right", 700);
-    title(ctx, String(b.held), X + W - capW - 8, cy + 20, 56, INK, "right");
-    drawPencil(ctx, X + W - capW - heldW - 44, cy, 56, 9, 2.4);
+    /** "12 / 15" ending at `right`, the icon before it; where it starts. */
+    const held = (n: number, cap: number, right: number, icon: (x: number) => void): number => {
+      ctx.font = `700 26px ${FONT}`;
+      const capW = ctx.measureText(`/ ${cap}`).width;
+      ctx.font = `900 56px ${FONT}`;
+      const nW = ctx.measureText(String(n)).width;
+      label(ctx, `/ ${cap}`, right, cy + 20, 26, FADED, "right", 700);
+      title(ctx, String(n), right - capW - 8, cy + 20, 56, INK, "right");
+      icon(right - capW - nW - 44);
+      return right - capW - nW - 76;
+    };
+    const left = held(b.held, b.cap, X + W, (x) => drawPencil(ctx, x, cy, 56, 9, 2.4));
+    const bonus = myLibrary.forge?.bonus ?? 0;
+    if (bonus) label(ctx, `+${bonus} bonus`, X + W, cy + 46, 18, FADED, "right", 700);
+    held(b.maps, b.mapCap, left - 20, (x) => drawMapIcon(ctx, x - 6, cy, 50, 19, 2.4));
   }
 
   private drawBounty(ctx: CanvasRenderingContext2D, c: BountyCard, y: number, h: number, selected: boolean, i: number): void {
     ctx.save();
     if (c.done) ctx.globalAlpha = 0.45;
     card(ctx, X, y, W, h, INK, selected);
-    title(ctx, c.text.toUpperCase(), VIEW_W / 2, y + h * 0.44, 34, INK, "center", W - 320);
+    title(ctx, c.text.toUpperCase(), VIEW_W / 2, y + h * 0.44, 34, INK, "center", W - 380);
     drawInkBar(ctx, VIEW_W / 2 - 150, y + h * 0.62, 300, 14, c.progress / c.count, 20 + i);
     label(ctx, `${c.progress} / ${c.count}`, VIEW_W / 2 + 165, y + h * 0.62 + 13, grow(20, 11), selected ? INK : FADED, "left", 700);
-    drawReward(ctx, c.reward.draws ?? 0, c.reward.xp ?? 0, X + W - 30, y + h / 2, 30 + i * 10);
+    drawReward(ctx, c.reward, X + W - 30, y + h / 2, 30 + i * 10);
     ctx.restore();
     if (c.done) tick(ctx, X + 50, y + h / 2, 60 + i);
   }
 
   /** A reward that didn't fit: CLAIM it once there's room, or take its XP. */
   private drawWaiting(ctx: CanvasRenderingContext2D, b: BountyBoard, w: Waiting, y: number, h: number, selected: boolean, i: number): void {
-    const full = b.held >= b.cap;
+    const can = claimable(b, w);
     card(ctx, X, y, W, h, INK, selected);
-    for (let k = 0; k < w.draws; k++) drawPencil(ctx, X + 44 + k * 34, y + h / 2, 40, 90 + i + k * 5, 1.8);
-    title(ctx, w.from.toUpperCase(), X + 70 + w.draws * 34, y + h * 0.48, 32, INK, "left", W - 520);
-    label(ctx, full ? "you're full: draw one to claim" : "waiting", X + 70 + w.draws * 34, y + h * 0.82, grow(20, 11), selected ? INK : FADED, "left", 700);
+    const tx = X + 50 + drawIcons(ctx, w.draws, w.maps, X + 26, y + h / 2, 90 + i);
     const bw = 170, bh = Math.min(64, h - 24), by = y + (h - bh) / 2;
-    const claimX = X + W - 2 * bw - 40, xpX = X + W - bw - 20;
-    if (button(ctx, claimX, by, bw, bh, "CLAIM", { size: 26, disabled: full || this.busy, focused: selected && this.choice === 0 })) this.act(w, "claim");
-    if (button(ctx, xpX, by, bw, bh, `+${w.draws * b.xpPerDrawing} XP`, { size: 26, disabled: this.busy, focused: selected && this.choice === 1 })) this.act(w, "convert");
+    const claimX = X + W - 2 * bw - 40, xpX = X + W - bw - 20, room = claimX - tx - 16;
+    const big = Math.min(32, h * 0.36), small = Math.min(grow(20, 11), h * 0.26);
+    title(ctx, w.from.toUpperCase(), tx, y + h / 2 - 2, big, INK, "left", room);
+    const full = w.draws ? "you're full: draw one to claim" : "you're full: draw a map to claim";
+    label(ctx, can ? "waiting" : full, tx, y + h / 2 + small + 4, small, selected ? INK : FADED, "left", 700, room);
+    if (button(ctx, claimX, by, bw, bh, "CLAIM", { size: 26, disabled: !can || this.busy, focused: selected && this.choice === 0 })) this.act(w, "claim");
+    if (button(ctx, xpX, by, bw, bh, `+${w.draws * b.xpPerDrawing + w.maps * b.xpPerMap} XP`, { size: 26, disabled: this.busy, focused: selected && this.choice === 1 })) this.act(w, "convert");
   }
 
   private act(w: Waiting, what: "claim" | "convert"): void {

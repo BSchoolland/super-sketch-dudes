@@ -163,9 +163,9 @@ export class TitleScreen implements Screen {
   }
   private get bountyNote(): string {
     const b = myBounties.board;
-    if (!b) return "Play to earn new characters";
+    if (!b) return "Play to earn new characters and maps";
     const left = b.cards.filter((c) => !c.done).length;
-    return left ? `${left} left today: finish them to earn new characters` : "All done today: new ones at midnight";
+    return left ? `${left} left today: they earn new characters and maps` : "All done today: new ones at midnight";
   }
   brawl: MenuBrawl | null = null;
   /** What's new since this player last played, over the menu until they close it. */
@@ -247,7 +247,7 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(b.x, b.y, b.w, b.h)) { sfx.menuConfirm(); goTo(this.onSignIn()); }
     }
     drawPlayerBadge(ctx, this.sel === SIGN_IN);
-    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn() });
+    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn(), bonus: myLibrary.forge?.bonus ?? 0, madeMaps: myForgedMaps.maps?.length ?? 0 });
     if (live && !under && !tapped && status?.clicked) goTo(this.pick("bounties"));
     const desc = this.sel === FEEDBACK ? "Ideas, bugs, anything: Ben reads these" : this.sel === SIGN_IN ? (crazyGames ? "Keep your characters with your CrazyGames account" : "Keep your characters on any device, with Discord or Google") : this.items[this.sel].desc;
     // what the picked row does: on a touchscreen nothing is picked before it's tapped, and a small screen has no room

@@ -17,6 +17,12 @@ export async function refreshBounties(): Promise<void> {
   }
 }
 
+/** The player may send a map now: they hold a map generation, or don't need one. */
+export function canSendMap(): boolean {
+  const b = myBounties.board;
+  return !!b && (b.mapsUnlimited || b.maps > 0);
+}
+
 export function forgetBounties(): void {
   myBounties.board = null;
   myBounties.error = "";
