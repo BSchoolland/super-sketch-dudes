@@ -39,21 +39,11 @@ export type Mode = "battle" | "library" | "create" | "bounties" | "maps" | "sett
 const NOTE = { x: 36, y: 24, w: 290, h: 120 };
 /** `sel` for the FEEDBACK note in the top left, above the menu, and a guest's SIGN IN in the top right. */
 const FEEDBACK = -1, SIGN_IN = -2, BOUNTIES = -3;
-const signInBox = (): { x: number; y: number; w: number; h: number } => (small() ? { x: VIEW_W - 30 - 280, y: 24, w: 280, h: 110 } : { x: VIEW_W - 40 - 220, y: 30, w: 220, h: 76 });
+const signInBox = (): { x: number; y: number; w: number; h: number } => (small() ? { x: VIEW_W - 40 - 280, y: 24, w: 280, h: 110 } : { x: VIEW_W - 40 - 220, y: 30, w: 220, h: 76 });
 
-/** BOUNTIES, on the row of what the player holds (what they earn), to its left. */
-const bountiesBox = (left: number, cy: number): { x: number; y: number; w: number; h: number } => {
-  const w = small() ? 300 : 250, h = small() ? 96 : 70;
-  return { x: left - 24 - w, y: cy - h / 2, w, h };
-};
-
-function drawBountiesCard(ctx: CanvasRenderingContext2D, b: { x: number; y: number; w: number; h: number }, done: string, sel: boolean): void {
-  const size = grow(34, 14);
-  card(ctx, b.x, b.y, b.w, b.h, "", sel);
-  title(ctx, "BOUNTIES", b.x + 18, b.y + b.h / 2 + 12 + (size - 34) * 0.37, size, INK, "left");
-  label(ctx, done, b.x + b.w - 16, b.y + b.h / 2 + 9, grow(24, 11), PENCIL, "right", 800);
-  if (isNew("bounties")) drawNewSticker(ctx, b.x - 14, b.y + b.h / 2 - 4);
-}
+/** The corner's rows: who's playing on top, the BOUNTIES card under it, both this tall with right edges lined up. */
+const cornerH = (): number => (small() ? 110 : 76);
+const cornerTop = (): number => (small() ? 24 : 30);
 
 function drawFeedbackNote(ctx: CanvasRenderingContext2D, sel: boolean): void {
   const { x, y, w, h } = NOTE;
@@ -115,10 +105,20 @@ function drawPlayerBadge(ctx: CanvasRenderingContext2D, signInFocused: boolean):
     const b = signInBox(), size = grow(38, 15);
     card(ctx, b.x, b.y, b.w, b.h, "", signInFocused);
     title(ctx, "SIGN IN", b.x + b.w / 2, b.y + b.h / 2 + 14 + (size - 38) * 0.37, size, INK);
-    label(ctx, p.name, b.x - 18, b.y + b.h / 2 + 12, grow(28, 12), PENCIL, "right", 700);
+    const nameSize = grow(28, 12), cy = b.y + b.h / 2;
+    label(ctx, p.name, b.x - 18, cy + 12, nameSize, PENCIL, "right", 700);
+    const lv = myBounties.board?.level;
+    if (lv) {
+      ctx.save();
+      ctx.font = `700 ${nameSize}px ${FONT}`;
+      const rx = b.x - 18 - Math.min(ctx.measureText(p.name).width, 700) - 22 - 24;
+      ctx.restore();
+      drawXpRing(ctx, rx, cy, 24, (lv.xp - lv.from) / (lv.to - lv.from));
+      drawLevelBadge(ctx, rx, cy, 16, lv.level);
+    }
     return;
   }
-  const r = 30, cx = VIEW_W - 40 - r, cy = 30 + r;
+  const r = cornerH() * 0.4, cx = VIEW_W - 40 - r - 7, cy = cornerTop() + cornerH() / 2;
   drawAvatar(ctx, p, cx, cy, r);
   const lv = myBounties.board?.level;
   if (lv) {
@@ -257,15 +257,12 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(b.x, b.y, b.w, b.h)) { sfx.menuConfirm(); goTo(this.onSignIn()); }
     }
     drawPlayerBadge(ctx, this.sel === SIGN_IN);
-    const statusY = offerSignIn() ? (small() ? 180 : 150) : 150;
-    const status = drawStatus(ctx, VIEW_W - 40, statusY, dt, { level: offerSignIn(), bonus: myLibrary.standing?.bonus ?? 0, madeMaps: myMadeMaps.maps?.length ?? 0 });
-    if (live && !under && !tapped && status?.clicked) goTo(this.pick("bounties"));
-    const bb = myBounties.board;
-    if (bb && status) {
-      const b = bountiesBox(status.left, statusY);
-      if (live && !under && hover(b.x, b.y, b.w, b.h)) { this.sel = BOUNTIES; document.body.style.cursor = "pointer"; }
-      if (live && !under && !tapped && clicked(b.x, b.y, b.w, b.h)) goTo(this.pick("bounties"));
-      drawBountiesCard(ctx, b, `${bb.cards.filter((c) => c.done).length}/${bb.cards.length}`, this.sel === BOUNTIES);
+    const h = cornerH();
+    const status = drawStatus(ctx, VIEW_W - 40, cornerTop() + h + (small() ? 20 : 16) + h / 2, h, dt, this.sel === BOUNTIES, { bonus: myLibrary.standing?.bonus ?? 0, madeMaps: myMadeMaps.maps?.length ?? 0 });
+    if (status) {
+      if (live && !under && hover(status.box.x, status.box.y, status.box.w, status.box.h)) this.sel = BOUNTIES;
+      if (live && !under && !tapped && status.clicked) goTo(this.pick("bounties"));
+      if (isNew("bounties")) drawNewSticker(ctx, status.box.x - 14, status.box.y + status.box.h / 2 - 4);
     }
     const desc = this.sel === FEEDBACK ? "Ideas, bugs, anything: Ben reads these" : this.sel === BOUNTIES ? this.bountyNote : this.sel === SIGN_IN ? (crazyGames ? "Keep your characters with your CrazyGames account" : "Keep your characters on any device, with Discord or Google") : this.items[this.sel].desc;
     // what the picked row does: on a touchscreen nothing is picked before it's tapped, and a small screen has no room

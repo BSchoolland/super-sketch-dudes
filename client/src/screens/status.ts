@@ -1,7 +1,7 @@
-import { FONT, hatch, inkArc, inkPath, PAPER } from "../render/paper";
+import { FONT, hatch, inkArc, inkLine, inkPath, PAPER, PENCIL } from "../render/paper";
 import { myBounties } from "../bounties";
 import type { BountyBoard } from "../../../shared/bounties";
-import { clicked, hover, INK, label, title } from "./ui";
+import { card, clicked, hover, INK, label, title } from "./ui";
 
 /** A pencil in ink, point down-left, `size` long, centered on x, y. */
 export function drawPencil(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, seed = 0, width = 2): void {
@@ -99,12 +99,11 @@ export function drawMapBalance(ctx: CanvasRenderingContext2D, x: number, cy: num
 let shownHeld = -1, bump = 0;
 
 /**
- * What the player holds: a pencil and the drawings (bonus characters with them), and, once they matter, a map and
- * the map generations, right-aligned to `right` and centered on `cy`; with `level`, the level badge in its XP ring
- * beside them (for a guest, who has no avatar to wear it). Rewards waiting on BOUNTIES are a numbered dot on their
- * icon. A click on it is `clicked`; `left` is where it starts.
+ * The BOUNTIES card in the corner: what the player holds (a pencil and the drawings, bonus characters with them, and
+ * once they matter a map and the map generations) and today's bounties done, in one card whose right edge is `right`,
+ * `h` tall, centered on `cy`. Rewards waiting are a numbered dot on their icon. A click on it is `clicked`.
  */
-export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: number, dt: number, opts: { level?: boolean; bonus?: number; madeMaps?: number } = {}): { clicked: boolean; left: number } | null {
+export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: number, h: number, dt: number, selected: boolean, opts: { bonus?: number; madeMaps?: number } = {}): { clicked: boolean; box: { x: number; y: number; w: number; h: number } } | null {
   const b = myBounties.board;
   if (!b) return null;
   const drawings = b.held + (opts.bonus ?? 0);
@@ -112,37 +111,39 @@ export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: num
   shownHeld = drawings;
   bump = Math.max(0, bump - dt * 2.5);
   const k = 1 + Math.sin(bump * Math.PI) * 0.25;
-  let x = right;
-  if (opts.level) {
-    drawXpRing(ctx, x - 26, cy, 24, (b.level.xp - b.level.from) / (b.level.to - b.level.from));
-    drawLevelBadge(ctx, x - 26, cy, 16, b.level.level);
-    x -= 70;
-  }
-  const number = (text: string): number => {
+  const size = Math.round(h * 0.6), head = Math.round(h * 0.46), note = Math.round(h * 0.34), pad = h * 0.3, icon = h * 0.66;
+  const measure = (text: string, px: number, weight = 900): number => {
     ctx.save();
-    ctx.font = `900 46px ${FONT}`;
+    ctx.font = `${weight} ${px}px ${FONT}`;
     const w = ctx.measureText(text).width;
     ctx.restore();
-    title(ctx, text, x, cy + 16, 46, INK, "right");
     return w;
   };
-  let nw = number(String(drawings));
-  ctx.save();
-  ctx.translate(x - nw - 30, cy);
-  ctx.scale(k, k);
-  drawPencil(ctx, 0, 0, 48, 5, 2.2);
-  ctx.restore();
-  const draws = b.waiting.reduce((n, w) => n + w.draws, 0);
-  if (draws) waitingDot(ctx, x - nw - 8, cy - 24, draws);
-  x -= nw + 74;
-  if (showsMaps(b, opts.madeMaps ?? 0)) {
-    nw = number(countText(b.maps, b.mapsUnlimited));
-    drawMapIcon(ctx, x - nw - 30, cy, 44, 21, 2.2);
-    const maps = b.waiting.reduce((n, w) => n + w.maps, 0);
-    if (maps) waitingDot(ctx, x - nw - 8, cy - 24, maps);
-    x -= nw + 74;
-  }
-  const box = { x: x + 14, y: cy - 32, w: right - x - 14, h: 64 };
-  if (hover(box.x, box.y, box.w, box.h)) document.body.style.cursor = "pointer";
-  return { clicked: clicked(box.x, box.y, box.w, box.h), left: box.x };
+  const items: { icon: "pencil" | "map"; text: string; waiting: number }[] = [
+    { icon: "pencil", text: String(drawings), waiting: b.waiting.reduce((n, w) => n + w.draws, 0) },
+  ];
+  if (showsMaps(b, opts.madeMaps ?? 0)) items.push({ icon: "map", text: countText(b.maps, b.mapsUnlimited), waiting: b.waiting.reduce((n, w) => n + w.maps, 0) });
+  const done = `${b.cards.filter((c) => c.done).length}/${b.cards.length}`;
+  const itemW = items.map((it) => icon + 10 + measure(it.text, size));
+  const word = measure("BOUNTIES", head, 700) + 12 + measure(done, note, 800);
+  const w = pad + itemW.reduce((a, n) => a + n + pad, 0) + pad * 0.6 + word + pad;
+  const box = { x: right - w, y: cy - h / 2, w, h };
+  const over = hover(box.x, box.y, box.w, box.h);
+  card(ctx, box.x, box.y, box.w, box.h, "", selected || over);
+  let x = box.x + pad;
+  items.forEach((it, i) => {
+    ctx.save();
+    ctx.translate(x + icon / 2, cy);
+    if (it.icon === "pencil") { ctx.scale(k, k); drawPencil(ctx, 0, 0, icon, 5, 2.2); } else drawMapIcon(ctx, 0, 0, icon * 0.92, 21, 2.2);
+    ctx.restore();
+    title(ctx, it.text, x + icon + 10, cy + size * 0.35, size, INK, "left");
+    if (it.waiting) waitingDot(ctx, x + icon * 0.95, cy - h * 0.34, it.waiting);
+    x += itemW[i] + pad;
+  });
+  inkLine(ctx, x - pad * 0.5, cy - h * 0.3, x - pad * 0.5, cy + h * 0.3, INK, 1.4);
+  x += pad * 0.1;
+  title(ctx, "BOUNTIES", x, cy + head * 0.36, head, INK, "left");
+  label(ctx, done, box.x + box.w - pad, cy + note * 0.36, note, PENCIL, "right", 800);
+  if (over) document.body.style.cursor = "pointer";
+  return { clicked: clicked(box.x, box.y, box.w, box.h), box };
 }
