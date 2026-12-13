@@ -4,8 +4,8 @@
 //   npx tsx generator/tools/sound.ts get <url> <rawDir> [--section 12-15.5]   download into a new folder of its own under rawDir
 //   npx tsx generator/tools/sound.ts look <file> [--from s] [--to s]           describe any audio file, or a stretch of it
 //   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--from s] [--to s] [--speed 1.3] [--keep-silence]
-//       -> <sfxDir>/<slot>.mp3: mono, trimmed, levelled to -16 LUFS, 96 kbps; refused if it drops a word, or comes out
-//          silent, clipped or too long (moves 4 s, ko, win and taunt 6 s)
+//       -> <sfxDir>/<slot>.mp3: mono, trimmed, levelled to -16 LUFS, 96 kbps; warns if it drops a word; refused if it comes
+//          out silent, clipped or too long (moves 4 s, ko, win and taunt 6 s)
 //   npx tsx generator/tools/sound.ts check <sfxDir>                            every finished sound, against what the game takes
 import fs from "node:fs";
 import path from "node:path";
@@ -35,7 +35,7 @@ try {
     if (!src || !sfx || !slot) usage();
     const st = cutSound(src, sfx, slot, { from, to, speed, keepSilence });
     const out = path.join(sfx, `${slot}.mp3`);
-    console.log(`ready -> ${out}\n${st.text}\n${wordsText(words(out))}`);
+    console.log(`ready -> ${out}\n${st.text}\n${wordsText(words(out))}${st.warning ? `\n${st.warning}` : ""}`);
   } else if (cmd === "check") {
     if (!args[0]) usage();
     let bad = 0;

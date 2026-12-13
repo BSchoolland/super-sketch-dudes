@@ -158,7 +158,7 @@ export function fetchSound(url: string, rawDir: string, section?: string): strin
  * off both ends, levelled to SOUND_LUFS under a limiter, 96 kbps. Throws, leaving nothing, if the result is silent,
  * clipped or too long for the slot.
  */
-export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: number; to?: number; speed?: number; keepSilence?: boolean } = {}): SoundStats {
+export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: number; to?: number; speed?: number; keepSilence?: boolean } = {}): SoundStats & { warning: string | null } {
   if (!/^\w+$/.test(slot)) throw new Error(`slot ${slot}: a move id, or ${[...SOUND_EVENTS, "taunt"].join(", ")}`);
   fs.mkdirSync(sfxDir, { recursive: true });
   const tmp = path.join(sfxDir, `.${slot}.wav`), out = path.join(sfxDir, `${slot}.mp3`);
@@ -169,12 +169,13 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: 
     ...(o.keepSilence ? [] : [trim, "areverse", trim, "areverse"]),
     "afade=t=in:d=0.004", "areverse", "afade=t=in:d=0.02", "areverse",
   ];
+  let warning: string | null = null;
   if (o.from !== undefined || o.to !== undefined) {
     const from = o.from ?? 0, to = o.to ?? Infinity;
     const said = words(src);
     // Whisper's word times are good to about a tenth of a second
     const lost = said.filter((w) => w.start < from - 0.1 || w.end > to + 0.1);
-    if (lost.length) throw new Error(`that cut drops words: ${lost.map((w) => `"${w.word}" ${w.start.toFixed(2)}-${w.end.toFixed(2)}`).join(", ")}. Never cut into what's said: keep every word (only trim silence and noise around them), or find another copy of the sound.\n${wordsText(said)}`);
+    if (lost.length) warning = `WARNING: this cut drops words: ${lost.map((w) => `"${w.word}" ${w.start.toFixed(2)}-${w.end.toFixed(2)}`).join(", ")}. Keep it only if nothing that matters is in them; otherwise cut again keeping every word, or find another copy.\n${wordsText(said)}`;
   }
   try {
     run("ffmpeg", ["-v", "error", "-y", ...range(o.from, o.to), "-i", src, "-af", filters.join(","), tmp]);
@@ -193,7 +194,7 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: 
     }
     const problems = soundProblems(slot, st!);
     if (problems.length) throw new Error(`${slot}.mp3 isn't usable: ${problems.join("; ")}\n${st!.text}`);
-    return st!;
+    return { ...st!, warning };
   } catch (e) {
     fs.rmSync(out, { force: true });
     throw e;
