@@ -1,8 +1,8 @@
-// Walks the account game in real browsers against a local server + scripts/fake-forge.mjs:
-// sign-in, NEW CHARACTER (draw, DONE, forged), MY CHARACTERS, BATTLE: VS BOTS, then a public lobby
+// Walks the account game in real browsers against a local server + scripts/fake-generator.mjs:
+// sign-in, NEW CHARACTER (draw, DONE, made), MY CHARACTERS, BATTLE: VS BOTS, then a public lobby
 // found through JOIN ROOM and QUICK MATCH by two signed-in players. Screenshots into shots/library/.
 //   node scripts/libraryshots.mjs [base=http://localhost:5178/] [out=shots/library]
-// Server: PORT=3012 DEV_LOGIN=1 FORGE_TOKEN=devtoken npx tsx server/index.ts, plus scripts/fake-forge.mjs
+// Server: PORT=3012 DEV_LOGIN=1 GENERATOR_TOKEN=devtoken npx tsx server/index.ts, plus scripts/fake-generator.mjs
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 import { down as btnDown, up as btnUp, press as btnPress } from "./lib/keys.mjs";
@@ -46,7 +46,7 @@ const menu = (i) => [960, 350 + i * 96 + 44];
 // BATTLE's rows: QUICK MATCH, CREATE LOBBY, JOIN ROOM, VS BOTS
 const battle = (i) => [960, 220 + i * 170 + 65];
 
-/** NEW CHARACTER from the title: a stick figure with a red hat, DONE, and wait for the fake forge. */
+/** NEW CHARACTER from the title: a stick figure with a red hat, DONE, and wait for the fake generator. */
 async function createCharacter(page, prefix) {
   await tap(page, ...menu(2));
   await onScreen(page, "CreateScreen");
@@ -63,11 +63,11 @@ async function createCharacter(page, prefix) {
   await page.fill("#overlay textarea", "a stick guy with a red hat. he kicks and his hat is a boomerang.");
   if (prefix) await shot(page, `${prefix}-describe`);
   await tap(page, 960 + 200, 760 + 55);
-  // CREATE lands in MY CHARACTERS, the new character forging in the grid
+  // CREATE lands in MY CHARACTERS, the new character being made in the grid
   await onScreen(page, "LibraryScreen");
-  if (prefix) { await page.waitForTimeout(700); await shot(page, `${prefix}-forging`); }
-  await until(page, "forged", () => (window.sketchbattle.screen.entries ?? []).length > 0 && window.sketchbattle.screen.entries.every((e) => e.status === "ready"), null, Number(process.env.FORGE_MS ?? 40000));
-  if (prefix) await shot(page, `${prefix}-forged`);
+  if (prefix) { await page.waitForTimeout(700); await shot(page, `${prefix}-generating`); }
+  await until(page, "made", () => (window.sketchbattle.screen.entries ?? []).length > 0 && window.sketchbattle.screen.entries.every((e) => e.status === "ready"), null, Number(process.env.GENERATION_MS ?? 40000));
+  if (prefix) await shot(page, `${prefix}-made`);
 }
 
 async function playFor(page, ms) {
@@ -84,7 +84,7 @@ const door = await open("door");
 await shot(door, "00-sign-in");
 await door.context().close();
 
-// Ann: title, the creator, the forge
+// Ann: title, the creator, the character generator
 const a = await open("ann", "?dev=Ann");
 await onScreen(a, "TitleScreen");
 await a.waitForTimeout(1500);

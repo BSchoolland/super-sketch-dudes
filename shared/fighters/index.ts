@@ -1,6 +1,6 @@
 import type { FighterDef, FighterId } from "../types";
 
-/** Every fighter is a forged drawing; the roster holds the ones loaded so far. */
+/** Every fighter is a drawing the character generator made; the roster holds the ones loaded so far. */
 export const roster: Record<FighterId, FighterDef> = {};
 /** Every registered fighter in registration order. Mutated by registerFighter. */
 export const rosterList: FighterDef[] = [];

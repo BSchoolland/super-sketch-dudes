@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { admit, DAY_MS, DEFAULT_BUDGET, ipKeyOf, parseBudget, parseStaff, restingOf, retireFields, standing as standingIn, WEEK_MS, weekOf, type BudgetJob, type ForgeBudget } from "../server/budget";
-import type { WorkerState } from "../server/forge-watch";
+import { admit, DAY_MS, DEFAULT_BUDGET, ipKeyOf, parseBudget, parseStaff, restingOf, retireFields, standing as standingIn, WEEK_MS, weekOf, type BudgetJob, type GeneratorBudget } from "../server/budget";
+import type { WorkerState } from "../server/worker-watch";
 import type { BonusGrant } from "../server/bonus";
 
 const ANCHOR = "2026-11-06T19:00:00Z";
 const A = Date.parse(ANCHOR);
 const H = 3_600_000;
-const budget = (over: Partial<ForgeBudget> = {}): ForgeBudget => ({ ...DEFAULT_BUDGET, weekStartsAt: ANCHOR, perWeek: 5, waitingPerPlayer: 1, guest: { perIpPerDay: 2 }, ...over });
+const budget = (over: Partial<GeneratorBudget> = {}): GeneratorBudget => ({ ...DEFAULT_BUDGET, weekStartsAt: ANCHOR, perWeek: 5, waitingPerPlayer: 1, guest: { perIpPerDay: 2 }, ...over });
 const job = (owner: string, createdAt: number, over: Partial<BudgetJob> = {}): BudgetJob => ({ owner, status: "done", createdAt, claims: [createdAt + 60_000], allowance: "player", ipKey: null, ...over });
 const who = (id: string) => ({ id, name: "Fixture", avatar: null });
 const none = new Set<string>();
@@ -16,9 +16,9 @@ const UP: WorkerState = { offline: null, unavailable: null };
 const dayAt = (t: number) => { const start = A + Math.floor((t - A) / DAY_MS) * DAY_MS; return { start, end: start + DAY_MS }; };
 const noGrants = new Map<string, BonusGrant>();
 /** Where they stand holding `held` drawings (one, unless said). */
-const standing = (p: ReturnType<typeof who>, ip: string, jobs: readonly BudgetJob[], now: number, worker: WorkerState, b?: ForgeBudget, s?: ReadonlySet<string>, held = 1, g = noGrants) => standingIn(p, ip, jobs, now, worker, held, dayAt(now), b, s, g);
+const standing = (p: ReturnType<typeof who>, ip: string, jobs: readonly BudgetJob[], now: number, worker: WorkerState, b?: GeneratorBudget, s?: ReadonlySet<string>, held = 1, g = noGrants) => standingIn(p, ip, jobs, now, worker, held, dayAt(now), b, s, g);
 
-describe("the forge week", () => {
+describe("the character generator week", () => {
   it("runs 7 days from the anchor, before it as well as after", () => {
     expect(weekOf(ANCHOR, A)).toEqual({ start: A, end: A + WEEK_MS });
     expect(weekOf(ANCHOR, A - 1)).toEqual({ start: A - WEEK_MS, end: A });
@@ -49,9 +49,9 @@ describe("the forge week", () => {
   });
 
   it("rests while the kill switch is on, with the reason, whatever is left", () => {
-    expect(restingOf([], A, UP, budget({ paused: "fixing the forge" }))).toEqual({ kind: "paused", reason: "fixing the forge" });
-    const st = standing(who("dev-a"), "1.1.1.1", [], A, UP, budget({ paused: "fixing the forge" }), none);
-    expect(st.resting).toEqual({ kind: "paused", reason: "fixing the forge" });
+    expect(restingOf([], A, UP, budget({ paused: "fixing the character generator" }))).toEqual({ kind: "paused", reason: "fixing the character generator" });
+    const st = standing(who("dev-a"), "1.1.1.1", [], A, UP, budget({ paused: "fixing the character generator" }), none);
+    expect(st.resting).toEqual({ kind: "paused", reason: "fixing the character generator" });
     expect(st.wall).toBeNull();
   });
 });
@@ -77,7 +77,7 @@ describe("a player's drawings", () => {
     expect(standing(who("dev-a"), "", spent, A + 2 * H, UP, budget({ perWeek: 50 }), none, 0, grants)).toMatchObject({ bonus: 0, wall: "empty" });
   });
 
-  it("while the forge rests, lets each player leave so many drawings waiting", () => {
+  it("while the character generator rests, lets each player leave so many drawings waiting", () => {
     const spent = [0, 1, 2, 3, 4].map((i) => job("dev-x", A + i * H - 2 * DAY_MS, { claims: [A + i * H] }));
     const st = standing(who("dev-a"), "", spent, A + 6 * H, UP, budget(), none);
     expect(st).toMatchObject({ wall: null, waiting: 0, resting: { until: A + WEEK_MS } });
@@ -125,7 +125,7 @@ describe("the budget file", () => {
       [{ ...DEFAULT_BUDGET, perweek: 3 }, /unknown field "perweek"/],
       [(({ waitingPerPlayer: _, ...rest }) => rest)(DEFAULT_BUDGET), /waitingPerPlayer.*missing/],
     ];
-    for (const [raw, why] of bad) expect(() => parseBudget(raw, "forge-budget.json")).toThrow(why);
+    for (const [raw, why] of bad) expect(() => parseBudget(raw, "generator-budget.json")).toThrow(why);
     expect(() => parseBudget(retireFields({ ...DEFAULT_BUDGET, guest: { perIpPerDay: 3, often: 1 } }).raw, "f")).toThrow(/unknown field "guest.often"/);
     expect(() => parseStaff({ ids: [] }, "staff.json")).toThrow(/array/);
     expect(parseStaff(["a", "b"], "staff.json")).toEqual(new Set(["a", "b"]));

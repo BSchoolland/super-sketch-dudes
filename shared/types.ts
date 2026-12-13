@@ -263,7 +263,7 @@ export interface FighterDef {
   looks?: Record<string, Look>;
   /** Render-only move drawings, named by a move's `draw`. The argument is the client's DrawKit (client/src/render/brush.ts). */
   draws?: Record<string, (g: any) => void>;
-  /** What the forge measured about playing it, for the CPU (see cpu-study.ts). */
+  /** What the character generator measured about playing it, for the CPU (see cpu-study.ts). */
   cpu?: CpuStudy;
   /** Its own sounds, from its bundle (GeneratedBundle.sounds): presentation only, the sim never reads them. */
   sounds?: Record<string, SoundCue>;

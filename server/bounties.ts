@@ -8,14 +8,14 @@ import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, DAILY_GIFT, DRAWING_CAP, LEVELS,
 import { findCharacter, starterIds } from "./library";
 import { playerOf } from "./auth";
 import { staffIds } from "./budget";
-import { hasReadyMap, isReadyMap } from "./map-forge";
+import { hasReadyMap, isReadyMap } from "./map-jobs";
 
 /**
  * Each player's drawings, map generations, bounties and XP. The first look each day gives the day's gift and deals
  * bounties from the pool; the matches their client reports (and the characters they save) move bounties and XP
  * along; rewards and levels add drawings and map generations, each up to its cap, and what doesn't fit waits to be
  * claimed or turned into XP (at the day's end, by itself). Drawings are spent through server/budget.ts, map
- * generations by server/map-forge.ts. Kept in <data>/bounties.json; every gift, deal, completion, level-up, claim,
+ * generations by server/map-jobs.ts. Kept in <data>/bounties.json; every gift, deal, completion, level-up, claim,
  * conversion and spend is a line in <data>/bounties.jsonl.
  */
 

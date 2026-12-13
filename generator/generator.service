@@ -1,0 +1,20 @@
+# systemd --user unit for the generator worker.
+# It runs from its own worktree on the live site's build, ~/Projects/sketch-battle-forge-live (generator/live/update.sh moves it).
+# Install: generator/live/migrate-host.sh (or cp it to ~/.config/systemd/user/sketch-generator.service,
+#          then systemctl --user daemon-reload && systemctl --user enable --now sketch-generator)
+# Logs:    journalctl --user -u sketch-generator -f
+[Unit]
+Description=SKETCH BATTLE generator worker
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/Projects/sketch-battle-forge-live
+EnvironmentFile=%h/.config/sketch-generator/env
+Environment=PATH=%h/.local/share/mise/installs/node/26/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/mise/installs/node/26/bin/npx tsx generator/worker.ts
+Restart=always
+RestartSec=5
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

@@ -5,9 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { attachAuth } from "../server/auth";
-import { attachForge } from "../server/forge";
+import { attachCharacterJobs } from "../server/character-jobs";
 import { attachCharacters } from "../server/characters";
-import { attachMapForge } from "../server/map-forge";
+import { attachMapJobs } from "../server/map-jobs";
 import { attachBounties, loadBounties } from "../server/bounties";
 import { initLibrary } from "../server/library";
 import { initEvents } from "../server/events";
@@ -28,7 +28,7 @@ describe("the first start over live data", () => {
   let server: http.Server, port: number, dataDir: string;
   const logs: string[] = [];
   const api = (p: string, init?: RequestInit & { as?: string; token?: boolean }) => fetch(`http://127.0.0.1:${port}/api${p}`, {
-    ...init, headers: { "content-type": "application/json", ...(init?.token ? { "x-forge-token": TOKEN } : {}), ...(init?.as ? { "x-session": init.as } : {}) },
+    ...init, headers: { "content-type": "application/json", ...(init?.token ? { "x-generator-token": TOKEN } : {}), ...(init?.as ? { "x-session": init.as } : {}) },
   });
   const json = async (p: string, as: string) => (await api(p, { as })).json();
 
@@ -38,7 +38,7 @@ describe("the first start over live data", () => {
     vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { logs.push(a.join(" ")); });
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-live-"));
     const write = (f: string, v: unknown) => fs.writeFileSync(path.join(dataDir, f), JSON.stringify(v, null, 2));
-    write("forge-budget.json", LIVE_BUDGET);
+    write("generator-budget.json", LIVE_BUDGET);
     write("staff.json", [BEN]);
     write("allowance-resets.json", { [BEN]: A - 3_600_000 });
     write("map-makers.json", [BEN]);
@@ -48,7 +48,7 @@ describe("the first start over live data", () => {
       ["s-ben", { player: { id: BEN, name: "Ben", avatar: null }, at: A }],
     ]);
     // Ann's drawing from this morning, still in line
-    write("forge-jobs.json", [{
+    write("character-jobs.json", [{
       id: "aaaaaaaaaaaa", fighterId: "gen-ann-1", owner: ANN, playerName: "Ann", drawingPath: path.join(dataDir, "gen", "drawings", "gen-ann-1.png"),
       status: "queued", stage: "waiting in line", stageAt: A - 7_200_000, error: null, claimedAt: 0, attempts: 0, claims: [], allowance: "player",
       ipKey: null, blocked: false, retries: 0, origin: "creator", hint: null, public: true, createdAt: A - 7_200_000, moderation: null, result: null,
@@ -64,10 +64,10 @@ describe("the first start over live data", () => {
     initEvents(dataDir);
     loadBounties(dataDir, { devLogin: false });
     attachAuth(router, { dataDir, devLogin: false, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-    attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
+    attachCharacterJobs(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
     attachCharacters(router, TOKEN, dataDir);
     attachBounties(router);
-    attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
+    attachMapJobs(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
     server = http.createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     port = (server.address() as { port: number }).port;
@@ -75,7 +75,7 @@ describe("the first start over live data", () => {
   afterAll(() => { vi.restoreAllMocks(); vi.useRealTimers(); server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
   it("rewrites the budget once without the retired fields, keeping the rest, and says so", () => {
-    const budget = JSON.parse(fs.readFileSync(path.join(dataDir, "forge-budget.json"), "utf8"));
+    const budget = JSON.parse(fs.readFileSync(path.join(dataDir, "generator-budget.json"), "utf8"));
     expect(budget).toEqual({ perWeek: 250, weekStartsAt: "2026-12-05T19:00:00Z", paused: null, waitingPerPlayer: 1, guest: { perIpPerDay: 3 } });
     expect(logs.some((l) => /dropped perPlayerPerDay, guest\.lifetime/.test(l))).toBe(true);
   });
@@ -84,20 +84,20 @@ describe("the first start over live data", () => {
     const ann = await json("/bounties", "s-ann");
     expect(ann).toMatchObject({ held: DAILY_GIFT.player, maps: 0, waiting: [], level: { level: 1, xp: 0 } });
     expect(ann.cards).toHaveLength(6);
-    expect((await json("/library", "s-ann")).forge).toMatchObject({ kind: "player", left: DAILY_GIFT.player, wall: null, waiting: 1 });
+    expect((await json("/library", "s-ann")).standing).toMatchObject({ kind: "player", left: DAILY_GIFT.player, wall: null, waiting: 1 });
     expect((await json("/bounties", "s-ann")).cards).toEqual(ann.cards);
     expect(await json("/bounties", "s-guest")).toMatchObject({ held: DAILY_GIFT.guest, maps: 0 });
   });
 
   it("keeps the drawing in line going to the worker, and the player's library showing it", async () => {
     expect((await json("/library", "s-ann")).characters).toContainEqual(expect.objectContaining({ id: "gen-ann-1", status: "queued" }));
-    expect(await (await api("/forge/jobs/next", { token: true })).json()).toMatchObject({ id: "aaaaaaaaaaaa", fighterId: "gen-ann-1" });
+    expect(await (await api("/worker/jobs/next", { token: true })).json()).toMatchObject({ id: "aaaaaaaaaaaa", fighterId: "gen-ann-1" });
   });
 
   it("keeps Ben's map, makes maps for staff without the old list, and holds everyone else to map generations", async () => {
-    expect((await json("/map-forge", "s-ben")).maps).toEqual([expect.objectContaining({ id: "fmap-0123456789", status: "ready", retryable: false })]);
+    expect((await json("/maps", "s-ben")).maps).toEqual([expect.objectContaining({ id: "fmap-0123456789", status: "ready", retryable: false })]);
     expect(await json("/bounties", "s-ben")).toMatchObject({ maps: 0, mapsUnlimited: true });
     expect(await json("/bounties", "s-ann")).toMatchObject({ maps: 0, mapsUnlimited: false });
-    expect((await api("/map-forge", { method: "POST", as: "s-ann", body: JSON.stringify(blankMap("X")) })).status).toBe(429);
+    expect((await api("/maps", { method: "POST", as: "s-ann", body: JSON.stringify(blankMap("X")) })).status).toBe(429);
   });
 });

@@ -2,7 +2,7 @@ import { setSpriteScale } from "./render/sprite";
 import { FramePacer } from "./render/pacing";
 import { watchCanvasLoss } from "./render/canvasloss";
 import "./style.css";
-import { loadPickableMaps } from "./mapforge/load";
+import { loadPickableMaps } from "./mapgen/load";
 import { VIEW_H, VIEW_W } from "./render/camera";
 import { PAPER } from "./render/paper";
 import { connectedPads, endInputFrame, readMenu, type DeviceId, type MenuInput } from "./input/devices";
@@ -27,10 +27,10 @@ import { activitySignIn, devSignIn, finishSignIn, guestSignIn, keepAccountApart,
 import { activityLaunch, discordCode, startActivity } from "./activity";
 import { crazyGames, crazyGamesLaunch, crazyGamesLoggedIn, crazyGamesPlayer, followPlay, onCrazyGamesInvite, onCrazyGamesLogin, showRoom, startCrazyGames, takeFirstRoom } from "./crazygames";
 import { CreateScreen } from "./screens/create";
-import { ForgeScreen } from "./screens/forging";
+import { GeneratingScreen } from "./screens/generating";
 import { polishDraw, polishTick } from "./screens/polishing";
 import { forgetLibrary, refreshLibrary } from "./fighters";
-import { forgetForgedMaps } from "./mapforge/api";
+import { forgetMadeMaps } from "./mapgen/api";
 import { loadFighters, quickMatch } from "./quick";
 import { site, setSiteBase } from "./base";
 import { swap, type Handoff } from "./handoff";
@@ -224,7 +224,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     if (!signedIn() && !(shown instanceof SignInScreen || shown instanceof WaitScreen || shown instanceof VersusScreen || shown instanceof SheetScreen || shown instanceof ClassScreen || shown instanceof FeedbackScreen || shown instanceof SketchScreen)) {
       shown.abandon?.();
       forgetLibrary();
-      forgetForgedMaps();
+      forgetMadeMaps();
       next = launch ? signInScreen(nav) : nav.guest();
     }
     if (next) { tourSaw(screen, next); screen = next; screen.enter?.(); noteScreen(screen.constructor.name); }
@@ -234,7 +234,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     music.follow(screen instanceof VersusScreen ? screen : null);
     if (crazyGames) {
       const v = screen instanceof VersusScreen ? screen : null;
-      const cheer = v && v.match.state.ended && wonHere(v) ? v : screen instanceof ForgeScreen && screen.entry.status === "ready" ? screen : null;
+      const cheer = v && v.match.state.ended && wonHere(v) ? v : screen instanceof GeneratingScreen && screen.entry.status === "ready" ? screen : null;
       followPlay((!!v && !v.match.paused && !v.match.state.ended) || screen instanceof CreateScreen, cheer);
       showRoom(screen instanceof OnlineScreen || screen instanceof NetVersusScreen ? screen.invitable() : null);
     }

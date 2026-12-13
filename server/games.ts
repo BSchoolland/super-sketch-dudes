@@ -3,11 +3,12 @@ import path from "node:path";
 import crypto from "node:crypto";
 import type express from "express";
 import { broadcast, rooms } from "./lobby";
+import { requireToken } from "./worker-auth";
 
 /**
  * Game bundles: a whole build of the game (app.js + style.css + assets) stored under its content
  * hash. A room can be switched to a bundle at any time; every client in it swaps live, mid-match
- * if there is one. Pushing needs the forge token, like everything else that changes the game.
+ * if there is one. Pushing needs the generator token, like everything else that changes the game.
  */
 export interface GamesOptions { token: string; dataDir: string }
 
@@ -17,10 +18,7 @@ export function attachGames(api: express.Router, opts: GamesOptions): void {
   const dir = path.join(opts.dataDir, "games");
   fs.mkdirSync(dir, { recursive: true });
   const currentFile = path.join(dir, "current");
-  const authed = (req: express.Request, res: express.Response): boolean => {
-    if (!opts.token || req.header("x-forge-token") !== opts.token) { res.status(401).json({ error: "bad token" }); return false; }
-    return true;
-  };
+  const authed = (req: express.Request, res: express.Response): boolean => requireToken(req, res, opts.token);
 
   api.get("/games/current", (_req, res) => {
     if (!fs.existsSync(currentFile)) return res.status(404).json({ error: "no current game" });

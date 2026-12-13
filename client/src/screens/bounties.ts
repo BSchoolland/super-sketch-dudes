@@ -119,7 +119,7 @@ export class BountiesScreen implements Screen {
       return right - capW - nW - 76;
     };
     const left = held(b.held, b.cap, X + W, (x) => drawPencil(ctx, x, cy, 56, 9, 2.4));
-    const bonus = myLibrary.forge?.bonus ?? 0;
+    const bonus = myLibrary.standing?.bonus ?? 0;
     if (bonus) label(ctx, `+${bonus} bonus`, X + W, cy + 46, 18, FADED, "right", 700);
     held(b.maps, b.mapCap, left - 20, (x) => drawMapIcon(ctx, x - 6, cy, 50, 19, 2.4));
   }

@@ -4,7 +4,7 @@ import { site } from "./base";
 import { fighterLoad, type FighterLoad } from "./gen";
 import { roster } from "../../shared/fighters/index";
 import { HOUSE_ROSTER, houseBundlePath, houseStartersIn, type HouseId } from "../../shared/house";
-import { libraryOrder, type ForgeStanding, type LibraryEntry } from "../../shared/account";
+import { libraryOrder, type GeneratorStanding, type LibraryEntry } from "../../shared/account";
 import type { FighterDef } from "../../shared/types";
 
 /** A fighter someone can pick: one of the house roster, or a ready character from a library. */
@@ -35,19 +35,19 @@ export function choiceDef(c: FighterChoice): { def: FighterDef | null; load: Fig
  * The signed-in player's library, fetched on demand and shared by every screen. `entries` is
  * null until the first fetch lands; a failed fetch keeps the last list and says why.
  */
-export const myLibrary: { entries: LibraryEntry[] | null; error: string; loading: boolean; forge: ForgeStanding | null } = { entries: null, error: "", loading: false, forge: null };
+export const myLibrary: { entries: LibraryEntry[] | null; error: string; loading: boolean; standing: GeneratorStanding | null } = { entries: null, error: "", loading: false, standing: null };
 
 /** A player who has no character they drew, and may send a drawing now. */
-export function couldDrawFirst(lib: Pick<typeof myLibrary, "entries" | "forge">): boolean {
-  if (!lib.entries || !lib.forge) return false;
-  return !lib.entries.some((e) => !e.starter && !e.saved) && lib.forge.wall === null;
+export function couldDrawFirst(lib: Pick<typeof myLibrary, "entries" | "standing">): boolean {
+  if (!lib.entries || !lib.standing) return false;
+  return !lib.entries.some((e) => !e.starter && !e.saved) && lib.standing.wall === null;
 }
 
 export async function refreshLibrary(): Promise<void> {
   myLibrary.loading = true;
   try {
-    const { characters, forge } = await library.list();
-    myLibrary.forge = forge;
+    const { characters, standing } = await library.list();
+    myLibrary.standing = standing;
     myLibrary.entries = [...characters].sort(libraryOrder);
     myLibrary.error = "";
   } catch (error) {
@@ -77,7 +77,7 @@ export async function refreshDummy(): Promise<void> {
 export function forgetLibrary(): void {
   myLibrary.entries = null;
   myLibrary.error = "";
-  myLibrary.forge = null;
+  myLibrary.standing = null;
 }
 
 /** What a player can fight with: their ready characters, then the house (less any they have as a starter). */

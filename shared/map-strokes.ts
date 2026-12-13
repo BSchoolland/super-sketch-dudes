@@ -1,9 +1,9 @@
 import { COLOR_RE, parseMarks, type StrokesMark } from "./strokes";
 
 /**
- * A map's drawing as the map pad made it (docs/MAP-FORGE.md): two layers of marks on a page the maker can grow, Drawing (what
+ * A map's drawing as the map pad made it (docs/MAP-GENERATOR.md): two layers of marks on a page the maker can grow, Drawing (what
  * becomes the map's art) and Markup (the maker's notes to whoever builds it), plus text placed on the markup layer.
- * Points are surface pixels whatever the zoom. The forge reads these, not just the pictures.
+ * Points are surface pixels whatever the zoom. The map generator reads these, not just the pictures.
  */
 export const MAP_STROKES_VERSION = 1;
 /** The page a map starts on; scrolling past an edge grows it, up to MAP_PAD_MAX. */

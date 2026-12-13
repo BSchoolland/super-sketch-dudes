@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { newestById, type EventLevel, type WideEventRecord } from "../shared/wide";
+import { newestById, parseRecord, type EventLevel, type WideEventRecord } from "../shared/wide";
 
 /**
  * The wide event store: `events.jsonl` in the data dir, one snapshot per line (`at` is when the
@@ -19,7 +19,7 @@ export function readEvents(dataDir: string): StoredEvent[] {
   for (const file of eventFiles(dataDir)) {
     fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
       if (!line) return;
-      try { all.push(JSON.parse(line)); } catch (e) { throw new Error(`${file}:${i + 1}: ${(e as Error).message}`); }
+      try { all.push(parseRecord<StoredEvent>(line)); } catch (e) { throw new Error(`${file}:${i + 1}: ${(e as Error).message}`); }
     });
   }
   return newestById(all).sort((a, b) => a.t0 - b.t0);

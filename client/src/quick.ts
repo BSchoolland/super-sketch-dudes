@@ -1,4 +1,4 @@
-import { ensureStage, loadForgedMap } from "./mapforge/load";
+import { ensureStage, loadMapBundle } from "./mapgen/load";
 import type { DeviceId } from "./input/devices";
 import { previewApi } from "./preview";
 import type { SlotSource } from "./match";
@@ -36,9 +36,9 @@ export async function quickMatch(params: URLSearchParams, exit: () => Screen): P
     i === 0 ? (p1 === "cpu" ? { device: null, cpu } : { device: p1 as DeviceId, cpu: 0 })
     : i === 1 && p2 !== "cpu" ? { device: "kb2", cpu: 0 }
     : { device: null, cpu });
-  // ?mapbundle=<url>: a forged map not yet in the game (the forge's clip tool), played as stage "preview"
+  // ?mapbundle=<url>: a made map not yet in the game (the map generator's clip tool), played as stage "preview"
   const mapBundle = params.get("mapbundle");
-  if (mapBundle) { await loadForgedMap(mapBundle, "preview"); params.set("stage", "preview"); }
+  if (mapBundle) { await loadMapBundle(mapBundle, "preview"); params.set("stage", "preview"); }
   else await ensureStage(params.get("stage") ?? "proving");
   const training = params.get("training") === "1";
   const make = (): VersusScreen => {

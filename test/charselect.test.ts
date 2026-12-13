@@ -185,7 +185,7 @@ describe("anyone's FIGHT!", () => {
     for (const p of [a, b, c]) p.ws.close();
   });
 
-  it("from a client older than forged maps: its map: null plays on, a map document is turned away", async () => {
+  it("from a client older than made maps: its map: null plays on, a map document is turned away", async () => {
     const [a, b] = await peers("Pam", "Quin");
     await room(a, b);
     pick(a, "rocket"); pick(b, "wizard");

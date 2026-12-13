@@ -6,11 +6,11 @@ import { execFileSync } from "node:child_process";
 import { buildGenerated, validateSounds, type GeneratedBundle } from "../shared/gen/load";
 import { playChanges } from "../shared/gen/same-play";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
-import { polishGate } from "../forge/polish-gate";
-import { cutSound } from "../forge/sound";
+import { polishGate } from "../generator/polish-gate";
+import { cutSound } from "../generator/sound";
 
-const exemplar = new URL("../forge/exemplar/sword-guy/", import.meta.url).pathname;
-const source = fs.readFileSync(new URL("../forge/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
+const exemplar = new URL("../generator/exemplar/sword-guy/", import.meta.url).pathname;
+const source = fs.readFileSync(new URL("../generator/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
 const anchor = /\n(\s*)getupAttack: mv\(/;
 const withTaunt = (src: string, taunt: string) => src.replace(anchor, (m, ind) => `\n${ind}${taunt},${m}`);
 const TAUNT = 'taunt: { id: "taunt", total: 90, hitboxes: [], poses: [key(0, rest), key(45, { sy: 1.2 }), key(90, rest)], cell: "taunt" }';

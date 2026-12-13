@@ -82,7 +82,7 @@ function same(label, s, want) {
 let server, chrome, safari;
 try {
   execFileSync("npm", ["run", "build"], { stdio: "ignore" });
-  server = spawn("node", ["dist/server.mjs"], { env: { ...process.env, PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", FORGE_TOKEN: "" }, stdio: "ignore" });
+  server = spawn("node", ["dist/server.mjs"], { env: { ...process.env, PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", GENERATOR_TOKEN: "" }, stdio: "ignore" });
   for (let i = 0; !(await fetch(`${site}/api/health`).then((r) => r.ok, () => false)); i++) { if (i > 100) fail("the server never came up"); await sleep(100); }
   const manifest = await fetch(`${site}/manifest.webmanifest`);
   if (!manifest.ok) fail(`manifest.webmanifest: ${manifest.status}`);

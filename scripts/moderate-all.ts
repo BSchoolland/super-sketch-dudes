@@ -1,23 +1,23 @@
 // Runs the auto moderator's judges over every finished character and holds the flagged ones out of COMMUNITY.
 // Nobody's library changes and nobody's reputation moves. Resumable: characters already in the results file are skipped.
-// Usage: npx tsx scripts/moderate-all.ts [results.jsonl]   (SITE and FORGE_TOKEN from the forge env)
+// Usage: npx tsx scripts/moderate-all.ts [results.jsonl]   (SITE and GENERATOR_TOKEN from the generator env)
 import fs from "node:fs";
 import path from "node:path";
-import { loadForgeEnv } from "../forge/env";
-import { moderate, ModerationUnavailable } from "../forge/moderate";
+import { loadGeneratorEnv } from "../generator/env";
+import { moderate, ModerationUnavailable } from "../generator/moderate";
 
-loadForgeEnv();
+loadGeneratorEnv();
 const SITE = (process.env.SITE ?? "").replace(/\/$/, "");
-const TOKEN = process.env.FORGE_TOKEN ?? "";
-if (!SITE || !TOKEN) throw new Error("SITE and FORGE_TOKEN must be set");
-const RESULTS = path.resolve(process.argv[2] ?? "forge/runs/moderate-all.jsonl");
+const TOKEN = process.env.GENERATOR_TOKEN ?? "";
+if (!SITE || !TOKEN) throw new Error("SITE and GENERATOR_TOKEN must be set");
+const RESULTS = path.resolve(process.argv[2] ?? "generator/runs/moderate-all.jsonl");
 const WORK = path.join(path.dirname(RESULTS), "moderate-all");
 const PARALLEL = 3;
 /** This many judge failures in a row means the judges are down (a usage limit, a logout): stop rather than skip everyone. */
 const GIVE_UP = 3;
 
 const done = new Set(fs.existsSync(RESULTS) ? fs.readFileSync(RESULTS, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).id as string) : []);
-const everyone = (await (await fetch(`${SITE}/api/characters/everyone`, { headers: { "x-forge-token": TOKEN } })).json()).characters as { id: string; name: string | null }[];
+const everyone = (await (await fetch(`${SITE}/api/characters/everyone`, { headers: { "x-generator-token": TOKEN } })).json()).characters as { id: string; name: string | null }[];
 const todo = everyone.filter((c) => !done.has(c.id));
 console.log(`${everyone.length} characters, ${done.size} already judged, ${todo.length} to go`);
 
@@ -39,7 +39,7 @@ async function one(c: { id: string; name: string | null }): Promise<void> {
   failedInARow = 0;
   const flagged = j.harsh.verdict !== "pass" || j.lenient.verdict !== "pass";
   if (flagged) {
-    const r = await fetch(`${SITE}/api/characters/${c.id}/hold`, { method: "POST", headers: { "x-forge-token": TOKEN } });
+    const r = await fetch(`${SITE}/api/characters/${c.id}/hold`, { method: "POST", headers: { "x-generator-token": TOKEN } });
     if (r.status !== 204) throw new Error(`hold ${c.id}: HTTP ${r.status} ${await r.text()}`);
     held++;
   }

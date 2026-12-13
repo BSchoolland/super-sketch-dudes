@@ -12,5 +12,5 @@ generated backdrop images); run the scripts with `python3 -E` from this folder (
 - `preview_vec.py <vec.json> <out.png> <piece...>`: draws traced pieces for a check.
 
 The backdrops: `source/skyisland-sky-gen.png` and `skyisland-far-gen.png` came from the codex image tool
-(forge/codex-sheet.ts) with Ben's drawing attached; the far layer had its paper keyed out and its middle island
+(generator/codex-sheet.ts) with Ben's drawing attached; the far layer had its paper keyed out and its middle island
 removed before it became `far.webp`.

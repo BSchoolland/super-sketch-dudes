@@ -7,7 +7,7 @@ import { platformOff, groundY } from "../physics";
 import { C } from "../config";
 
 /**
- * Everything a forged map's stage module (stage.js) may use: `export default function make(api) { … }`. It runs in
+ * Everything a made map's stage module (stage.js) may use: `export default function make(api) { … }`. It runs in
  * the sim, so it is held to the same determinism lint as fighter hooks (shared/gen/load.ts) and gets only this.
  */
 export const mapApi = Object.freeze({

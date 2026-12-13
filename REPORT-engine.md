@@ -1,11 +1,11 @@
-# lib-engine: every fighter is a forged drawing
+# lib-engine: every fighter is a made drawing
 
 Branch `lib-engine`, from 3a38de6. Commits:
 
 1. `298164e` The house roster replaces the stock four
 2. `6985099` The bone rig renderer goes: every fighter is a sprite
 3. `12e062e` The CPU plays any fighter: decisions come from stats and a probe of each special, never from ids
-4. `43c4771` Local matches build the CPU profiles up front; the forge prompt names the KO check's dummy
+4. `43c4771` Local matches build the CPU profiles up front; the generator prompt names the KO check's dummy
 5. (this report)
 
 `npm run check` is green: typecheck, lint-determinism, 47/47 vitest.
@@ -27,7 +27,7 @@ Branch `lib-engine`, from 3a38de6. Commits:
   colour, the cyan every generated fighter already got) and the `chunk`/`ember`/`shock` projectile
   kinds.
 - Every fighter-id branch in `shared/cpu.ts`, including the mirror-match special case.
-- The exemplar and `forge/PROMPT-module.md` no longer write `a: {}`, `bones: []` or `accent`. Bundles
+- The exemplar and `generator/PROMPT-module.md` no longer write `a: {}`, `bones: []` or `accent`. Bundles
   that already have them still load; the extra fields are simply ignored.
 
 **Kept: `?sheet=`.** `SheetScreen` draws sprites, so the pose sheet works without bones. It only
@@ -48,7 +48,7 @@ undefined (see leftovers).
 - `houseBundle(id)`
 - `houseId(arg)`, which validates script arguments
 
-Everything uses it: the tests, `forge/checks.ts` and `scripts/*.ts` (ladder, botcheck, hitstats,
+Everything uses it: the tests, `generator/checks.ts` and `scripts/*.ts` (ladder, botcheck, hitstats,
 killpercents, trace, diag, diag2). Script defaults are now house ids: LAMPJACK as the dummy or victim,
 TANK vs DIZZY for hitstats.
 
@@ -62,12 +62,12 @@ Tests adapted to the new roster:
 - **roster:** one 4-player determinism match per stage, rotating so all eight house fighters play,
   with no hook errors allowed. Each house fighter must pass `validateGenerated` and have poses on
   every core move. This replaces the bones-parent-first check.
-- **generated / gearshift / rollback / forge:** house opponents.
+- **generated / gearshift / rollback / checks:** house opponents.
 
-## Forge checks
+## Generator checks
 
 - The balance ladder is `LADDER = [lampjack, tank, sirsticks, dizzy]` (exported), loaded from
-  `client/public/house`. `test/forge.test.ts` expects those keys.
+  `client/public/house`. `test/checks.test.ts` expects those keys.
 - The 4-player determinism match is the candidate plus the first three ladder fighters.
 - LAMPJACK is the dummy for the move sweep, the recovery check and the KO check. The KO failure
   message now states the dummy's weight (78; SABLE was 100). The prompt says the same.
@@ -149,7 +149,7 @@ pair), averaged 118 s. LIFTOFF won almost everything and TANK lost almost everyt
 per match was 190–345%; it is 250–400% now that specials get used. TANK goes from last to first
 because it now fires its shells. The skew is in the fighters' tuning, not in the bot.
 
-The forge ladder for each house fighter as a candidate (2 matches per opponent, W-L):
+The character generator ladder for each house fighter as a candidate (2 matches per opponent, W-L):
 
 ```
 candidate  vs lampjack  tank  sirsticks  dizzy
@@ -196,7 +196,7 @@ sirsticks     2-0       0-2     1-0       2-0
   sword is gone (the hook does nothing). TANK fires during cooldown (a small shove). It avoids
   stacking projectiles, but it doesn't read bars.
 - **The probe runs a fighter's hooks in a private match.** That is safe only because hooks keep all
-  state in `f.special`, which the forge's determinism check enforces. A hook with closure state would
+  state in `f.special`, which the character generator's determinism check enforces. A hook with closure state would
   be touched by the probe.
 - **Online rollback matches with CPU slots build profiles lazily**, on the first `cpuInput`. That is
   about 12 ms per fighter in the first frame. `client/src/net` isn't mine to warm.

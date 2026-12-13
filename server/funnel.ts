@@ -5,7 +5,7 @@ import type { StoredEvent } from "./eventlog";
 import { sourceOf, visitors } from "./visitors";
 
 /** How far visitors (see visitors.ts) got, per source, from the wide event store. */
-export const STEPS = ["arrived", "guest", "drew", "forged", "forgeDone", "played", "bots", "online", "touch", "signedIn", "cameBack"] as const;
+export const STEPS = ["arrived", "guest", "drew", "sent", "made", "played", "bots", "online", "touch", "signedIn", "cameBack"] as const;
 export type Step = (typeof STEPS)[number];
 export type Counts = Record<Step, number>;
 export interface FunnelRow { source: string; counts: Counts }
@@ -16,8 +16,8 @@ export interface Funnel {
   excluded: { sessions: number; visitors: number; why: Record<string, number> };
   /** Sessions whose only snapshot is the opening one: no screen ever reached the server. */
   screenless: number;
-  /** Players who sent a forge job in the window without a page session in it. */
-  orphanForges: number;
+  /** Players who sent a drawing in the window without a page session in it. */
+  orphanSenders: number;
 }
 
 export const UNRECORDED = "(unrecorded)";
@@ -54,12 +54,12 @@ export function funnel(events: StoredEvent[], since: number, timeZone: string, s
   const sessions = events.filter((e) => e.kind === "session" && e.t0 >= since);
   const { humans, all, excluded, visitorOf, adopters, who } = visitors(events, since, staff);
 
-  const forged = new Set<string>(), forgeDone = new Set<string>(), online = onlineSessions(events, 0);
+  const sent = new Set<string>(), made = new Set<string>(), online = onlineSessions(events, 0);
   for (const e of events) {
-    if (e.kind === "forge" && e.t0 >= since) {
+    if (e.kind === "generation" && e.t0 >= since) {
       const owner = visitorOf((e.business.job as { owner: string }).owner);
-      forged.add(owner);
-      if (e.final && (e.business.result as { bundleUrl?: string } | undefined)?.bundleUrl) forgeDone.add(owner);
+      sent.add(owner);
+      if (e.final && (e.business.result as { bundleUrl?: string } | undefined)?.bundleUrl) made.add(owner);
     }
   }
 
@@ -78,8 +78,8 @@ export function funnel(events: StoredEvent[], since: number, timeZone: string, s
       arrived: true,
       guest: players.some(isGuest) || adopters.has(key),
       drew: screens.some((l) => l.includes("CreateScreen")),
-      forged: forged.has(key),
-      forgeDone: forgeDone.has(key),
+      sent: sent.has(key),
+      made: made.has(key),
       played: bots || net,
       bots,
       online: net,
@@ -95,8 +95,8 @@ export function funnel(events: StoredEvent[], since: number, timeZone: string, s
 
   const screenless = sessions.filter((s) => s.seq === 1 && !s.business.screens).length;
   const rows = [...bySource].map(([source, counts]) => ({ source, counts })).sort((a, b) => b.counts.arrived - a.counts.arrived || a.source.localeCompare(b.source));
-  const orphanForges = [...forged].filter((owner) => !all.has(owner)).length;
-  return { rows, total, sessions: new Set(sessions.map((s) => s.trace)).size, excluded, screenless, orphanForges };
+  const orphanSenders = [...sent].filter((owner) => !all.has(owner)).length;
+  return { rows, total, sessions: new Set(sessions.map((s) => s.trace)).size, excluded, screenless, orphanSenders };
 }
 
 export interface ShareRow { fighter: string; shares: number; sharers: number; newcomers: number }

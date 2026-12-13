@@ -10,7 +10,7 @@ import { playerOf } from "./auth";
 
 /**
  * Server side of the wide events: the store writer, the client ingest endpoint, one event per API
- * request, and the long-lived events (process, rooms, connections, matches, forge jobs), which
+ * request, and the long-lived events (process, rooms, connections, matches, character jobs), which
  * are rewritten every 30 s while they change so a crash still leaves them on disk.
  */
 let file = "";
@@ -134,7 +134,7 @@ export function attachEvents(api: express.Router): void {
   });
 }
 
-/** One event per API request, traced by the caller's `x-trace-id`. Quiet ones (successful reads, event ingest, the forge worker) are kept only when slow. */
+/** One event per API request, traced by the caller's `x-trace-id`. Quiet ones (successful reads, event ingest, the generator worker) are kept only when slow. */
 export function requestEvents(): express.RequestHandler {
   return (req, res, next) => {
     const header = req.get("x-trace-id");
@@ -152,7 +152,7 @@ export function requestEvents(): express.RequestHandler {
       if (aborted) e.issue("warn", "aborted", "the client went away before the response");
       if (status >= 500) e.escalate("error");
       else if (status >= 400) e.escalate("warn");
-      const quiet = status < 400 && !aborted && (req.method === "GET" || req.path === "/events" || req.path.startsWith("/forge/"));
+      const quiet = status < 400 && !aborted && (req.method === "GET" || req.path === "/events" || req.path.startsWith("/worker/"));
       if (quiet && ms < 1000) return;
       e.request = { method: req.method, path: req.baseUrl + req.path, status, ms };
       const player = playerOf(req);

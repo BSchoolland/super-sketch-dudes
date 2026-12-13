@@ -7,10 +7,10 @@ import { site } from "../base";
 import { activity } from "../activity";
 import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
-import { forgeWords, restWords } from "./character";
+import { standingWords, restWords } from "./character";
 import { myBounties, refreshBounties } from "../bounties";
 import { drawLevelBadge, drawStatus, drawXpRing } from "./status";
-import { myForgedMaps, refreshForgedMaps } from "../mapforge/api";
+import { myMadeMaps, refreshMadeMaps } from "../mapgen/api";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
 import { pointer } from "../input/pointer";
 import { drawAvatar } from "./images";
@@ -144,7 +144,7 @@ export class TitleScreen implements Screen {
   get items(): { id: Mode; name: string; desc: string }[] {
     return [
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
-      { id: "create", name: "NEW CHARACTER", desc: this.forgeNote || "Draw a new character" },
+      { id: "create", name: "NEW CHARACTER", desc: this.createNote || "Draw a new character" },
       { id: "bounties", name: "BOUNTIES", desc: this.bountyNote },
       { id: "library", name: "CHARACTERS", desc: "Yours, and everyone else's to save" },
       { id: "maps", name: "MAPS", desc: "Draw a stage to fight on" },
@@ -156,9 +156,9 @@ export class TitleScreen implements Screen {
     const { x, w, h, step } = menuCards(this.items.length);
     return { x, y: MENU_Y + i * step, w, h };
   }
-  /** How many forges are left, or why there are none, from the library fetch. */
-  private get forgeNote(): string {
-    return myLibrary.forge ? forgeWords(myLibrary.forge).short : "";
+  /** How many drawings are left, or why there are none, from the library fetch. */
+  private get createNote(): string {
+    return myLibrary.standing ? standingWords(myLibrary.standing).short : "";
   }
   private get bountyNote(): string {
     const b = myBounties.board;
@@ -176,7 +176,7 @@ export class TitleScreen implements Screen {
   enter(): void {
     void refreshLibrary();
     void refreshBounties();
-    void refreshForgedMaps();
+    void refreshMadeMaps();
     unseenResponses().then(
       (items) => { if (items.length) this.responses = new FeedbackResponseCard(items); },
       (error: unknown) => console.error("feedback responses failed", error),
@@ -225,8 +225,8 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(x, y, w, h)) goTo(this.pick(it.id));
       card(ctx, x, y, w, h, "", i === this.sel);
       title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK);
-      // the forge's word on the card itself, not only under it when it's picked: resting, or none left
-      const st = myLibrary.forge;
+      // the character generator's word on the card itself, not only under it when it's picked: resting, or none left
+      const st = myLibrary.standing;
       if (it.id === "create" && st && (st.wall || st.resting)) label(ctx, st.resting ? restWords(st.resting).tag : "none left", x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
       if (it.id === "library" && isNew("characters")) drawNewSticker(ctx, x + w - 20, y + 8);
       const bb = myBounties.board;
@@ -246,7 +246,7 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(b.x, b.y, b.w, b.h)) { sfx.menuConfirm(); goTo(this.onSignIn()); }
     }
     drawPlayerBadge(ctx, this.sel === SIGN_IN);
-    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn(), bonus: myLibrary.forge?.bonus ?? 0, madeMaps: myForgedMaps.maps?.length ?? 0 });
+    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn(), bonus: myLibrary.standing?.bonus ?? 0, madeMaps: myMadeMaps.maps?.length ?? 0 });
     if (live && !under && !tapped && status?.clicked) goTo(this.pick("bounties"));
     const desc = this.sel === FEEDBACK ? "Ideas, bugs, anything: Ben reads these" : this.sel === SIGN_IN ? (crazyGames ? "Keep your characters with your CrazyGames account" : "Keep your characters on any device, with Discord or Google") : this.items[this.sel].desc;
     // what the picked row does: on a touchscreen nothing is picked before it's tapped, and a small screen has no room

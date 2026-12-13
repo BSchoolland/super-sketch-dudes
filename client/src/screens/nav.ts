@@ -3,7 +3,7 @@ import type { FighterChoice } from "../fighters";
 import type { DrawPad } from "./pad";
 import type { Screen } from "./ui";
 import type { DeviceId } from "../input/devices";
-import type { MapSource } from "../mapforge/api";
+import type { MapSource } from "../mapgen/api";
 
 export interface CharacterHint { name: string; description: string }
 
@@ -16,8 +16,8 @@ export interface Nav {
   create(pad?: DrawPad, hint?: CharacterHint): Screen;
   /** After the pad: name it and describe it (both optional), then create it. */
   describe(pad: DrawPad, hint?: CharacterHint): Screen;
-  /** Watching a character the forge is making (or has made). */
-  forge(entry: LibraryEntry): Screen;
+  /** Watching a character the character generator is making (or has made). */
+  generating(entry: LibraryEntry): Screen;
   /** `focus`: the character to pick out (one just saved), wherever the library's order puts it. */
   library(focus?: string): Screen;
   /** COMMUNITY: everyone's public characters, to save into your library. */

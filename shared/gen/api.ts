@@ -11,7 +11,7 @@ import { spriteAnims, spriteLoops, SPRITE_CELLS } from "./sprite";
 /**
  * Everything a generated fighter module may use. The module is a plain ES module with no imports:
  * `export default function make(api) { ... return fighterDef }`. Keeping the surface explicit is
- * what lets the same source run in the browser, in the forge's headless checks and in vitest.
+ * what lets the same source run in the browser, in the character generator's headless checks and in vitest.
  */
 export const generatedApi = Object.freeze({
   hb, cap, key, mv, throwMove,

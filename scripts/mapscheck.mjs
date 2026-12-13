@@ -1,6 +1,6 @@
 // Players' maps in real pages: seeds two players' maps through the site's API (standing in for the worker with the
 // shipped maps' files), then walks MAPS, a map's page, the pad, and a two-player room whose stage screen offers both
-// players' maps. Needs a DEV_LOGIN=1 server started with FORGE_TOKEN (and its vite), on fresh server-data.
+// players' maps. Needs a DEV_LOGIN=1 server started with GENERATOR_TOKEN (and its vite), on fresh server-data.
 //   node scripts/mapscheck.mjs <base, e.g. http://localhost:5182/> <server, e.g. http://localhost:3102> <token> [outdir]
 import { chromium } from "playwright";
 import fs from "node:fs";
@@ -11,8 +11,8 @@ import { openOnline, signIn } from "./menu-nav.mjs";
 const [base, server, token, out = "shots/maps"] = process.argv.slice(2);
 if (!base || !server || !token) throw new Error("usage: node scripts/mapscheck.mjs <base> <server> <token> [outdir]");
 fs.mkdirSync(out, { recursive: true });
-const forged = path.join(import.meta.dirname, "..", "client", "public", "forged");
-const worker = { "x-forge-token": token };
+const shipped = path.join(import.meta.dirname, "..", "client", "public", "maps");
+const worker = { "x-generator-token": token };
 
 async function call(method, p, body, headers = {}) {
   const res = await fetch(`${server}/api${p}`, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -21,11 +21,11 @@ async function call(method, p, body, headers = {}) {
 }
 const sessionOf = async (name) => ({ "x-session": (await call("POST", "/auth/dev", { name })).session });
 /** A shipped map's card picture as the drawing a player sent. */
-const drawingOf = async (id) => `data:image/png;base64,${(await sharp(path.join(forged, id, "art", "thumb.webp")).flatten({ background: "#ffffff" }).resize(1600, 1000, { fit: "contain", background: "#ffffff" }).png().toBuffer()).toString("base64")}`;
+const drawingOf = async (id) => `data:image/png;base64,${(await sharp(path.join(shipped, id, "art", "thumb.webp")).flatten({ background: "#ffffff" }).resize(1600, 1000, { fit: "contain", background: "#ffffff" }).png().toBuffer()).toString("base64")}`;
 const filesOf = (id) => {
   const files = {};
   const walk = (dir, rel) => { for (const f of fs.readdirSync(dir)) { const p = path.join(dir, f); if (fs.statSync(p).isDirectory()) walk(p, `${rel}${f}/`); else files[`${rel}${f}`] = fs.readFileSync(p).toString("base64"); } };
-  walk(path.join(forged, id), "");
+  walk(path.join(shipped, id), "");
   return files;
 };
 const strokes = { version: 1, size: [1600, 1000], layers: { drawing: [], markup: [] }, texts: [] };
@@ -33,19 +33,19 @@ const strokes = { version: 1, size: [1600, 1000], layers: { drawing: [], markup:
 /** One map sent by `who`, then as far as `end` goes: "made", "held" (one judge flags it), "blocked", "failed" or "queued". */
 async function seed(who, name, from, end = "made", description = "") {
   const drawing = await drawingOf(from);
-  const { id } = await call("POST", "/map-forge", { name, description, drawing, markup: drawing, strokes }, who);
+  const { id } = await call("POST", "/maps", { name, description, drawing, markup: drawing, strokes }, who);
   if (end === "queued") return id;
-  const job = await call("GET", "/forge/map-jobs/next", undefined, worker);
+  const job = await call("GET", "/worker/map-jobs/next", undefined, worker);
   if (job?.id !== id) throw new Error(`claimed ${job?.id}, expected ${id}`);
-  if (end === "failed") { await call("POST", `/forge/map-jobs/${id}/fail`, { error: "agent stopped" }, worker); return id; }
+  if (end === "failed") { await call("POST", `/worker/map-jobs/${id}/fail`, { error: "agent stopped" }, worker); return id; }
   const pass = { verdict: "pass", reason: "fine" }, flag = { verdict: "inappropriate", reason: "seeded flag" };
-  await call("POST", `/forge/map-jobs/${id}/moderation`, { harsh: end === "pass" || end === "made" ? pass : flag, lenient: end === "blocked" ? flag : pass }, worker);
-  if (end !== "blocked") await call("POST", `/forge/map-jobs/${id}/complete`, { name, files: filesOf(from), report: {} }, worker);
+  await call("POST", `/worker/map-jobs/${id}/moderation`, { harsh: end === "pass" || end === "made" ? pass : flag, lenient: end === "blocked" ? flag : pass }, worker);
+  if (end !== "blocked") await call("POST", `/worker/map-jobs/${id}/complete`, { name, files: filesOf(from), report: {} }, worker);
   return id;
 }
 
 const ann = await sessionOf("Ann"), bob = await sessionOf("Bob");
-if ((await call("GET", "/map-forge", undefined, ann)).maps.length) throw new Error("Ann already has maps: start the server on fresh server-data");
+if ((await call("GET", "/maps", undefined, ann)).maps.length) throw new Error("Ann already has maps: start the server on fresh server-data");
 await seed(ann, "HIGHWAY", "overpass", "made", "Two roads, one over the other. Cars and trucks come through and run you over; wreck one and it explodes.");
 await seed(ann, "CITY ROOFS", "skyline");
 await seed(ann, "FLOATY ISLAND", "island");

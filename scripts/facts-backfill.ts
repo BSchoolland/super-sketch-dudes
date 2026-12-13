@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import { FactStore, FACTS_FILE } from "../server/facts";
 import { archivedFiles } from "../server/archive";
 import { eventFiles } from "../server/eventlog";
-import type { WideEventRecord } from "../shared/wide";
+import { parseRecord } from "../shared/wide";
 import { cliArgs, dataDir } from "./lib/cli";
 
 const USAGE = `node dist/facts-backfill.mjs [--data <dir>]
@@ -28,7 +28,7 @@ for (const file of files) {
     if (!line) continue;
     n++;
     try {
-      store.ingest(JSON.parse(line) as WideEventRecord);
+      store.ingest(parseRecord(line));
     } catch (error) {
       if (failed++ < 10) console.error(`${path.basename(file)}:${n}: ${(error as Error).message}`);
     }
@@ -42,5 +42,5 @@ const derived = store.deriveLocalMatches();
 store.setMeta("backfilledAt", new Date().toISOString());
 const count = (table: string): number => (store.db.prepare(`SELECT COUNT(*) n FROM ${table}`).get() as { n: number }).n;
 console.log(`${records} records from ${files.length} files, ${failed} refused; ${derived} local matches worked out from screens`);
-console.log(`sessions ${count("sessions")} · adoptions ${count("adoptions")} · trace players ${count("trace_players")} · forges ${count("forges")} · matches ${count("matches")} · slots ${count("match_slots")}`);
+console.log(`sessions ${count("sessions")} · adoptions ${count("adoptions")} · trace players ${count("trace_players")} · generations ${count("generations")} · matches ${count("matches")} · slots ${count("match_slots")}`);
 if (failed) process.exit(1);

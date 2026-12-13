@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { attachAuth } from "../server/auth";
-import { attachForge } from "../server/forge";
+import { attachCharacterJobs } from "../server/character-jobs";
 import { attachPolish, reclaimStale } from "../server/polish";
 import { attachCharacters } from "../server/characters";
 import { initLibrary } from "../server/library";
@@ -18,7 +18,7 @@ const TOKEN = "t0k";
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 // an MPEG audio frame header, as far as the server looks
 const MP3 = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(400)]).toString("base64");
-const source = fs.readFileSync(new URL("../forge/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
+const source = fs.readFileSync(new URL("../generator/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
 const anchor = /\n(\s*)getupAttack: mv\(/;
 const withTaunt = (src: string, taunt: string) => src.replace(anchor, (m, ind) => `\n${ind}${taunt},${m}`);
 const taunted = withTaunt(source, 'taunt: { id: "taunt", total: 90, hitboxes: [], poses: [key(0, rest), key(45, { sy: 1.2 }), key(90, rest)], cell: "taunt" }');
@@ -29,20 +29,20 @@ const polished = (src = taunted) => ({ source: src, cells: { taunt: PNG }, sound
 let server: http.Server, port: number, dataDir: string;
 const api = (p: string, init?: RequestInit & { as?: string }) => fetch(`http://127.0.0.1:${port}/api${p}`, {
   ...init,
-  headers: { "x-forge-token": TOKEN, "content-type": "application/json", ...(init?.as ? { "x-session": init.as } : {}) },
+  headers: { "x-generator-token": TOKEN, "content-type": "application/json", ...(init?.as ? { "x-session": init.as } : {}) },
 });
 const post = (p: string, body: unknown) => api(p, { method: "POST", body: JSON.stringify(body) });
 const signIn = async (name: string): Promise<string> => (await (await post("/auth/dev", { name })).json()).session;
 const next = async (p: string) => { const r = await api(p); return r.status === 204 ? null : r.json(); };
 const entry = async (as: string, id: string) => (await (await api(`/characters/${id}`, { as })).json()).character;
 
-/** A drawing sent, forged and made: the character, ready, with its second pass queued. */
+/** A drawing sent and made: the character, ready, with its second pass queued. */
 async function makeOne(as: string): Promise<string> {
   const c = (await (await api("/characters", { method: "POST", as, body: JSON.stringify({ png: `data:image/png;base64,${PNG}` }) })).json()).character;
   for (;;) {
-    const job = await next("/forge/jobs/next");
+    const job = await next("/worker/jobs/next");
     if (!job) break;
-    expect((await post(`/forge/jobs/${job.id}/complete`, made)).status).toBe(204);
+    expect((await post(`/worker/jobs/${job.id}/complete`, made)).status).toBe(204);
   }
   return c.id;
 }
@@ -56,7 +56,7 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
+  attachCharacterJobs(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachPolish(router, { token: TOKEN, dataDir, genBase: "/gen" });
   attachCharacters(router, TOKEN, dataDir);
   server = http.createServer(app);
@@ -72,11 +72,11 @@ describe("the generator's second pass", () => {
     const before = await entry(ann, id);
     expect(before).toMatchObject({ status: "ready", polishing: true });
 
-    const job = await next("/forge/polish/next");
+    const job = await next("/worker/polish/next");
     expect(job).toMatchObject({ fighterId: id, bundleUrl: before.bundleUrl, attempts: 1, name: "SWORD GUY" });
-    expect(job.forgeJobId).toMatch(/^[0-9a-f]{12}$/);
-    expect((await post(`/forge/polish/${job.id}/progress`, { stage: "finding sounds" })).status).toBe(204);
-    expect((await post(`/forge/polish/${job.id}/complete`, polished())).status).toBe(204);
+    expect(job.firstPassJobId).toMatch(/^[0-9a-f]{12}$/);
+    expect((await post(`/worker/polish/${job.id}/progress`, { stage: "finding sounds" })).status).toBe(204);
+    expect((await post(`/worker/polish/${job.id}/complete`, polished())).status).toBe(204);
 
     const after = await entry(ann, id);
     expect(after.polishing).toBeUndefined();
@@ -95,24 +95,24 @@ describe("the generator's second pass", () => {
     expect(after.sheetUrl).toBe(`/gen/${id}/${ver}/sheet.png`);
     // the version it started from is still there: gen files are immutable
     expect(fs.existsSync(path.join(dataDir, "gen", id, path.basename(path.dirname(before.bundleUrl)), "bundle.json"))).toBe(true);
-    expect(await next("/forge/polish/next")).toBeNull();
+    expect(await next("/worker/polish/next")).toBeNull();
   });
 
   it("refuses a pass that changes how the fighter plays, and the character stays as it was", async () => {
     const bo = await signIn("Bo");
     const id = await makeOne(bo);
     const was = await entry(bo, id);
-    const job = await next("/forge/polish/next");
-    const res = await post(`/forge/polish/${job.id}/complete`, polished(taunted.replace("weight: 92", "weight: 93")));
+    const job = await next("/worker/polish/next");
+    const res = await post(`/worker/polish/${job.id}/complete`, polished(taunted.replace("weight: 92", "weight: 93")));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/changed how it plays: stats changed/);
     expect(await entry(bo, id)).toEqual({ ...was, polishing: undefined });
     // a taunt that hits someone is no taunt
     const sneaky = await signIn("Sneaky");
     const sid = await makeOne(sneaky);
-    const j2 = await next("/forge/polish/next");
+    const j2 = await next("/worker/polish/next");
     const hits = withTaunt(source, 'taunt: mv("taunt", 60, [cap([5, 9], 10, -30, 100, -20, 18, 7, 45, 40, 60)], [key(0, rest)], { cell: "taunt" })');
-    const r2 = await post(`/forge/polish/${j2.id}/complete`, polished(hits));
+    const r2 = await post(`/worker/polish/${j2.id}/complete`, polished(hits));
     expect((await r2.json()).error).toMatch(/taunt has hitboxes/);
     expect((await entry(sneaky, sid)).polishing).toBeUndefined();
   });
@@ -120,39 +120,39 @@ describe("the generator's second pass", () => {
   it("fails loudly when the character changed or went while it ran, rather than overwrite it", async () => {
     const cy = await signIn("Cy");
     const id = await makeOne(cy);
-    const job = await next("/forge/polish/next");
+    const job = await next("/worker/polish/next");
     expect((await post(`/characters/${id}/cpu`, { cpu: { ...made.cpu, base: { revised: 1 } } })).status).toBe(200);
     const revised = await entry(cy, id);
-    const res = await post(`/forge/polish/${job.id}/complete`, polished());
+    const res = await post(`/worker/polish/${job.id}/complete`, polished());
     expect((await res.json()).error).toMatch(/changed while its second pass ran/);
     expect(await entry(cy, id)).toEqual({ ...revised, polishing: undefined });
 
     const di = await signIn("Di");
     const gone = await makeOne(di);
-    const j2 = await next("/forge/polish/next");
+    const j2 = await next("/worker/polish/next");
     expect((await api(`/library/${gone}`, { method: "DELETE", as: di })).status).toBe(204);
-    expect((await (await post(`/forge/polish/${j2.id}/complete`, polished())).json()).error).toMatch(/deleted/);
+    expect((await (await post(`/worker/polish/${j2.id}/complete`, polished())).json()).error).toMatch(/deleted/);
   });
 
   it("waits while a character is in line, and while the generator's agent is out of usage", async () => {
     const ed = await signIn("Ed");
     const id = await makeOne(ed);
     await api("/characters", { method: "POST", as: ed, body: JSON.stringify({ png: `data:image/png;base64,${PNG}` }) });
-    expect(await next("/forge/polish/next")).toBeNull();
-    const forgeJob = await next("/forge/jobs/next");
-    const j = await next("/forge/polish/next");
+    expect(await next("/worker/polish/next")).toBeNull();
+    const firstPass = await next("/worker/jobs/next");
+    const j = await next("/worker/polish/next");
     expect(j).toMatchObject({ fighterId: id });
-    expect((await post(`/forge/jobs/${forgeJob.id}/fail`, { error: "x" })).status).toBe(204);
+    expect((await post(`/worker/jobs/${firstPass.id}/fail`, { error: "x" })).status).toBe(204);
 
     const retryAt = Date.now() + 300;
-    expect((await post(`/forge/polish/${j.id}/release`, { until: retryAt, retryAt })).status).toBe(204);
+    expect((await post(`/worker/polish/${j.id}/release`, { until: retryAt, retryAt })).status).toBe(204);
     expect(await entry(ed, id)).toMatchObject({ polishing: true });
-    expect(await next("/forge/polish/next")).toBeNull();
+    expect(await next("/worker/polish/next")).toBeNull();
     await new Promise((r) => setTimeout(r, 400));
     // its attempt undone
-    const again = await next("/forge/polish/next");
+    const again = await next("/worker/polish/next");
     expect(again).toMatchObject({ fighterId: id, attempts: 1 });
-    expect((await post(`/forge/polish/${again.id}/fail`, { error: "the agent fell over" })).status).toBe(204);
+    expect((await post(`/worker/polish/${again.id}/fail`, { error: "the agent fell over" })).status).toBe(204);
     expect((await entry(ed, id)).polishing).toBeUndefined();
   });
 
@@ -160,34 +160,47 @@ describe("the generator's second pass", () => {
     const gu = await signIn("Gu");
     const id = await makeOne(gu);
     const late = () => Date.now() + (POLISH_JOB_MINUTES + 3) * 60_000;
-    expect(await next("/forge/polish/next")).toMatchObject({ fighterId: id, attempts: 1 });
+    expect(await next("/worker/polish/next")).toMatchObject({ fighterId: id, attempts: 1 });
     reclaimStale(late());
     expect(await entry(gu, id)).toMatchObject({ polishing: true });
-    expect(await next("/forge/polish/next")).toMatchObject({ fighterId: id, attempts: 2 });
+    expect(await next("/worker/polish/next")).toMatchObject({ fighterId: id, attempts: 2 });
     reclaimStale(late());
     expect((await entry(gu, id)).polishing).toBeUndefined();
-    expect(await next("/forge/polish/next")).toBeNull();
+    expect(await next("/worker/polish/next")).toBeNull();
   });
 
-  it("can be queued for a character that already exists, once, with the forge token", async () => {
+  it("can be queued for a character that already exists, once, with the generator token", async () => {
     const id = (await (await post("/characters/import", { ...made, owner: "dev-ha", id: "gen-ha-old" })).json()).character.id;
-    expect((await post("/forge/polish/queue", { fighterId: id })).status).toBe(200);
-    expect((await post("/forge/polish/queue", { fighterId: id })).status).toBe(409);
-    const job = await next("/forge/polish/next");
-    expect(job).toMatchObject({ fighterId: id, forgeJobId: null, hint: null });
-    expect((await post(`/forge/polish/${job.id}/complete`, polished())).status).toBe(204);
-    expect((await (await post("/forge/polish/queue", { fighterId: id })).json()).error).toMatch(/already has its sounds/);
-    expect((await post("/forge/polish/queue", { fighterId: id, again: true })).status).toBe(200);
-    expect((await fetch(`http://127.0.0.1:${port}/api/forge/polish/queue`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fighterId: id }) })).status).toBe(401);
+    expect((await post("/worker/polish/queue", { fighterId: id })).status).toBe(200);
+    expect((await post("/worker/polish/queue", { fighterId: id })).status).toBe(409);
+    const job = await next("/worker/polish/next");
+    expect(job).toMatchObject({ fighterId: id, firstPassJobId: null, hint: null });
+    expect((await post(`/worker/polish/${job.id}/complete`, polished())).status).toBe(204);
+    expect((await (await post("/worker/polish/queue", { fighterId: id })).json()).error).toMatch(/already has its sounds/);
+    expect((await post("/worker/polish/queue", { fighterId: id, again: true })).status).toBe(200);
+    expect((await fetch(`http://127.0.0.1:${port}/api/worker/polish/queue`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fighterId: id }) })).status).toBe(401);
+  });
+
+  it("picks up jobs saved before forge became generator, their first pass under forgeJobId", async () => {
+    const id = await makeOne(await signIn("Fay"));
+    const file = path.join(dataDir, "polish-jobs.json");
+    const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>[];
+    const firstPass = saved.find((j) => j.fighterId === id)!.firstPassJobId;
+    expect(firstPass).toMatch(/^[0-9a-f]{12}$/);
+    fs.writeFileSync(file, JSON.stringify(saved.map(({ firstPassJobId, ...j }) => ({ ...j, forgeJobId: firstPassJobId }))));
+    attachPolish(express.Router(), { token: TOKEN, dataDir, genBase: "/gen" });
+    let job;
+    while ((job = await next("/worker/polish/next")) && job.fighterId !== id);
+    expect(job).toMatchObject({ fighterId: id, firstPassJobId: firstPass });
   });
 });
 
 describe("whether a second pass can resume the character's first-pass session", () => {
   it("only when this machine still has the session, run in the same folder", async () => {
-    const { resumable, sessionFile } = await import("../forge/polish");
+    const { resumable, sessionFile } = await import("../generator/polish");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "sb-resume-"));
     process.env.CLAUDE_CONFIG_DIR = path.join(root, "claude");
-    const runs = path.join(root, "runs"), wt = (id: string) => path.join(root, "forge-worktrees", id);
+    const runs = path.join(root, "runs"), wt = (id: string) => path.join(root, "generator-worktrees", id);
     try {
       expect(resumable(null, runs, wt)).toEqual({ why: expect.stringMatching(/no first-pass job/) });
       expect(resumable("abc", runs, wt)).toEqual({ why: expect.stringMatching(/no run folder/) });

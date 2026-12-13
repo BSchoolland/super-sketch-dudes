@@ -65,7 +65,7 @@ export class SettingsScreen implements Screen {
       { id: "name", x: VIEW_W / 2 - ACCOUNT.w - ACCOUNT.gap / 2, y: ACCOUNT.y, w: ACCOUNT.w, h: ACCOUNT.h, text: "CHANGE NAME", size: ACCOUNT.size },
       { id: "signout", x: VIEW_W / 2 + ACCOUNT.gap / 2, y: ACCOUNT.y, w: ACCOUNT.w, h: ACCOUNT.h, text: "SIGN OUT", size: ACCOUNT.size },
     );
-    if (myLibrary.forge?.kind === "staff") b.push({ id: "stats", x: VIEW_W / 2 - ACCOUNT.w / 2, y: ACCOUNT.y + ACCOUNT.h + ACCOUNT.gap, w: ACCOUNT.w, h: ACCOUNT.h, text: "STATS (STAFF)", size: ACCOUNT.size });
+    if (myLibrary.standing?.kind === "staff") b.push({ id: "stats", x: VIEW_W / 2 - ACCOUNT.w / 2, y: ACCOUNT.y + ACCOUNT.h + ACCOUNT.gap, w: ACCOUNT.w, h: ACCOUNT.h, text: "STATS (STAFF)", size: ACCOUNT.size });
     b.push(otherTabButton(TABS, this.tab));
     return b;
   }

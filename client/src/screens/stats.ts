@@ -1,5 +1,5 @@
 import { VIEW_H, VIEW_W } from "../render/camera";
-import { ensureStage, loadForgedMap, SHIPPED_MAPS } from "../mapforge/load";
+import { ensureStage, loadMapBundle, SHIPPED_MAPS } from "../mapgen/load";
 import { hatch, inkLine, inkRect, paperCard, PENCIL } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
@@ -82,7 +82,7 @@ export class StatsScreen implements Screen {
     sfx.menuConfirm();
     api<Replay>(`/replays/${id}`).then(async (replay) => {
       // a match on a drawn map needs the map before it can be replayed
-      if (replay.config.mapBundle) await loadForgedMap(replay.config.mapBundle, replay.config.stage);
+      if (replay.config.mapBundle) await loadMapBundle(replay.config.mapBundle, replay.config.stage);
       else if (SHIPPED_MAPS[replay.config.stage]) await ensureStage(replay.config.stage);
       return replay;
     }).then(

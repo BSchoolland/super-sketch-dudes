@@ -17,7 +17,7 @@ sketch-battle/
     fighters/        one folder per fighter: stats.ts, moves.ts, rig.ts, palette.ts, index.ts
     fighters/index.ts  the roster
     stages/          one file per stage: geometry (platforms, ledges, blast zones); registerStage for made maps
-    gen/map*.ts      forged maps: the bundle format, its sandbox and loader (docs/MAP-FORGE.md)
+    gen/map*.ts      made maps: the bundle format, its sandbox and loader (docs/MAP-GENERATOR.md)
     cpu.ts           bot controller: reads state, returns an input record (the difficulty tiers)
     cpu-kit.ts, cpu-survive.ts  what every CPU sees and presses; DI, the ledge and recovery
     cpu-showman.ts   the showman (SHOWMAN_TIER, cpu=showman): fights for the camera, for promo clips; cpu-show.ts
@@ -33,7 +33,7 @@ sketch-battle/
     src/audio/       procedural WebAudio sfx + music
     src/telemetry/   wide events: the page session, each online match's view, sent to /api/events
   server/index.ts    static files, /api/health, /api/events, lobby + input relay over /ws
-  server/map-forge.ts  /api/map-forge: drawings in (each spends a map generation), generated stages out, and each room's map offer
+  server/map-jobs.ts  /api/maps: drawings in (each spends a map generation), generated stages out, and each room's map offer
   server/events.ts   wide event store writer, request/process events; eventlog.ts reads it back
   scripts/           headless: ladder (CPU vs CPU matchups), frames (dump move data),
                      shots (Playwright screenshots of every screen), smoke, deploy.sh
@@ -44,19 +44,19 @@ sketch-battle/
 
 ## Player-made maps
 
-A map is drawn on the map pad and built by the map forge into a stage bundle (docs/MAP-FORGE.md): its own stage
+A map is drawn on the map pad and built by the map generator into a stage bundle (docs/MAP-GENERATOR.md): its own stage
 script and drawing code, built by `shared/gen/map-load.ts` and registered with `registerStage` under the map's id.
-The shipped maps are bundles in the client (`SHIPPED_MAPS`, client/src/mapforge/load.ts), loaded by id. A match on a
-player's map carries the bundle's path in `config.mapBundle` (checked with `isForgedBundlePath`), and every client
+The shipped maps are bundles in the client (`SHIPPED_MAPS`, client/src/mapgen/load.ts), loaded by id. A match on a
+player's map carries the bundle's path in `config.mapBundle` (checked with `isMadeMapBundlePath`), and every client
 loads it before the match: locally, over the relay (the host's stage pick and start message carry it), and across a
 bundle swap. Fighters start standing on whatever platform their spawn is on.
 
 Every player has MAPS (sending a new one is the server's gate). A room offers its members' maps: the relay knows each
 member's player from the session their page sends (`{ t: "name", session }`), and its room message lists `maps`
-(`roomMaps` in server/map-forge.ts, `RoomMap` in shared/lobby.ts): each member's made maps, newest first, with the
-maker's name and a card picture (`/map-forge/:id/thumb.webp`, made once from the drawing). A map one judge flagged is
+(`roomMaps` in server/map-jobs.ts, `RoomMap` in shared/lobby.ts): each member's made maps, newest first, with the
+maker's name and a card picture (`/maps/:id/thumb.webp`, made once from the drawing). A map one judge flagged is
 `held`: its maker plays it from MAPS and in a room of one (VS BOTS), nobody else is offered it until Ben releases it
-(`POST /forge/map-jobs/:id/release-hold`, or `/hold` to hold one by hand). Blocked and deleted maps are never offered.
+(`POST /worker/map-jobs/:id/release-hold`, or `/hold` to hold one by hand). Blocked and deleted maps are never offered.
 A member leaving, a map made, deleted, held or released, or a maker renamed sends the room a new list
 (`onMapsChanged`), and the relay refuses a pick or a start on a map that's no longer on offer (one already loading or
 playing carries on). The stage screen shows the offer after the game's stages, each card with its maker's name, and
@@ -66,8 +66,8 @@ half the time (`rollStage`). `node scripts/mapscheck.mjs` walks it in real pages
 ## Guests and accounts
 
 A browser with no session gets a guest (`server/guests.ts`): a real player, id `guest-…`, with a two-word name the
-server picks, so the library, forge, lobbies and telemetry need nothing special. Signing in to Discord, Google or an
-email account carries the guest's session; the server moves the guest's characters, saves, maps, open forge jobs and
+server picks, so the library, the character generator, lobbies and telemetry need nothing special. Signing in to Discord, Google or an
+email account carries the guest's session; the server moves the guest's characters, saves, maps, open character jobs and
 reputation to the account (a save the account already has is kept once) and ends the guest. A guest's characters are
 never listed (`isListed` in library.ts) until they belong to an account. Idle guests are swept every 6 hours: 7 days
 after their last visit if they made or saved nothing, 60 if they did. Email signup asks a birth year first, in the
@@ -80,12 +80,12 @@ The Activity never makes guests: Discord signs everyone in. Inside CrazyGames th
 A name a player types (SETTINGS > CHANGE NAME, or the NAME on an email signup) is a request: they keep the name they
 have (made up, or approved earlier) until the auto moderator passes the new one (`server/name-requests.ts`). The
 word filter (`server/name-filter.ts`: whole words and unambiguous stems, through leetspeak, spacing and stretching)
-refuses obvious ones on the spot. The rest wait, one per player and five a day, for the forge worker to claim
-(`GET /api/forge/names/next`, its own loop, never behind forge jobs and never counted against the forge budget) and
-judge with both judges (`moderateName` in forge/moderate.ts). `POST /forge/names/:id/verdict` applies the drawings'
+refuses obvious ones on the spot. The rest wait, one per player and five a day, for the generator worker to claim
+(`GET /api/worker/names/next`, its own loop, never behind character jobs and never counted against the generator budget) and
+judge with both judges (`moderateName` in generator/moderate.ts). `POST /worker/names/:id/verdict` applies the drawings'
 decision rule and reputation (moderation.ts, logged to moderation.jsonl with `name` instead of `fighterId`): passed,
 `applyName` (auth.ts) puts it everywhere; blocked, the player is told why for a day. Judges that can't run release it
-to wait; nothing is approved without them. `/forge/names/take-down {player}` gives a player a made-up name; `/forge/names/set {player, name}` gives them that one, unjudged. The relay
+to wait; nothing is approved without them. `/worker/names/take-down {player}` gives a player a made-up name; `/worker/names/set {player, name}` gives them that one, unjudged. The relay
 shows a room member by their session's name (`{ t: "name", session }`), never one the page claims.
 `node scripts/namecheck.mjs` walks it in real pages against `scripts/fake-name-judge.mjs`.
 ## The front page
@@ -132,14 +132,14 @@ players' characters, references like the starters, never copies. GET /api/librar
 starters and not deleted. BEST leads with the ids in best.json (an admin's PUT IN BEST on a character,
 newest pick first), then orders the rest by `bestScore` (shared/account.ts): how many player files save it,
 counted when the files are scanned and kept current on save and unsave, moved by its looks grade in
-looks.json (1 to 10, set with the forge token through POST /api/looks); NEWEST is by creation time. A creator deleting a character somebody saved only
+looks.json (1 to 10, set with the generator token through POST /api/looks); NEWEST is by creation time. A creator deleting a character somebody saved only
 marks it `deleted`: it leaves their library and COMMUNITY, its bundle stays, and the entry is
 removed for real when the last saver unsaves it.
 
-## The forge budget
+## The generator budget
 
-Every forge is an Opus agent session paid out of a weekly subscription limit, so `server/budget.ts` holds the
-forge to a budget from `<data>/forge-budget.json` (its shape and default are documented there; a malformed file
+Every generation is an Opus agent session paid out of a weekly subscription limit, so `server/budget.ts` holds the
+character generator to a budget from `<data>/generator-budget.json` (its shape and default are documented there; a malformed file
 stops the server; a change takes a restart, which hands off like a deploy):
 
 ```json
@@ -147,8 +147,8 @@ stops the server; a change takes a restart, which hands off like a deploy):
   "waitingPerPlayer": 1, "guest": { "perIpPerDay": 3 } }
 ```
 
-- A forge counts against the week when the worker claims it (`claims` on the job in forge-jobs.json: the count
-  is derived from the jobs, so it survives restarts and handoffs). Failed, moderator-blocked and retried forges
+- A generation counts against the week when the worker claims it (`claims` on the job in character-jobs.json: the count
+  is derived from the jobs, so it survives restarts and handoffs). Failed, moderator-blocked and retried generations
   count. Weeks are 7-day windows from `weekStartsAt`, in both directions, so moving the anchor moves every window.
 - Sending a drawing spends one of the drawings the player holds (below). Guests (`guest-…` ids) from one address
   (`clientIp`, kept only as a hash, `ipKey`) may send `perIpPerDay` between them a day. Staff (`<data>/staff.json`)
@@ -159,29 +159,29 @@ stops the server; a change takes a restart, which hands off like a deploy):
   client/src/screens/tour.ts, words in gift-words.ts) naming the grant's characters as they're called now, closed
   with POST /characters/bonus/close and remembered in `<data>/bonus-seen.json`.
 - Resting: `paused` (the kill switch, with the reason players read), the worker offline, its agent unavailable, or
-  the week spent. Nothing is claimed; drawings are still taken, `waitingPerPlayer` each, and forged when it reopens.
-- Unavailable: the forge agent's Claude account out of usage ("You've hit your weekly limit · resets 1pm …",
-  `AgentLimit` in forge/limit.ts). The worker hands the job back (POST /forge/jobs/:id/release: back to the front of
+  the week spent. Nothing is claimed; drawings are still taken, `waitingPerPlayer` each, and made when it reopens.
+- Unavailable: the generator agent's Claude account out of usage ("You've hit your weekly limit · resets 1pm …",
+  `AgentLimit` in generator/limit.ts). The worker hands the job back (POST /worker/jobs/:id/release: back to the front of
   the line, its claim and attempt undone, the player's retry untouched), claims nothing until the reset (30 min when
-  it didn't say; forge/claim-pause.ts) and tells Ben once. Players read that character creation is temporarily
+  it didn't say; generator/claim-pause.ts) and tells Ben once. Players read that character creation is temporarily
   unavailable, never a limit or a pause (`UNAVAILABLE` in client/src/screens/character.ts).
-- Offline: `server/forge-watch.ts` takes the worker's polls as its heartbeat; five minutes without one and players
-  read that the forge is taking a break. `FORGE_ALERT_WEBHOOK` (a Discord webhook URL, in the server's .env) gets one
+- Offline: `server/worker-watch.ts` takes the worker's polls as its heartbeat; five minutes without one and players
+  read that the character generator is taking a break. `GENERATOR_ALERT_WEBHOOK` (a Discord webhook URL, in the server's .env) gets one
   message when it goes offline and one when it has been back two minutes; unset, nobody is told. `nextFairJob` puts players with nothing
-  forging first, then whoever has had fewer forges this week, then the queue order, so a backlog is taken a
+  being made first, then whoever has had fewer generations this week, then the queue order, so a backlog is taken a
   player at a time.
-- Maps spend the same week (server/map-forge.ts): a map job is claimed only while the forge isn't resting
-  (`forgeResting`), and each map claim counts `MAP_CLAIM_COST` (2) forges, a map session being 10-15 minutes of Opus
-  to a character's 5-7. The worker makes two maps at once (`MAP_FORGE_CONCURRENCY`) beside its six characters; a map
+- Maps spend the same week (server/map-jobs.ts): a map job is claimed only while the character generator isn't resting
+  (`generatorResting`), and each map claim counts `MAP_CLAIM_COST` (2) generations, a map session being 10-15 minutes of Opus
+  to a character's 5-7. The worker makes two maps at once (`MAP_GENERATOR_CONCURRENCY`) beside its six characters; a map
   whose agent runs out of usage, or whose judges can't run, goes back to the front of the line unclaimed
-  (`POST /forge/map-jobs/:id/release`). No map is made unjudged: other players see it.
-- TRY AGAIN on a failed forge (`retryable`, not one the moderator blocked) requeues the same job once without
+  (`POST /worker/map-jobs/:id/release`). No map is made unjudged: other players see it.
+- TRY AGAIN on a failed generation (`retryable`, not one the moderator blocked) requeues the same job once without
   charging the player; its claim still counts toward the week.
-  POST /characters/:id/requeue with the forge token does the same for the site's own failures (an outage, a
+  POST /characters/:id/requeue with the generator token does the same for the site's own failures (an outage, a
   spent subscription) and isn't held to that once.
-- GET /library carries the player's `ForgeStanding` (shared/account.ts): left, the wall and when it lifts,
-  resting. The title, the creator, the describe page, MY CHARACTERS and the forging screen word it
-  (`forgeWords` in client/src/screens/character.ts). `npm run forge-budget` prints the week from the live data;
+- GET /library carries the player's `GeneratorStanding` (shared/account.ts): left, the wall and when it lifts,
+  resting. The title, the creator, the describe page, MY CHARACTERS and the generating screen word it
+  (`standingWords` in client/src/screens/character.ts). `npm run generator-budget` prints the week from the live data;
   `node scripts/budgetcheck.mjs` walks every state in a browser.
 
 ## Drawings, map generations, bounties and levels
@@ -210,8 +210,8 @@ deal, completion, level-up, claim, conversion and spend to `<data>/bounties.json
   server works out what it was for that player (won, KOs, whose characters, by `findCharacter`'s owner, how many
   different ones, the stage and whether it's a finished player map, `isReadyMap`), counts each match trace once,
   ignores matches under 10 seconds and counts at most 60 a day. It takes the client's word for the result: the
-  daily ceiling, the caps, the guest network cap and the forge week bound what a forged report can get.
-- Sending a map spends a map generation (`spendMap`, from POST /map-forge; 429 with none). Staff and every player
+  daily ceiling, the caps, the guest network cap and the character generator week bound what a made report can get.
+- Sending a map spends a map generation (`spendMap`, from POST /maps; 429 with none). Staff and every player
   on a DEV_LOGIN server (`mapsUnlimited`) make maps without one, spending what they hold first. A map that fails
   through no fault of its maker goes back once, free (TRY AGAIN, `retries` on the job); a blocked one doesn't, and a
   deleted one isn't paid back, as with characters.
@@ -220,23 +220,23 @@ deal, completion, level-up, claim, conversion and spend to `<data>/bounties.json
   once a player has one, one waiting or a map, and the level (screens/status.ts). MAPS shows the map generations
   held, and with none, BOUNTIES where DRAW A MAP was. A guest who signs in brings their drawings, map generations,
   waiting rewards and XP (`moveBounties`).
-- forge-budget.json from before the pile had `perPlayerPerDay` and `guest.lifetime`: `loadBudget` drops them,
+- generator-budget.json from before the pile had `perPlayerPerDay` and `guest.lifetime`: `loadBudget` drops them,
   rewrites the file once and logs it (`retireFields`). test/live-upgrade.test.ts starts a server on live-shaped data.
 - `node scripts/bountyshots.mjs` screenshots every state above on a desktop and a phone both ways, from a fresh
   data dir.
 
 ## The character generator's second pass
 
-Making a character stays one session (forge/PROMPT.md); its sounds and taunt come after, in a second pass, so they add
-nothing to the wait. `server/polish.ts` queues one for every character the forge finishes (`onCharacterMade`) and hands
-it to the worker only while no character is waiting in line and the forge isn't resting (`busyForPolish`): it never takes
+Making a character stays one session (generator/PROMPT.md); its sounds and taunt come after, in a second pass, so they add
+nothing to the wait. `server/polish.ts` queues one for every character the character generator finishes (`onCharacterMade`) and hands
+it to the worker only while no character is waiting in line and the character generator isn't resting (`busyForPolish`): it never takes
 the generator from making characters, and it isn't counted against the budget. While it's queued or running the library
 entry has `polishing: true` and the character plays as it is. The pass ends in a new immutable version: the same cells,
 sheet and CPU study, the taunt cells, a `sounds` map (`SoundCue` in shared/gen/load.ts: `{ url, on: "start" | "hit", gain }`
 by move id, `ko` or `win`, files under `sfx/`) and a module with a `taunt` move; the entry's bundleUrl moves to it. The
 server refuses one whose defs play differently (`playChanges`, shared/gen/same-play.ts) and fails a pass whose character
 was revised or deleted meanwhile, rather than overwrite it. A failed pass is logged (its own `polish` wide event), never
-shown: the character keeps playing without. How the worker runs it: forge/README.md.
+shown: the character keeps playing without. How the worker runs it: generator/README.md.
 
 A taunt is a move that only poses: no hitboxes, hook or anything else that plays, 45 to 150 frames, on its own drawing
 (`cell: "taunt"`; a form may have `taunt-<form>`), checked in `validateGenerated`. Fighters made before October define a
@@ -542,7 +542,7 @@ else, which plays the website with a warning on the session event).
   website account; no Discord, Google or email, no CHANGE NAME, no SIGN OUT (CrazyGames reloads the page on logout).
 - Events: `loadingStart` at init and `loadingStop` with the first screen; `gameplayStart`/`Stop` around a match that
   is running (not paused, not over) and the drawing pad; `happytime` when someone on this computer wins, and when a
-  character is done on the forging screen. CrazyGames' `muteAudio` mutes over the player's volumes.
+  character is done on the generating screen. CrazyGames' `muteAudio` mutes over the player's volumes.
 - Rooms: the room a player is in (one that shows its code) goes to CrazyGames with `updateRoom` (their invite UI uses
   it); INVITE in the lobby copies `inviteLink({ room })`. A page opened from an invite lands in that room, instant
   multiplayer opens a new private room, and an invite accepted while playing opens once no match is on.
@@ -580,7 +580,7 @@ events are sent every 10 s while they change and by `sendBeacon` on `pagehide` o
 
 Server: the relay opens a `room` event per room, a `connection` event per socket (under the page's
 session trace from `?trace=`), and a `match` event per start with per-slot input/hash counts, input
-gaps, leaves and a hash comparison of its own. Forge jobs get an event from queued to done.
+gaps, leaves and a hash comparison of its own. Character jobs get an event from queued to done.
 API requests carry the caller's `x-trace-id`; writes and failures are kept, successful reads only
 when slow. Open server events are rewritten every 30 s and closed with the process.
 
@@ -634,3 +634,15 @@ page asked for with `X-Forwarded-Host: bschoolland.dev` is server/oldhost.ts's: 
 https://supersketchdudes.com/ with its game storage carried in the URL fragment (client/src/move.ts takes it in).
 Fighter URLs in the data carry the build base (`/gen/…`); `scripts/migrate-base.mjs` rewrote `/play/gen/` and
 `/sketch-battle/gen/` when the base moved.
+
+The character and map generators were called the forge until December 2026. What still answers to the old names,
+each to be dropped once nothing uses it:
+- server/data-names.ts moves the data files and folders with "forge" in their names at startup, leaving symlinks
+  (a server refuses to start when an old and a new one are both real); facts.ts renames the `forges` table, and
+  shared/wide.ts `parseRecord` reads old events' kind `forge` and `ForgeScreen` as `generation` and `GeneratingScreen`.
+- server/worker-auth.ts takes `/api/forge/…` and `x-forge-token` from the old worker and BenBot's jobs;
+  server/legacy-pages.ts and the `/forged` static alias answer pages loaded before that deploy.
+- scripts/deploy.sh adds `GENERATOR_*` beside `FORGE_*` in a site's .env, and the server refuses to start with only the old name.
+- On Ben's machine the old units run forge/worker.ts and forge/live/update.sh, shims into generator/; generator/env.ts
+  maps the `FORGE_*` env names and reads ~/.config/sketch-forge/env until generator/live/migrate-host.sh has moved
+  the config, the state folder and the units (`--dry-run` says what it would do).

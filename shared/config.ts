@@ -72,9 +72,9 @@ export const C = {
   DASH_ATTACK_MIN_RUN: 4,
 } as const;
 
-/** How long the forge agent gets for one character; the site takes a job back a little after that. */
-export const FORGE_JOB_MINUTES = 25;
-/** How long a map forge run may take (the worker's limit; the site waits two minutes more before it takes a job back). Generous: maps are a developer tool for now. */
-export const MAP_FORGE_JOB_MINUTES = 60;
+/** How long the generator agent gets for one character; the site takes a job back a little after that. */
+export const CHARACTER_JOB_MINUTES = 25;
+/** How long a map generator run may take (the worker's limit; the site waits two minutes more before it takes a job back). Generous: maps are a developer tool for now. */
+export const MAP_JOB_MINUTES = 60;
 /** How long the character generator's second pass (a character's sounds and taunt) may take; the site takes a job back two minutes after. */
 export const POLISH_JOB_MINUTES = 20;

@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { buildGenerated } from "../shared/gen/load";
 import { registerFighter } from "../shared/fighters/index";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
-import { probeTravel, stalled } from "../forge/travel";
+import { probeTravel, stalled } from "../generator/travel";
 
-const source = readFileSync(new URL("../forge/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../generator/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
 const sprite = { px: 512, feetPx: 448, heightPx: 300, anims: {}, cells: Object.fromEntries(SPRITE_CELLS.map((c) => [c, `/gen/x/${c}.png`])) };
 const LUNGE = "f.vx = f.moveFacing * (9 + c * 7);";
 const fighter = async (id: string, src: string) => {

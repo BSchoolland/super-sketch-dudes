@@ -40,7 +40,7 @@ const VIEWS = {
   upright: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 },
 };
 
-fs.writeFileSync(path.join(data, "forge-budget.json"), JSON.stringify({ perWeek: 250, weekStartsAt: new Date(Date.now() - 3_600_000).toISOString(), paused: null, waitingPerPlayer: 1, guest: { perIpPerDay: 3 } }));
+fs.writeFileSync(path.join(data, "generator-budget.json"), JSON.stringify({ perWeek: 250, weekStartsAt: new Date(Date.now() - 3_600_000).toISOString(), paused: null, waitingPerPlayer: 1, guest: { perIpPerDay: 3 } }));
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now());
 const card = (id, progress = 0, done = false, seen) => ({ id, progress, done, ...(seen ? { seen } : {}) });
 const player = (over) => ({ day, held: 0, maps: 0, waiting: [], xp: 0, matches: [], seq: 0, cards: [], ...over });
@@ -64,7 +64,7 @@ let browser;
 try {
   const startServer = async () => {
     seed();
-    const child = run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", FORGE_TOKEN: "shots" });
+    const child = run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", GENERATOR_TOKEN: "shots" });
     await up(`${server}/api/health`, "server");
     return child;
   };
@@ -86,8 +86,8 @@ try {
       g.strokeRect(200 + seed * 60, 220, 160, 22); g.strokeRect(470 - seed * 40, 160 + seed * 20, 140, 22);
       return c.toDataURL("image/png").split(",")[1];
     }, i);
-    fs.mkdirSync(path.join(data, "map-forge", m.id), { recursive: true });
-    fs.writeFileSync(path.join(data, "map-forge", m.id, "drawing.png"), Buffer.from(png, "base64"));
+    fs.mkdirSync(path.join(data, "map-drawings", m.id), { recursive: true });
+    fs.writeFileSync(path.join(data, "map-drawings", m.id, "drawing.png"), Buffer.from(png, "base64"));
   }
   await scribbler.close();
 

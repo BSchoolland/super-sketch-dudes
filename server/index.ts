@@ -14,12 +14,12 @@ import { attachGames } from "./games";
 import { applyName, attachAuth, playerFromSession } from "./auth";
 import { attachNameJudging } from "./name-requests";
 import { initLibrary } from "./library";
-import { attachForge, forgeResting } from "./forge";
+import { attachCharacterJobs, generatorResting } from "./character-jobs";
 import { attachPolish } from "./polish";
-import { webhookAlert } from "./forge-watch";
+import { webhookAlert } from "./worker-watch";
 import { attachCharacters } from "./characters";
 import { attachBounties, loadBounties } from "./bounties";
-import { attachMapForge } from "./map-forge";
+import { attachMapJobs } from "./map-jobs";
 import { attachBrawlStats } from "./brawl-stats";
 import { attachEvents, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
 import { iceConfigured } from "./ice";
@@ -29,6 +29,9 @@ import { OLD_HOST, oldHostPage } from "./oldhost";
 import { attachHome } from "./home";
 import { attachSharePages, attachShareApi } from "./share";
 import { CRAZYGAMES_JWKS } from "./crazygames";
+import { legacyWorkerRoutes } from "./worker-auth";
+import { legacyPageCalls } from "./legacy-pages";
+import { migrateDataNames } from "./data-names";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -40,6 +43,7 @@ const at = (p: string, ...more: string[]): string[] => [...new Set([p, `${BASE}$
 const PLAY = "/play";
 const DATA_DIR = process.env.SKETCHBATTLE_DATA ?? path.join(root, "server-data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
+migrateDataNames(DATA_DIR);
 initEvents(DATA_DIR);
 const processEvent = watchProcess({ port: PORT, base: BASE, node: process.version }, () => saveHandoff(DATA_DIR));
 
@@ -47,9 +51,10 @@ const app = express();
 // API answers are never cached or revalidated: Safari can turn a 304 into an empty body when its copy is gone,
 // which every JSON caller then fails to parse ("The string did not match the expected pattern")
 app.set("etag", false);
-// forge completions carry nine PNG cells + a sheet as base64; a new character carries its drawing
-// a forged map's files (MAP_PAYLOAD_MAX, base64) and a map maker's two drawings with their strokes: generous, a developer tool for now
-app.use((req, res, next) => express.json({ limit: req.path.includes("/forge/map-jobs/") ? "90mb" : req.path.endsWith("/map-forge") ? "24mb" : req.path.includes("/forge/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") ? "4mb" : req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : "8kb" })(req, res, next));
+app.use(legacyWorkerRoutes, legacyPageCalls);
+// a finished character carries nine PNG cells + a sheet as base64; a new character carries its drawing
+// a made map's files (MAP_PAYLOAD_MAX, base64) and a map maker's two drawings with their strokes: generous, a developer tool for now
+app.use((req, res, next) => express.json({ limit: req.path.includes("/worker/map-jobs/") ? "90mb" : req.path.endsWith("/maps") ? "24mb" : req.path.includes("/worker/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") ? "4mb" : req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : "8kb" })(req, res, next));
 const api = express.Router();
 app.use(at("/api", `${PLAY}/api`), api);
 api.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
@@ -57,8 +62,12 @@ api.use(requestEvents());
 
 api.get("/health", (_req, res) => res.json({ ok: true, build: process.env.BUILD ?? "dev" }));
 
-const FORGE_TOKEN = process.env.FORGE_TOKEN ?? "";
-if (!FORGE_TOKEN) console.warn("FORGE_TOKEN unset: the forge and game bundle uploads are disabled");
+const GENERATOR_TOKEN = process.env.GENERATOR_TOKEN ?? "";
+for (const old of ["FORGE_TOKEN", "FORGE_ALERT_WEBHOOK"]) {
+  const now = old.replace("FORGE_", "GENERATOR_");
+  if (process.env[old] && !process.env[now]) throw new Error(`${old} is set and ${now} isn't: it's ${now} now (scripts/deploy.sh adds it to a site's .env)`);
+}
+if (!GENERATOR_TOKEN) console.warn("GENERATOR_TOKEN unset: the generator worker and game bundle uploads are disabled");
 const ice = iceConfigured();
 if (!ice.stun || !ice.turn) console.warn(`peer-to-peer: ${ice.stun} STUN and ${ice.turn} TURN servers (RTC_STUN, RTC_TURN, RTC_TURN_SECRET); pairs that can't connect directly play over the relay`);
 // a fake Discord stands in for the real one only on a DEV_LOGIN server (scripts/activitycheck.mjs)
@@ -70,9 +79,9 @@ if (process.env.CRAZYGAMES_JWKS && process.env.DEV_LOGIN !== "1") throw new Erro
 const CRAZYGAMES_GAME_ID = process.env.CRAZYGAMES_GAME_ID || null;
 if (!CRAZYGAMES_GAME_ID) console.warn("CRAZYGAMES_GAME_ID unset: nobody can sign in with a CrazyGames account");
 // a Discord webhook URL (with ?thread_id= to post in a thread)
-const FORGE_ALERT_WEBHOOK = process.env.FORGE_ALERT_WEBHOOK || null;
-if (!FORGE_ALERT_WEBHOOK) console.warn("FORGE_ALERT_WEBHOOK unset: nobody is told when the forge worker stops polling");
-// sign-in, libraries, the forge queue, the creator
+const GENERATOR_ALERT_WEBHOOK = process.env.GENERATOR_ALERT_WEBHOOK || null;
+if (!GENERATOR_ALERT_WEBHOOK) console.warn("GENERATOR_ALERT_WEBHOOK unset: nobody is told when the generator worker stops polling");
+// sign-in, libraries, the character queue, the creator
 initLibrary(DATA_DIR);
 loadBounties(DATA_DIR, { devLogin: process.env.DEV_LOGIN === "1" });
 attachAuth(api, {
@@ -80,23 +89,23 @@ attachAuth(api, {
   discord: { api: process.env.DISCORD_API ?? "https://discord.com/api", clientSecret: DISCORD_CLIENT_SECRET },
   crazygames: { jwks: process.env.CRAZYGAMES_JWKS ?? CRAZYGAMES_JWKS, gameId: CRAZYGAMES_GAME_ID },
 });
-attachForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen`, alert: FORGE_ALERT_WEBHOOK ? webhookAlert(FORGE_ALERT_WEBHOOK) : null });
-attachPolish(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen` });
-// typed names wait for the moderator's judges, which the forge worker runs
-attachNameJudging(api, { token: FORGE_TOKEN, rename: applyName });
+attachCharacterJobs(api, { token: GENERATOR_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen`, alert: GENERATOR_ALERT_WEBHOOK ? webhookAlert(GENERATOR_ALERT_WEBHOOK) : null });
+attachPolish(api, { token: GENERATOR_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen` });
+// typed names wait for the moderator's judges, which the generator worker runs
+attachNameJudging(api, { token: GENERATOR_TOKEN, rename: applyName });
 // before the characters: their GET /characters/:id would take /characters/shared
-attachShareApi(api, FORGE_TOKEN);
-attachCharacters(api, FORGE_TOKEN, DATA_DIR);
+attachShareApi(api);
+attachCharacters(api, GENERATOR_TOKEN, DATA_DIR);
 attachBounties(api);
 // player-made maps: drawings paid for with map generations in, the worker's stages out (only while the character
 // generator isn't resting), served under map-gen/
-const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, resting: (now) => !!forgeResting(now) });
+const mapGenDir = attachMapJobs(api, { token: GENERATOR_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, resting: (now) => !!generatorResting(now) });
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {
   try {
     const { swept, kept } = sweepGuests(Date.now());
     if (swept) console.log(`guests: deleted ${swept} who stopped playing`);
-    if (kept.length) processEvent.issue("warn", "guest-sweep", `kept ${kept.length} idle guests (open forge jobs, or a starter or the dummy is theirs): ${kept.slice(0, 5).join(", ")}`);
+    if (kept.length) processEvent.issue("warn", "guest-sweep", `kept ${kept.length} idle guests (open character jobs, or a starter or the dummy is theirs): ${kept.slice(0, 5).join(", ")}`);
   } catch (error) {
     console.error("guest sweep failed", error);
     processEvent.issue("error", "guest-sweep", error instanceof Error ? error.message : String(error), error instanceof Error ? error.stack : undefined);
@@ -105,7 +114,7 @@ const sweep = (): void => {
 sweep();
 setInterval(sweep, 6 * 3_600_000).unref();
 // game bundles: whole builds of the game, one folder per hash; rooms switch between them live
-attachGames(api, { token: FORGE_TOKEN, dataDir: DATA_DIR });
+attachGames(api, { token: GENERATOR_TOKEN, dataDir: DATA_DIR });
 const gamesDir = path.join(DATA_DIR, "games");
 app.use(at("/games", `${PLAY}/games`), express.static(gamesDir, { maxAge: "1y", immutable: true }));
 const genDir = path.join(DATA_DIR, "gen");
@@ -152,6 +161,8 @@ attachSharePages(app, { at, base: `${BASE}/`, indexFile: path.join(clientDir, "i
 // house fighters keep their URLs across builds, so they're kept only briefly, with no ETag or Last-Modified: a browser
 // downloads them again rather than revalidating (Safari can turn a 304 into an empty body)
 app.use(at("/house"), express.static(path.join(clientDir, "house"), { maxAge: "5m", etag: false, lastModified: false }));
+// a page loaded before the shipped maps' folder was named maps/ fetches them from forged/ (legacy-pages.ts)
+app.use(at("/forged"), express.static(path.join(clientDir, "maps"), staticOpts));
 app.use(at("/"), express.static(clientDir, staticOpts));
 // the privacy notice and terms: plain pages beside the game (privacy.html is the URL Google's consent screen has)
 for (const page of ["privacy", "terms"]) app.get(at(`/${page}`), (_req, res) => res.sendFile(path.join(clientDir, `${page}.html`)));

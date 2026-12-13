@@ -1,5 +1,5 @@
 import { site } from "./base";
-import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type ForgeStanding, type LastPlayed, type NameStanding, type News, type Player, type LibraryEntry, isGuest } from "../../shared/account";
+import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Player, type LibraryEntry, isGuest } from "../../shared/account";
 import { FRESH_MS, releasesSince, type Fresh, type Release } from "../../shared/releases";
 import type { Strokes } from "../../shared/strokes";
 import { sessionTrace } from "./telemetry/events";
@@ -216,7 +216,7 @@ function heardClock(res: Response): void {
   if (serverAhead === null || Math.abs(ahead - serverAhead) > 2000) serverAhead = ahead;
 }
 
-/** Now by the server's clock, ms: what server timestamps (a forge's `stageAt`) are measured against. */
+/** Now by the server's clock, ms: what server timestamps (a generation's `stageAt`) are measured against. */
 export const serverNow = (): number => Date.now() + (serverAhead ?? 0);
 
 /** An API call the server refused: `said` is its `{ error }`, written for the player, when it sent one. */
@@ -252,7 +252,7 @@ export async function apiBlob(path: string): Promise<Blob> {
 }
 
 export const library = {
-  list: () => api<{ player: Player; characters: LibraryEntry[]; forge: ForgeStanding }>("/library"),
+  list: () => api<{ player: Player; characters: LibraryEntry[]; standing: GeneratorStanding }>("/library"),
   /** `n` random contenders for the brawl, none of `not`; a house fighter comes with no bundleUrl. */
   sample: (n: number, not: string[]) => api<{ characters: { id: string; name: string | null; bundleUrl: string | null }[] }>(`/characters/sample?n=${n}&not=${not.join(",")}`),
   dummy: () => api<{ character: LibraryEntry | null }>("/dummy"),
@@ -267,12 +267,12 @@ export const library = {
   community: (sort: CommunitySort, page: number, q = "") => api<{ characters: CommunityCharacter[]; pages: number; picker: boolean }>(`/characters/community?sort=${sort}&page=${page}&q=${encodeURIComponent(q)}`),
   setBest: (id: string, best: boolean) => api<{ best: boolean }>(`/characters/community/${id}/best`, { method: "POST", body: JSON.stringify({ best }) }),
   featured: () => api<{ characters: FeaturedCharacter[]; made: number }>("/characters/featured"),
-  /** `hint` is what the player typed on the describe page; the forge's design pass reads it. */
-  create: (png: string, strokes: Strokes | null, hint: { name: string; description: string }, pub: boolean) => api<{ character: LibraryEntry; forge: ForgeStanding }>("/characters", { method: "POST", body: JSON.stringify({ png, strokes, ...hint, public: pub }) }),
+  /** `hint` is what the player typed on the describe page; the character generator's design pass reads it. */
+  create: (png: string, strokes: Strokes | null, hint: { name: string; description: string }, pub: boolean) => api<{ character: LibraryEntry; standing: GeneratorStanding }>("/characters", { method: "POST", body: JSON.stringify({ png, strokes, ...hint, public: pub }) }),
   /** TRY AGAIN on a character that failed through no fault of the player's (`retryable`): free, once. */
-  retry: (id: string) => api<{ character: LibraryEntry; forge: ForgeStanding }>(`/characters/${id}/retry`, { method: "POST" }),
+  retry: (id: string) => api<{ character: LibraryEntry; standing: GeneratorStanding }>(`/characters/${id}/retry`, { method: "POST" }),
   get: (id: string) => api<{ character: LibraryEntry }>(`/characters/${id}`),
   /** Admins only: start today's allowance over. */
-  resetAllowance: () => api<{ forge: ForgeStanding }>("/characters/allowance/reset", { method: "POST" }),
-  closeBonus: () => api<{ forge: ForgeStanding }>("/characters/bonus/close", { method: "POST" }),
+  resetAllowance: () => api<{ standing: GeneratorStanding }>("/characters/allowance/reset", { method: "POST" }),
+  closeBonus: () => api<{ standing: GeneratorStanding }>("/characters/bonus/close", { method: "POST" }),
 };

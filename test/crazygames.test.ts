@@ -8,7 +8,7 @@ import type { Server } from "node:http";
 import { attachAuth } from "../server/auth";
 import { initLibrary, upsertCharacter } from "../server/library";
 import { initEvents } from "../server/events";
-import { attachMapForge } from "../server/map-forge";
+import { attachMapJobs } from "../server/map-jobs";
 import { loadBounties } from "../server/bounties";
 import { attachCharacters } from "../server/characters";
 import { crazyGamesPlayerId, verifyCrazyGamesToken, type Jwk } from "../server/crazygames";
@@ -36,7 +36,7 @@ async function gameServer(gameId: string | null, jwks = fake.jwks): Promise<Game
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks, gameId } });
-  attachMapForge(api, { token: "t0k", dataDir, genBase: "/map-gen", resting: () => false });
+  attachMapJobs(api, { token: "t0k", dataDir, genBase: "/map-gen", resting: () => false });
   // a dev server: anyone makes maps
   loadBounties(dataDir, { devLogin: true });
   attachCharacters(api, "t0k", dataDir);
@@ -83,8 +83,8 @@ describe("a CrazyGames user token", () => {
   it("is refused unless it's RS256 with a key we have, and a changed payload breaks the signature", () => {
     const real = fake.mint("Ann_Stub");
     const [h, p, s] = real.split(".");
-    const forged = { ...JSON.parse(Buffer.from(p, "base64url").toString()), userId: "someone-else" };
-    expect(verify(`${h}.${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${s}`)).toEqual({ error: "bad signature" });
+    const tampered = { ...JSON.parse(Buffer.from(p, "base64url").toString()), userId: "someone-else" };
+    expect(verify(`${h}.${Buffer.from(JSON.stringify(tampered)).toString("base64url")}.${s}`)).toEqual({ error: "bad signature" });
     const none = `${Buffer.from(JSON.stringify({ alg: "none", kid: "ingame-auth" })).toString("base64url")}.${p}.`;
     expect(verify(none)).toEqual({ error: "token signed with none, not RS256" });
     expect(verify(fake.mint("Ann_Stub", { header: { kid: "rotated-away" } }))).toEqual({ error: "no CrazyGames key rotated-away", unknownKey: true });
@@ -123,7 +123,7 @@ describe("POST /auth/crazygames", () => {
     const game = await gameServer(GAME);
     const userId = fakeCrazyGamesUserId("Old_Name");
     const before = await signedIn(await game.post("/auth/crazygames", { token: fake.mint("Old_Name") }));
-    const drawn = await game.post("/map-forge", blankMap("CG MAP"), before.session);
+    const drawn = await game.post("/maps", blankMap("CG MAP"), before.session);
     expect(drawn.status).toBe(200);
     const mapId = ((await drawn.json()) as { id: string }).id;
     const after = await signedIn(await game.post("/auth/crazygames", { token: fake.mint("New_Name", { payload: { userId } }) }));

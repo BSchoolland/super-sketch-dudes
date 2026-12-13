@@ -1,6 +1,6 @@
 /**
- * The house roster: forged characters that ship with the game, served from /house/<id>/. They
- * are the CPU opponents when a library is empty, the forge's balance ladder, and the test
+ * The house roster: generated characters that ship with the game, served from /house/<id>/. They
+ * are the CPU opponents when a library is empty, the character generator's balance ladder, and the test
  * fixtures. Bundles are built by scripts/house-roster.mjs.
  */
 export const HOUSE_ROSTER = [

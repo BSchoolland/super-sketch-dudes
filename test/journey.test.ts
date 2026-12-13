@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { journey, type ForgeJobRecord } from "../server/journey";
+import { journey, type CharacterJobRecord } from "../server/journey";
 import { visitors } from "../server/visitors";
 import type { StoredEvent } from "../server/eventlog";
 
@@ -11,11 +11,11 @@ function session(trace: string, t0: number, t1: number, screens: [string, number
   return { at: "", id: `e-${trace}`, kind: "session", source: "client", trace, parent: null, level: "info", headline: null, t0, t1, seq: 3, final: false, issues: [],
     business: { screens }, client: { session: trace, build: "dev", bundle: "", ua: UA, w: 1280, h: 720, dpr: 1, player: pip } };
 }
-function forge(id: string, t0: number, t1: number, ok: boolean): StoredEvent {
-  return { at: "", id: `e-${id}`, kind: "forge", source: "server", trace: `f-${id}`, parent: null, level: "info", headline: null, t0, t1, seq: 6, final: true, issues: [],
+function jobEvent(id: string, t0: number, t1: number, ok: boolean): StoredEvent {
+  return { at: "", id: `e-${id}`, kind: "generation", source: "server", trace: `f-${id}`, parent: null, level: "info", headline: null, t0, t1, seq: 6, final: true, issues: [],
     business: { job: { id, owner: pip.id }, ...(ok ? { result: { bundleUrl: "/gen/x/bundle.json" } } : {}) } };
 }
-const job = (id: string): ForgeJobRecord => ({ id, fighterId: `gen-${id}`, hint: { name: "SAM", description: "he walks" }, drawingPath: "/d.png", status: "done", error: null, createdAt: T0, result: null, moderation: null, blocked: false });
+const job = (id: string): CharacterJobRecord => ({ id, fighterId: `gen-${id}`, hint: { name: "SAM", description: "he walks" }, drawingPath: "/d.png", status: "done", error: null, createdAt: T0, result: null, moderation: null, blocked: false });
 
 function build(events: StoredEvent[]) {
   const v = visitors(events, 0, new Set());
@@ -23,12 +23,12 @@ function build(events: StoredEvent[]) {
 }
 
 describe("journey", () => {
-  it("follows what they did while the forge ran, and stretches past the window to see it finish", () => {
+  it("follows what they did while the character generator ran, and stretches past the window to see it finish", () => {
     const j = build([
       session("s-1", T0, T0 + 15 * 60_000, [["TitleScreen", 0], ["CreateScreen", 5], ["DescribeScreen", 65], ["LibraryScreen", 80], ["LoadingScreen", 90], ["VersusScreen", 91]]),
-      forge("j1", T0 + 80_000, T0 + 12 * 60_000, true),
+      jobEvent("j1", T0 + 80_000, T0 + 12 * 60_000, true),
     ]);
-    const f = j.forges[0];
+    const f = j.characterJobs[0];
     expect(f.during.map((s) => s.screen)).toEqual(["LibraryScreen", "LoadingScreen", "VersusScreen"]);
     expect(f.atDone).toBe("VersusScreen");
     expect(f.goneAt).toBeNull();
@@ -38,10 +38,10 @@ describe("journey", () => {
   it("tells when they had left before their fighter was done", () => {
     const j = build([
       session("s-1", T0, T0 + 90_000, [["TitleScreen", 0], ["CreateScreen", 5], ["LibraryScreen", 85]]),
-      forge("j1", T0 + 84_000, T0 + 10 * 60_000, true),
+      jobEvent("j1", T0 + 84_000, T0 + 10 * 60_000, true),
     ]);
-    expect(j.forges[0].atDone).toBeNull();
-    expect(j.forges[0].goneAt).toBe(T0 + 90_000);
-    expect(j.forges[0].looked).toBe(false);
+    expect(j.characterJobs[0].atDone).toBeNull();
+    expect(j.characterJobs[0].goneAt).toBe(T0 + 90_000);
+    expect(j.characterJobs[0].looked).toBe(false);
   });
 });

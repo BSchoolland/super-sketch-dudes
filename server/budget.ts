@@ -1,28 +1,28 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import type { ForgeStanding, Player } from "../shared/account";
-import type { WorkerState } from "./forge-watch";
+import type { GeneratorStanding, Player } from "../shared/account";
+import type { WorkerState } from "./worker-watch";
 import { bonusLeft, currentGrants, type BonusGrant } from "./bonus";
 
 /**
- * The forge's budget. Every forge is an Opus agent session paid for out of a weekly subscription limit, so the
- * server holds the forge to a number of forges a week, in 7-day windows counted from `weekStartsAt` (the instant
+ * The character generator's budget. Every generation is an Opus agent session paid for out of a weekly subscription limit, so the
+ * server holds the character generator to a number of generations a week, in 7-day windows counted from `weekStartsAt` (the instant
  * the subscription's window resets), and each player to a share of it.
  *
- * <dataDir>/forge-budget.json, read at startup (a malformed file stops the server; restart to apply a change):
- *   perWeek          forges the worker may claim in one window; a claim is when the money is spent, so a forge
+ * <dataDir>/generator-budget.json, read at startup (a malformed file stops the server; restart to apply a change):
+ *   perWeek          generations the worker may claim in one window; a claim is when the money is spent, so a generation
  *                    that later fails or is blocked by the moderator counts, and so does each retry
  *   weekStartsAt     an ISO instant a window starts at; windows run 7 days from it in both directions
- *   paused           null, or why the forge is paused (the kill switch: nothing new is claimed)
- *   waitingPerPlayer drawings a player may leave waiting while the forge rests (paused, offline, unavailable or the week spent)
+ *   paused           null, or why the character generator is paused (the kill switch: nothing new is claimed)
+ *   waitingPerPlayer drawings a player may leave waiting while the character generator rests (paused, offline, unavailable or the week spent)
  *   guest            { perIpPerDay: drawings guests on one network may send a day between them }
  * What each player may send is the drawings they hold (server/bounties.ts).
  * Missing, it is DEFAULT_BUDGET. <dataDir>/staff.json (a JSON array of player ids; missing means none) lists
- * players who may fill their own pile to try things; their forges still count toward the week. Bonus characters
+ * players who may fill their own pile to try things; their generations still count toward the week. Bonus characters
  * (server/bonus.ts) are spent once a player's pile is empty, and count toward the week too.
  */
-export interface ForgeBudget {
+export interface GeneratorBudget {
   perWeek: number;
   weekStartsAt: string;
   paused: string | null;
@@ -30,7 +30,7 @@ export interface ForgeBudget {
   guest: { perIpPerDay: number };
 }
 
-export const DEFAULT_BUDGET: ForgeBudget = {
+export const DEFAULT_BUDGET: GeneratorBudget = {
   perWeek: 100,
   weekStartsAt: "2026-11-06T19:00:00Z",
   paused: null,
@@ -39,14 +39,14 @@ export const DEFAULT_BUDGET: ForgeBudget = {
 };
 
 /** Which allowance a job drew on when it was sent: the player's own, or a bonus character once that was used up. */
-export type Allowance = ForgeStanding["kind"] | "bonus";
+export type Allowance = GeneratorStanding["kind"] | "bonus";
 
-/** What the budget reads off a forge job. */
+/** What the budget reads off a character job. */
 export interface BudgetJob {
   owner: string;
   status: "queued" | "running" | "done" | "failed";
   createdAt: number;
-  /** Every time the worker claimed it: each one is a forge paid for. */
+  /** Every time the worker claimed it: each one is a generation paid for. */
   claims: number[];
   allowance: Allowance;
   /** A guest's network (a hash of its address), for the per-network cap; null for everyone else. */
@@ -58,7 +58,7 @@ export const claimsOf = (j: { claims?: number[]; claimedAt: number }): number[] 
 
 export const DAY_MS = 86_400_000, WEEK_MS = 7 * DAY_MS;
 
-export function parseBudget(raw: unknown, where: string): ForgeBudget {
+export function parseBudget(raw: unknown, where: string): GeneratorBudget {
   const fail = (why: string): never => { throw new Error(`${where}: ${why} (see server/budget.ts)`); };
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("must be a JSON object");
   const b = raw as Record<string, unknown>;
@@ -87,7 +87,7 @@ export function parseStaff(raw: unknown, where: string): Set<string> {
   return new Set(raw);
 }
 
-let budget: ForgeBudget = DEFAULT_BUDGET;
+let budget: GeneratorBudget = DEFAULT_BUDGET;
 let staff = new Set<string>();
 
 /** Fields the budget no longer has: each player's own pile (server/bounties.ts) took their place. */
@@ -107,9 +107,9 @@ export function retireFields(raw: unknown): { raw: unknown; dropped: string[] } 
   return { raw: b, dropped };
 }
 
-/** Reads forge-budget.json (rewriting it once without retired fields) and staff.json; throws on a malformed one. */
-export function loadBudget(dataDir: string): ForgeBudget {
-  const file = path.join(dataDir, "forge-budget.json");
+/** Reads generator-budget.json (rewriting it once without retired fields) and staff.json; throws on a malformed one. */
+export function loadBudget(dataDir: string): GeneratorBudget {
+  const file = path.join(dataDir, "generator-budget.json");
   if (fs.existsSync(file)) {
     const { raw, dropped } = retireFields(JSON.parse(fs.readFileSync(file, "utf8")));
     budget = parseBudget(raw, file);
@@ -119,14 +119,14 @@ export function loadBudget(dataDir: string): ForgeBudget {
     }
   } else {
     budget = DEFAULT_BUDGET;
-    console.warn(`no ${file}: the forge budget is the default, ${JSON.stringify(DEFAULT_BUDGET)}`);
+    console.warn(`no ${file}: the generator budget is the default, ${JSON.stringify(DEFAULT_BUDGET)}`);
   }
   const staffFile = path.join(dataDir, "staff.json");
   staff = fs.existsSync(staffFile) ? parseStaff(JSON.parse(fs.readFileSync(staffFile, "utf8")), staffFile) : new Set();
   return budget;
 }
 
-export const currentBudget = (): ForgeBudget => budget;
+export const currentBudget = (): GeneratorBudget => budget;
 
 export const staffIds = (): ReadonlySet<string> => staff;
 
@@ -144,11 +144,11 @@ export function claimsBetween(jobs: Iterable<Pick<BudgetJob, "claims">>, start: 
 }
 
 let alsoSpent: () => Iterable<Pick<BudgetJob, "claims">> = () => [];
-/** Other claims that spend the forge's week: the map generator's (server/map-forge.ts), each as many as it costs. */
+/** Other claims that spend the character generator's week: the map generator's (server/map-jobs.ts), each as many as it costs. */
 export function spendsTheWeekToo(claims: () => Iterable<Pick<BudgetJob, "claims">>): void { alsoSpent = claims; }
 
-/** Why the forge isn't taking jobs, or null when it is. `worker`: whether it's there and able to work (forge-watch.ts). */
-export function restingOf(jobs: Iterable<BudgetJob>, now: number, worker: WorkerState, b = budget): ForgeStanding["resting"] {
+/** Why the character generator isn't taking jobs, or null when it is. `worker`: whether it's there and able to work (worker-watch.ts). */
+export function restingOf(jobs: Iterable<BudgetJob>, now: number, worker: WorkerState, b = budget): GeneratorStanding["resting"] {
   if (b.paused !== null) return { kind: "paused", reason: b.paused };
   if (worker.offline !== null) return { kind: "offline" };
   if (worker.unavailable && now < worker.unavailable.retryAt) return { kind: "unavailable", until: worker.unavailable.until };
@@ -156,23 +156,24 @@ export function restingOf(jobs: Iterable<BudgetJob>, now: number, worker: Worker
   return claimsBetween([...jobs, ...alsoSpent()], week.start, week.end) >= b.perWeek ? { kind: "week", until: week.end } : null;
 }
 
-export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): ForgeStanding["kind"] =>
+export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): GeneratorStanding["kind"] =>
   s.has(player.id) ? "staff" : player.id.startsWith("guest-") ? "guest" : "player";
 
 /** A network's key on a guest's jobs: the address itself isn't kept. */
+// the salt stays as it is: stored jobs carry these keys
 export const ipKeyOf = (ip: string): string => crypto.createHash("sha256").update(`sketch-battle forge ${ip}`).digest("hex").slice(0, 16);
 
 /**
  * Where a player stands: `held` is the drawings they hold (server/bounties.ts), `day` the day the per-network cap on
  * guests counts in, when more drawings are next given.
  */
-export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, worker: WorkerState, held: number, day: { start: number; end: number }, b = budget, s: ReadonlySet<string> = staff, g: ReadonlyMap<string, BonusGrant> = currentGrants()): Omit<ForgeStanding, "gift"> {
+export function standing(player: Player, ip: string, jobs: readonly BudgetJob[], now: number, worker: WorkerState, held: number, day: { start: number; end: number }, b = budget, s: ReadonlySet<string> = staff, g: ReadonlyMap<string, BonusGrant> = currentGrants()): Omit<GeneratorStanding, "gift"> {
   const kind = allowanceOf(player, s);
   const mine = jobs.filter((j) => j.owner === player.id);
   const bonus = bonusLeft(player.id, mine, g);
   const waiting = mine.filter((j) => j.status === "queued").length;
   const resting = restingOf(jobs, now, worker, b);
-  let left = held, wall: ForgeStanding["wall"] = null, moreAt: number | null = null;
+  let left = held, wall: GeneratorStanding["wall"] = null, moreAt: number | null = null;
   if (!left) { wall = "empty"; moreAt = day.end; }
   else if (kind === "guest") {
     const key = ipKeyOf(ip);
@@ -183,16 +184,16 @@ export function standing(player: Player, ip: string, jobs: readonly BudgetJob[],
   return { kind, left, wall, moreAt, resting, waiting, waitingPerPlayer: b.waitingPerPlayer, bonus };
 }
 
-const REFUSALS: Record<NonNullable<ForgeStanding["wall"]>, string> = {
+const REFUSALS: Record<NonNullable<GeneratorStanding["wall"]>, string> = {
   empty: "you're out of drawings: bounties earn more",
   network: "guests on this network have made today's characters: sign in to draw more",
   waiting: "new characters are paused and your drawing is already waiting in line",
 };
-const OFFLINE_WAITING = "the forge is taking a break and your drawing is already saved for when it's back";
+const OFFLINE_WAITING = "new characters are on a break and your drawing is already saved for when they're back";
 const UNAVAILABLE_WAITING = "character creation is temporarily unavailable and your drawing is already saved for when it's back";
 
 /** May this player send a drawing now: the allowance it draws on (a bonus character once their pile is empty), or why not. */
-export function admit(st: Omit<ForgeStanding, "gift">): { allowance: Allowance } | { refused: string } {
+export function admit(st: Omit<GeneratorStanding, "gift">): { allowance: Allowance } | { refused: string } {
   if (!st.wall) return { allowance: st.left ? st.kind : "bonus" };
   if (st.wall === "waiting" && st.resting?.kind === "offline") return { refused: OFFLINE_WAITING };
   if (st.wall === "waiting" && st.resting?.kind === "unavailable") return { refused: UNAVAILABLE_WAITING };

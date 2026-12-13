@@ -5,7 +5,7 @@ import { COMMUNITY_PAGE, COMMUNITY_SORTS, DRAW_PNG_MAX_BYTES, isGuest, HINT_DESC
 import { playerOf } from "./auth";
 import type { WideEvent } from "../shared/wide";
 import type { LibraryEntry } from "../shared/account";
-import { drawingUrlOf, enqueueJob, entryOf, jobOf, newFighterId, retryJob, reviseCharacter, standingOf, storeCharacter } from "./forge";
+import { drawingUrlOf, enqueueJob, entryOf, jobOf, newFighterId, retryJob, reviseCharacter, standingOf, storeCharacter } from "./character-jobs";
 import { admit, staffIds } from "./budget";
 import { closeGift, giftOf } from "./bonus";
 import { countSave, refillDrawings, spendDrawing } from "./bounties";
@@ -13,13 +13,14 @@ import { clientIp } from "./school";
 import { favoritesOf, setFavorite, isListed, communityCharacters, rankedCommunity, bestIds, lookOf, saveCount, setBest, setLooks, dummyEntry, everyCharacter, findCharacter, libraryOf, removeCharacter, saveCharacter, savedOf, setDummy, setPublic, setStarters, starterEntries, starterIds, setHeld, takeDown, unsaveCharacter, upsertCharacter } from "./library";
 import { HOUSE_ROSTER } from "../shared/house";
 import { drawWeighted } from "./weighted";
+import { requireToken } from "./worker-auth";
 
 /** The character creator and the library, over HTTP, for signed-in players. */
-export function attachCharacters(api: express.Router, forgeToken = "", dataDir = ""): void {
+export function attachCharacters(api: express.Router, token = "", dataDir = ""): void {
   api.get("/library", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
-    res.json({ player, characters: libraryWithSaves(player.id), forge: standingOf(player, clientIp(req)) });
+    res.json({ player, characters: libraryWithSaves(player.id), standing: standingOf(player, clientIp(req)) });
   });
 
   // someone else's public character into your library, by reference
@@ -116,27 +117,27 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     res.json({ characters, made: everyCharacter().filter((c) => !starterIds().includes(c.id)).length });
   });
 
-  // reference fighters every player starts with; the forge token sets the list
+  // reference fighters every player starts with; the generator token sets the list
   api.get("/starters", (_req, res) => res.json({ ids: starterIds(), characters: starterEntries() }));
   api.post("/starters", (req, res) => {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+    if (!requireToken(req, res, token)) return;
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : null;
     if (!ids) return res.status(400).json({ error: "ids required" });
     try { res.json({ ids: setStarters(ids) }); } catch (e) { res.status(404).json({ error: (e as Error).message }); }
   });
 
-  // how cool characters look, 1 to 10; the forge token adds or replaces grades: { looks: { <id>: <grade> } }
+  // how cool characters look, 1 to 10; the generator token adds or replaces grades: { looks: { <id>: <grade> } }
   api.post("/looks", (req, res) => {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+    if (!requireToken(req, res, token)) return;
     const looks = req.body?.looks;
     if (!looks || typeof looks !== "object" || Array.isArray(looks)) return res.status(400).json({ error: "looks required" });
     try { setLooks(looks as Record<string, number>); res.json({ graded: Object.keys(looks).length }); } catch (e) { res.status(400).json({ error: (e as Error).message }); }
   });
 
-  // the practice dummy; the forge token picks which character it is
+  // the practice dummy; the generator token picks which character it is
   api.get("/dummy", (_req, res) => res.json({ character: dummyEntry() }));
   api.post("/dummy", (req, res) => {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+    if (!requireToken(req, res, token)) return;
     if (typeof req.body?.id !== "string") return res.status(400).json({ error: "id required" });
     try { setDummy(req.body.id); res.json({ character: dummyEntry() }); } catch (e) { res.status(404).json({ error: (e as Error).message }); }
   });
@@ -151,7 +152,7 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
 
   // a moderator taking a character down, from its owner and everyone who saved it
   api.post("/characters/:id/take-down", (req, res) => {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+    if (!requireToken(req, res, token)) return;
     if (starterIds().includes(req.params.id)) return res.status(403).json({ error: "that one is everyone's" });
     if (!takeDown(req.params.id)) return res.status(404).json({ error: "no such character" });
     res.status(204).end();
@@ -160,13 +161,13 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
   // the auto moderator holding a character out of COMMUNITY and the menu brawl, and Ben releasing it
   for (const [route, held] of [["hold", true], ["release", false]] as const) {
     api.post(`/characters/:id/${route}`, (req, res) => {
-      if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+      if (!requireToken(req, res, token)) return;
       if (!setHeld(req.params.id, held)) return res.status(404).json({ error: "no such character" });
       res.status(204).end();
     });
   }
 
-  // { png: <data URL>, strokes? (shared/strokes.ts), name?, description? } -> the new library entry, queued for the forge
+  // { png: <data URL>, strokes? (shared/strokes.ts), name?, description? } -> the new library entry, queued for the character generator
   api.post("/characters", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
@@ -182,11 +183,11 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     const before = standingOf(player, ip);
     const admitted = admit(before);
     event?.set("allowance", "refused" in admitted ? { refused: admitted.refused } : admitted.allowance);
-    if ("refused" in admitted) return res.status(429).json({ error: admitted.refused, forge: before });
+    if ("refused" in admitted) return res.status(429).json({ error: admitted.refused, standing: before });
     const job = enqueueJob({ fighterId: newFighterId(player.id.replace(/\W+/g, "").slice(-4) || "p"), player, ip, allowance: admitted.allowance, png, strokes: req.body?.strokes, origin: "creator", hint, public: req.body?.public ?? true, parent: event?.trace ?? null });
     if (admitted.allowance !== "bonus") spendDrawing(player.id);
-    event?.set("forge", `f-${job.id}`);
-    res.json({ character: entryOf(job), forge: standingOf(player, ip) });
+    event?.set("characterJob", `f-${job.id}`);
+    res.json({ character: entryOf(job), standing: standingOf(player, ip) });
   });
 
   // staff only: a full pile of drawings, to try things
@@ -195,7 +196,7 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     if (!player) return res.status(401).json({ error: "not signed in" });
     if (!staffIds().has(player.id)) return res.status(403).json({ error: "only admins can reset their limit" });
     refillDrawings(player.id);
-    res.json({ forge: standingOf(player, clientIp(req)) });
+    res.json({ standing: standingOf(player, clientIp(req)) });
   });
 
   // the player closed their bonus grant's card: it doesn't show again
@@ -204,33 +205,33 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     if (!player) return res.status(401).json({ error: "not signed in" });
     if (!giftOf(player.id)) return res.status(409).json({ error: "no bonus card to close" });
     closeGift(player.id);
-    res.json({ forge: standingOf(player, clientIp(req)) });
+    res.json({ standing: standingOf(player, clientIp(req)) });
   });
 
-  // TRY AGAIN on a character that failed through no fault of the player's: forged once more, free
+  // TRY AGAIN on a character that failed through no fault of the player's: made once more, free
   api.post("/characters/:id/retry", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
     const event = res.locals.event as WideEvent | undefined;
     const job = retryJob(player, req.params.id, event?.trace ?? null);
     if (typeof job === "string") return res.status(409).json({ error: job });
-    event?.set("forge", `f-${job.id}`);
-    res.json({ character: entryOf(job), forge: standingOf(player, clientIp(req)) });
+    event?.set("characterJob", `f-${job.id}`);
+    res.json({ character: entryOf(job), standing: standingOf(player, clientIp(req)) });
   });
 
-  // the forge token's holder sends a player's failed character back, as the player's own free retry would
+  // the generator token's holder sends a player's failed character back, as the player's own free retry would
   api.post("/characters/:id/requeue", (req, res) => {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+    if (!requireToken(req, res, token)) return;
     const event = res.locals.event as WideEvent | undefined;
     const job = retryJob(null, req.params.id, event?.trace ?? null);
     if (typeof job === "string") return res.status(409).json({ error: job });
-    event?.set("forge", `f-${job.id}`);
+    event?.set("characterJob", `f-${job.id}`);
     res.json({ character: entryOf(job) });
   });
 
-  // a finished character made elsewhere (a CLI forge run), dropped straight into a player's library
+  // a finished character made elsewhere (a CLI generator run), dropped straight into a player's library
   api.post("/characters/import", async (req, res) => {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+    if (!requireToken(req, res, token)) return;
     const owner = String(req.body?.owner ?? ""), id = String(req.body?.id ?? "");
     if (!owner || !/^gen-[\w-]+$/.test(id)) return res.status(400).json({ error: "owner and a gen-… id required" });
     try {
@@ -241,7 +242,7 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     } catch (e) { res.status(400).json({ error: (e as Error).message }); }
   });
 
-  // a new module (and the forge's CPU study of it) for a character that already exists (an engine migration, a fix), keeping everything else
+  // a new module (and the character generator's CPU study of it) for a character that already exists (an engine migration, a fix), keeping everything else
   api.post("/characters/:id/source", async (req, res) => {
     const source = typeof req.body?.source === "string" ? req.body.source : "";
     if (!source) return res.status(400).json({ error: "source required" });
@@ -263,7 +264,7 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
   });
 
   async function revise(req: express.Request, res: express.Response, change: Parameters<typeof reviseCharacter>[1]): Promise<void> {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) { res.status(401).json({ error: "bad token" }); return; }
+    if (!requireToken(req, res, token)) return;
     const entry = findCharacter(req.params.id);
     if (!entry || entry.status !== "ready") { res.status(404).json({ error: "no such finished character" }); return; }
     try { res.json({ character: upsertCharacter({ ...entry, ...(await reviseCharacter(entry, change)) }) }); }
@@ -286,9 +287,9 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     res.json({ characters: drawWeighted(pool, n) });
   });
 
-  // every finished character, for the tools (forge token only): just enough to load and name them
+  // every finished character, for the tools (generator token only): just enough to load and name them
   api.get("/characters/everyone", (req, res) => {
-    if (!forgeToken || req.get("x-forge-token") !== forgeToken) return res.status(401).json({ error: "bad token" });
+    if (!requireToken(req, res, token)) return;
     res.json({ characters: everyCharacter().map((c) => ({ id: c.id, name: c.name, bundleUrl: c.bundleUrl })) });
   });
 

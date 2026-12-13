@@ -136,7 +136,7 @@ const inMatch = (p) => p.waitForFunction(() => window.sketchbattle?.screen?.matc
 let browser;
 const fake = await startFakeDiscord({ secret: SECRET });
 try {
-  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", DISCORD_API: fake.api, DISCORD_CLIENT_SECRET: SECRET, FORGE_TOKEN: "" });
+  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", DISCORD_API: fake.api, DISCORD_CLIENT_SECRET: SECRET, GENERATOR_TOKEN: "" });
   await up(`http://localhost:${SERVER_PORT}/api/health`, "server");
   run("npx", ["vite", "--config", "client/vite.config.ts", "--port", String(VITE_PORT), "--strictPort"], { SKETCHBATTLE_SERVER: `http://localhost:${SERVER_PORT}` });
   await up(base, "vite");

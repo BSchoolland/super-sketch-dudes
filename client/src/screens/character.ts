@@ -1,6 +1,6 @@
 import { inkLine, inkRect, PAPER, PENCIL } from "../render/paper";
 import { DAILY_GIFT } from "../../../server/progression";
-import type { ForgeStanding, LibraryEntry } from "../../../shared/account";
+import type { GeneratorStanding, LibraryEntry } from "../../../shared/account";
 import { myLibrary } from "../fighters";
 import { INK, title } from "./ui";
 import { drawImageIn } from "./images";
@@ -8,14 +8,14 @@ import { wrapped } from "./text";
 import { drawFighterPortrait } from "./portrait";
 import { portraitLoad } from "../gen";
 import { roster } from "../../../shared/fighters/index";
-import { etaWords, forgeProgress } from "./forge-progress";
+import { etaWords, generationProgress } from "./generation-progress";
 
 export const RED = "#c0392b";
 
 export type ArtSource = Pick<LibraryEntry, "id" | "status" | "bundleUrl" | "drawingUrl">;
 
 /**
- * The drawing, or once the forge is done the fighter itself idling (big enough, with the original
+ * The drawing, or once the character generator is done the fighter itself idling (big enough, with the original
  * drawing pinned to its corner). Until its bundle has loaded, a ready character shows its drawing.
  */
 const FADE_MS = 300, LOADING_ALPHA = 0.45;
@@ -72,8 +72,8 @@ export function drawCharacterArt(ctx: CanvasRenderingContext2D, ch: ArtSource | 
   }
 }
 
-/** When the forge opens again, in the player's own time: "Friday at 11 AM". */
-export function forgeOpens(at: number): string {
+/** When the character generator opens again, in the player's own time: "Friday at 11 AM". */
+export function reopenTime(at: number): string {
   const d = new Date(at);
   const time = d.toLocaleTimeString(undefined, d.getMinutes() ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" });
   return `${d.toLocaleDateString(undefined, { weekday: "long" })} at ${time}`;
@@ -87,7 +87,7 @@ function soon(at: number): string {
 }
 
 /**
- * What players read while the forge agent's account is out of usage (resting kind "unavailable"). It reads like any
+ * What players read while the generator agent's account is out of usage (resting kind "unavailable"). It reads like any
  * online game being down for a while: never "paused", "limit" or "reset". `back` is the rounded time from backWhen.
  */
 const UNAVAILABLE = {
@@ -117,14 +117,14 @@ export function backWhen(until: number | null, now = Date.now()): string | null 
 const characters = (n: number): string => `${n} new character${n === 1 ? "" : "s"}`;
 
 /**
- * What the forge says to a player before they draw. `short` is one line (the title menu, the library); `title` and
+ * What the character generator says to a player before they draw. `short` is one line (the title menu, the library); `title` and
  * `text` are the creator's. `blocked`: they can't send one now, and `text` says when they can.
  */
-export function forgeWords(st: ForgeStanding): { title: string | null; text: string; short: string; blocked: boolean } {
+export function standingWords(st: GeneratorStanding): { title: string | null; text: string; short: string; blocked: boolean } {
   const r = st.resting, offline = r?.kind === "offline", down = r?.kind === "unavailable";
-  const restTitle = offline ? "THE FORGE IS TAKING A BREAK" : down ? UNAVAILABLE.title : "NEW CHARACTERS ARE PAUSED";
-  const rest = r?.kind === "paused" ? r.reason : r?.kind === "week" ? `They're back ${forgeOpens(r.until)}.` : "";
-  const restShort = offline ? "the forge is taking a break" : down ? UNAVAILABLE.short : r?.kind === "week" ? `new characters are paused until ${forgeOpens(r.until)}` : "new characters are paused";
+  const restTitle = offline ? "NEW CHARACTERS ARE ON A BREAK" : down ? UNAVAILABLE.title : "NEW CHARACTERS ARE PAUSED";
+  const rest = r?.kind === "paused" ? r.reason : r?.kind === "week" ? `They're back ${reopenTime(r.until)}.` : "";
+  const restShort = offline ? "new characters are on a break" : down ? UNAVAILABLE.short : r?.kind === "week" ? `new characters are paused until ${reopenTime(r.until)}` : "new characters are paused";
   const yours = st.waiting === 1 ? "Your drawing is" : "Your drawings are";
   const signIn = `Sign in and you get ${DAILY_GIFT.player} drawings every day.`;
   switch (st.wall) {
@@ -143,7 +143,7 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
   }
   if (r) return {
     title: restTitle, short: restShort, blocked: false,
-    text: offline ? "Draw one now: it's saved and will be made when the forge is back." : down ? UNAVAILABLE.draw : `${rest} Draw one now and it'll be created ${r.kind === "week" ? "then" : "when they're back"}.`,
+    text: offline ? "Draw one now: it's saved and will be made when they're back." : down ? UNAVAILABLE.draw : `${rest} Draw one now and it'll be created ${r.kind === "week" ? "then" : "when they're back"}.`,
   };
   const own = `${st.left} drawing${st.left === 1 ? "" : "s"} left`;
   const left = !st.bonus ? own : st.left ? `${own} + ${st.bonus} bonus` : `${st.bonus} bonus character${st.bonus === 1 ? "" : "s"} left`;
@@ -151,29 +151,29 @@ export function forgeWords(st: ForgeStanding): { title: string | null; text: str
 }
 
 /**
- * A drawing waiting while the forge rests, in words: `queued` stands in for its progress, with `below` under it on
- * the forging screen; `tag` is the title menu's word on CREATE; `sent` is the describe page's line about sending one.
+ * A drawing waiting while the character generator rests, in words: `queued` stands in for its progress, with `below` under it on
+ * the generating screen; `tag` is the title menu's word on CREATE; `sent` is the describe page's line about sending one.
  */
-export function restWords(r: NonNullable<ForgeStanding["resting"]>): { queued: string; below: string; tag: string; sent: string } {
+export function restWords(r: NonNullable<GeneratorStanding["resting"]>): { queued: string; below: string; tag: string; sent: string } {
   switch (r.kind) {
-    case "offline": return { queued: "The forge is taking a break", below: "your drawing is saved and will be made when it's back", tag: "on a break", sent: "The forge is taking a break: this one is saved and will be made when it's back" };
+    case "offline": return { queued: "New characters are on a break", below: "your drawing is saved and will be made when it's back", tag: "on a break", sent: "New characters are on a break: this one is saved and will be made when they're back" };
     case "unavailable": return { queued: UNAVAILABLE.queued, below: UNAVAILABLE.below(backWhen(r.until)), tag: UNAVAILABLE.tag, sent: UNAVAILABLE.sent };
     case "paused": return { queued: "Waiting in line", below: r.reason, tag: "paused", sent: "New characters are paused: this one waits in line until they're back" };
-    case "week": return { queued: "Waiting in line", below: `back ${forgeOpens(r.until)}`, tag: "paused", sent: `New characters are paused: this one waits in line until they're back ${forgeOpens(r.until)}` };
+    case "week": return { queued: "Waiting in line", below: `back ${reopenTime(r.until)}`, tag: "paused", sent: `New characters are paused: this one waits in line until they're back ${reopenTime(r.until)}` };
   }
 }
 
-/** What the forge is doing with it, in words; null once it's a fighter. */
+/** What the character generator is doing with it, in words; null once it's a fighter. */
 export function characterStatus(ch: Pick<LibraryEntry, "status" | "stage" | "stageAt" | "error">, t: number): { text: string; color: string } | null {
   const dots = ".".repeat(1 + (Math.floor(t * 2) % 3));
   if (ch.status === "ready") return null;
   if (ch.status === "failed") return { text: ch.error ?? "couldn't be made", color: RED };
-  const resting = myLibrary.forge?.resting;
-  if (ch.status === "queued") return { text: `${resting ? restWords(resting).queued : forgeProgress(ch).label}${dots}`, color: PENCIL };
-  return { text: `${forgeProgress(ch).label}${dots}`, color: INK };
+  const resting = myLibrary.standing?.resting;
+  if (ch.status === "queued") return { text: `${resting ? restWords(resting).queued : generationProgress(ch).label}${dots}`, color: PENCIL };
+  return { text: `${generationProgress(ch).label}${dots}`, color: INK };
 }
 
-/** One character as MY CHARACTERS shows it: the art, its name (or what the forge is doing) under it, a box when focused. */
+/** One character as MY CHARACTERS shows it: the art, its name (or what the character generator is doing) under it, a box when focused. */
 export function drawCharacterCell(ctx: CanvasRenderingContext2D, e: ArtSource & Pick<LibraryEntry, "name" | "stage" | "stageAt" | "error" | "polishing">, x: number, y: number, size: number, t: number, focused: boolean): void {
   drawCharacterArt(ctx, e, x, y, size, t, focused);
   if (e.polishing && e.status === "ready") drawStillPolishing(ctx, x + size * 0.66, y + size * 0.9, size * 0.15, t);
@@ -185,7 +185,7 @@ export function drawCharacterCell(ctx: CanvasRenderingContext2D, e: ArtSource & 
   const cx = x + size / 2, ty = y + size + Math.round(size * 0.16);
   const status = characterStatus(e, t);
   if (!status) { title(ctx, e.name ?? "?", cx, ty, Math.round(size * 0.136), INK, "center", size + 20); return; }
-  const eta = e.status === "generating" ? forgeProgress(e).etaS : null;
+  const eta = e.status === "generating" ? generationProgress(e).etaS : null;
   const lines = wrapped(ctx, e.status === "failed" ? "failed" : status.text, cx, ty, size + 20, Math.round(size * 0.096), status.color, eta === null ? 2 : 1);
   if (eta !== null) wrapped(ctx, etaWords(eta), cx, ty + lines + Math.round(size * 0.02), size + 20, Math.round(size * 0.08), PENCIL, 1);
 }

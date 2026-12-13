@@ -3,8 +3,8 @@ import { PENCIL } from "../render/paper";
 import type { DeviceId, MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { sfx } from "../audio/audio";
-import { mapForgeApi, myForgedMaps, refreshForgedMaps, thumbOf, type MapEntry } from "../mapforge/api";
-import { loadForgedMap } from "../mapforge/load";
+import { mapJobsApi, myMadeMaps, refreshMadeMaps, thumbOf, type MapEntry } from "../mapgen/api";
+import { loadMapBundle } from "../mapgen/load";
 import { backRect, bg, card, grow, label, small, title, type Screen, INK } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
 import { RED } from "./character";
@@ -35,7 +35,7 @@ function statusWords(m: MapEntry): { text: string; color: string } {
   switch (m.status) {
     case "queued": return { text: "waiting in line", color: PENCIL };
     case "judging": return { text: "being checked", color: PENCIL };
-    case "forging": return { text: m.stage ? `being made: ${m.stage}` : "being made", color: PENCIL };
+    case "making": return { text: m.stage ? `being made: ${m.stage}` : "being made", color: PENCIL };
     case "ready": return { text: "ready to play", color: INK };
     case "blocked": return { text: m.error ?? "this map can't be made", color: RED };
     default: return { text: m.error ?? "something went wrong", color: RED };
@@ -66,9 +66,9 @@ export class MapsScreen implements Screen {
 
   constructor(private nav: Nav) {}
 
-  enter(): void { void refreshForgedMaps(); void refreshBounties(); }
+  enter(): void { void refreshMadeMaps(); void refreshBounties(); }
 
-  private get maps(): MapEntry[] { return myForgedMaps.maps ?? []; }
+  private get maps(): MapEntry[] { return myMadeMaps.maps ?? []; }
   private get selected(): MapEntry | null { return this.selectedId ? this.maps.find((m) => m.id === this.selectedId) ?? null : null; }
 
   private cell(i: number): Rect {
@@ -102,15 +102,15 @@ export class MapsScreen implements Screen {
     this.t += dt;
     if (this.next) { const n = this.next; this.next = null; return n; }
     if (m.from) this.device = m.from;
-    if (this.maps.some((x) => x.status === "queued" || x.status === "judging" || x.status === "forging") && this.t - this.polledAt > POLL_S) {
+    if (this.maps.some((x) => x.status === "queued" || x.status === "judging" || x.status === "making") && this.t - this.polledAt > POLL_S) {
       this.polledAt = this.t;
-      void refreshForgedMaps();
+      void refreshMadeMaps();
     }
     const taps = consumeTaps();
     if (this.selectedId) {
       const sel = this.selected;
       // gone (deleted, or swept): back to the grid
-      if (!sel) { if (myForgedMaps.maps) this.selectedId = null; return null; }
+      if (!sel) { if (myMadeMaps.maps) this.selectedId = null; return null; }
       return this.updateDetail(sel, m, taps);
     }
     const buttons = this.gridButtons();
@@ -136,7 +136,7 @@ export class MapsScreen implements Screen {
     const id = sel.id;
     if (pressed === "play" && sel.bundleUrl) this.play(sel);
     if (pressed === "copy") this.copy(id);
-    if (pressed === "retry") this.act(() => mapForgeApi.retry(id));
+    if (pressed === "retry") this.act(() => mapJobsApi.retry(id));
     if (pressed === "delete") {
       if (this.deleteArmed >= 0 && this.t - this.deleteArmed < 3) this.remove(id);
       else this.deleteArmed = this.t;
@@ -153,7 +153,7 @@ export class MapsScreen implements Screen {
   /** Loads the map and starts a match on it straight away: the player's newest fighter against a CPU. */
   private play(sel: MapEntry): void {
     this.busy = true;
-    loadForgedMap(sel.bundleUrl!, sel.id).then(
+    loadMapBundle(sel.bundleUrl!, sel.id).then(
       () => { this.busy = false; sfx.menuConfirm(); this.next = this.nav.playMap(sel.id, this.device, () => this.nav.maps()); },
       (error: unknown) => {
         this.busy = false;
@@ -166,7 +166,7 @@ export class MapsScreen implements Screen {
   /** Opens the pad on a copy of the map: what it was drawn and written with. */
   private copy(id: string): void {
     this.busy = true;
-    mapForgeApi.source(id).then(
+    mapJobsApi.source(id).then(
       (source) => { this.busy = false; sfx.menuConfirm(); this.next = this.nav.mapDraw(source); },
       (error: unknown) => {
         this.busy = false;
@@ -178,15 +178,15 @@ export class MapsScreen implements Screen {
 
   private remove(id: string): void {
     this.deleteArmed = -1;
-    mapForgeApi.remove(id).then(
-      () => { sfx.menuBack(); this.selectedId = null; void refreshForgedMaps(); },
+    mapJobsApi.remove(id).then(
+      () => { sfx.menuBack(); this.selectedId = null; void refreshMadeMaps(); },
       (error: unknown) => { console.error(`delete map ${id} failed`, error); this.problem = "That didn't delete. Try again in a moment."; },
     );
   }
 
   private act(call: () => Promise<unknown>): void {
     call().then(
-      () => { sfx.menuConfirm(); void refreshForgedMaps(); },
+      () => { sfx.menuConfirm(); void refreshMadeMaps(); },
       (error: unknown) => { console.error("map action failed", error); this.problem = "That didn't work. Try again in a moment."; },
     );
   }
@@ -196,16 +196,16 @@ export class MapsScreen implements Screen {
     const sel = this.selected;
     if (sel) this.drawDetail(ctx, sel);
     else this.drawGrid(ctx);
-    const error = this.problem || myForgedMaps.error;
+    const error = this.problem || myMadeMaps.error;
     if (error) label(ctx, error, VIEW_W / 2, VIEW_H - 170, grow(24, 11), RED);
   }
 
   private drawGrid(ctx: CanvasRenderingContext2D): void {
     title(ctx, "MAPS", VIEW_W / 2, 100, 72);
     const buttons = this.gridButtons();
-    if (!myForgedMaps.maps) label(ctx, "…", VIEW_W / 2, 500, 60, PENCIL);
+    if (!myMadeMaps.maps) label(ctx, "…", VIEW_W / 2, 500, 60, PENCIL);
     else if (!this.maps.length) label(ctx, canSendMap() ? "nothing here yet: draw your first map" : EARN, VIEW_W / 2, 480, 40, PENCIL);
-    else if (!canSendMap() && !this.problem && !myForgedMaps.error) label(ctx, EARN, VIEW_W / 2, NEW.y - 24, grow(26, 12), PENCIL);
+    else if (!canSendMap() && !this.problem && !myMadeMaps.error) label(ctx, EARN, VIEW_W / 2, NEW.y - 24, grow(26, 12), PENCIL);
     drawMapBalance(ctx, NEW.x + NEW.w + 30, NEW.y + NEW.h / 2);
     const focus = this.menu.focus;
     this.scroll.draw(ctx, () => this.maps.forEach((m, i) => {

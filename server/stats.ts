@@ -28,7 +28,7 @@ export function playerStats(store: FactStore, now: number, timeZone: string, sta
   const requestPlayers = new Map((db.prepare("SELECT trace, player FROM trace_players").all() as { trace: string; player: string }[]).map((p) => [p.trace, p.player]));
   const { humans, adopters, visitorOf, who } = groupVisitors(sessions, read, { accountOf, playerOfTrace: requestPlayers }, staff);
 
-  /** Per day, the players active on it, those who opened the draw pad, sent a drawing to the forge, played locally, played online. */
+  /** Per day, the players active on it, those who opened the draw pad, sent a drawing to the character generator, played locally, played online. */
   const active = new Map<string, Set<string>>(), opened = new Map<string, Set<string>>(), drew = new Map<string, Set<string>>(), bots = new Map<string, Set<string>>(), online = new Map<string, Set<string>>();
   const mark = (m: Map<string, Set<string>>, t: number, key: string): void => {
     const d = dayOf.format(t);
@@ -48,7 +48,7 @@ export function playerStats(store: FactStore, now: number, timeZone: string, sta
     const ids = new Set(list.flatMap((s) => who(s).playerId ?? []));
     players.set(key, { first: played[0], later: played.slice(1).map((d) => between(played[0], d)), signedIn: !isGuest(key.slice(2)), ids: ids.size });
   }
-  for (const f of db.prepare("SELECT owner, t0 FROM forges").all() as { owner: string; t0: number }[]) {
+  for (const f of db.prepare("SELECT owner, t0 FROM generations").all() as { owner: string; t0: number }[]) {
     const key = visitorOf(f.owner);
     if (players.has(key)) mark(drew, f.t0, key);
   }

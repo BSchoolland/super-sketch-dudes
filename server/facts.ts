@@ -29,10 +29,11 @@ CREATE INDEX IF NOT EXISTS sessions_trace ON sessions(trace);
 CREATE TABLE IF NOT EXISTS adoptions (guest TEXT PRIMARY KEY, player TEXT NOT NULL, at INTEGER NOT NULL);
 -- the player of the first API request on a page session's trace that had one (visitors.ts)
 CREATE TABLE IF NOT EXISTS trace_players (trace TEXT PRIMARY KEY, player TEXT NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS forges (
+-- one character job: a drawing sent to the character generator
+CREATE TABLE IF NOT EXISTS generations (
   id TEXT PRIMARY KEY, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, owner TEXT NOT NULL, fighter TEXT, origin TEXT, done INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS forges_t0 ON forges(t0);
+CREATE INDEX IF NOT EXISTS generations_t0 ON generations(t0);
 -- kind: online (the relay's record) or local (a client's). origin, for local: play, maptest, or screens (worked out from an old session's screens: nothing but when)
 CREATE TABLE IF NOT EXISTS matches (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, origin TEXT, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL,
@@ -52,6 +53,20 @@ CREATE TABLE IF NOT EXISTS replays (trace TEXT PRIMARY KEY, frames INTEGER NOT N
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
+const GENERATION_UPSERT = "ON CONFLICT(id) DO UPDATE SET t1 = MAX(t1, excluded.t1), fighter = COALESCE(excluded.fighter, fighter), done = MAX(done, excluded.done)";
+
+/** The generations table was `forges` before the character generator was named for what it is. */
+function renameForges(db: Database): void {
+  const has = (t: string): boolean => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+  if (!has("forges")) return;
+  db.exec("BEGIN");
+  // both: a rolled-back build wrote some under the old name again
+  if (has("generations")) db.exec(`INSERT INTO generations SELECT * FROM forges WHERE true ${GENERATION_UPSERT}; DROP TABLE forges;`);
+  else db.exec("ALTER TABLE forges RENAME TO generations; DROP INDEX IF EXISTS forges_t0;");
+  db.exec("COMMIT");
+  console.log("facts: the forges table is now generations");
+}
+
 type Business = Record<string, unknown>;
 interface ConfigPlayer { fighter: string; cpu?: number; team?: number }
 interface MatchConfigish { stage?: string; seed?: number; rules?: unknown; players?: ConfigPlayer[] }
@@ -66,6 +81,7 @@ export class FactStore {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 10000;");
+    renameForges(this.db);
     this.db.exec(SCHEMA);
     this.put = {
       // a snapshot only replaces an older one of the same session
@@ -76,8 +92,7 @@ export class FactStore {
         WHERE excluded.seq >= sessions.seq OR excluded.t1 > sessions.t1`),
       adoption: this.db.prepare("INSERT INTO adoptions VALUES (?, ?, ?) ON CONFLICT(guest) DO UPDATE SET player = excluded.player, at = excluded.at"),
       tracePlayer: this.db.prepare("INSERT INTO trace_players VALUES (?, ?, ?) ON CONFLICT(trace) DO UPDATE SET player = excluded.player, at = excluded.at WHERE excluded.at < trace_players.at"),
-      forge: this.db.prepare(`INSERT INTO forges VALUES (:id, :t0, :t1, :owner, :fighter, :origin, :done)
-        ON CONFLICT(id) DO UPDATE SET t1 = MAX(t1, excluded.t1), fighter = COALESCE(excluded.fighter, fighter), done = MAX(done, excluded.done)`),
+      generation: this.db.prepare(`INSERT INTO generations VALUES (:id, :t0, :t1, :owner, :fighter, :origin, :done) ${GENERATION_UPSERT}`),
       match: this.db.prepare(`INSERT INTO matches VALUES (:id, :kind, :origin, :t0, :t1, :stage, :seed, :rules, :room, :session, :exit, :winner, :frames, :final)
         ON CONFLICT(id) DO UPDATE SET t0 = MIN(t0, excluded.t0), t1 = MAX(t1, excluded.t1), stage = COALESCE(excluded.stage, stage), seed = COALESCE(excluded.seed, seed),
           rules = COALESCE(excluded.rules, rules), room = COALESCE(excluded.room, room), session = COALESCE(excluded.session, session), exit = COALESCE(excluded.exit, exit),
@@ -100,12 +115,12 @@ export class FactStore {
       if (a) this.put.adoption.run(a.guest, a.player, r.t0);
       const player = b.player as { id: string } | undefined;
       if (player) this.put.tracePlayer.run(r.trace, player.id, r.t0);
-    } else if (r.kind === "forge" && r.source === "server") {
+    } else if (r.kind === "generation" && r.source === "server") {
       // an open event's first snapshot is written before its details are set
       if (!b.job) return;
       const job = b.job as { owner: string; fighterId?: string; origin?: string };
       const done = r.final && !!(b.result as { bundleUrl?: string } | undefined)?.bundleUrl;
-      this.put.forge.run({ id: r.id, t0: r.t0, t1: r.t1, owner: job.owner, fighter: job.fighterId ?? null, origin: job.origin ?? null, done: done ? 1 : 0 });
+      this.put.generation.run({ id: r.id, t0: r.t0, t1: r.t1, owner: job.owner, fighter: job.fighterId ?? null, origin: job.origin ?? null, done: done ? 1 : 0 });
     } else if (r.kind === "match" && r.source === "server") this.relayMatch(r, b);
     else if (r.kind === "match" && r.source === "client") this.onlineReport(r, b);
     else if (r.kind === "localmatch") this.localMatch(r, b);

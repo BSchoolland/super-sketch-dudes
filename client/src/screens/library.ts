@@ -8,7 +8,7 @@ import { libraryChoices, myLibrary, practiceDummy, refreshDummy, refreshLibrary 
 import type { LibraryEntry } from "../../../shared/account";
 import { backRect, bg, grow, hover, label, small, title, type Screen, INK } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
-import { drawCharacterArt, drawCharacterCell, drawFavoriteStar, forgeWords, preloadArt, PRELOAD_ROWS, RED } from "./character";
+import { drawCharacterArt, drawCharacterCell, drawFavoriteStar, standingWords, preloadArt, PRELOAD_ROWS, RED } from "./character";
 import { wrapped } from "./text";
 import { CharacterDetail, DEMO, moveRows, type MoveRow } from "./charcard";
 import { canShare, shareCharacter } from "../share";
@@ -36,7 +36,7 @@ export class LibraryScreen implements Screen {
   private selected: LibraryEntry | null = null;
   private detail: CharacterDetail | null = null;
   private device: DeviceId = "kb1";
-  /** Seconds since the library was last fetched: while anything is forging it's refetched every few. */
+  /** Seconds since the library was last fetched: while anything is being made it's refetched every few. */
   private sinceFetch = 0;
   private scroll = new ScrollView({ x: X0, y: TOP, w: COLS * ART + (COLS - 1) * GAP, h: BOTTOM - TOP });
   /** The focus the scroll last followed: scrolling away from it leaves it be until it moves. */
@@ -104,7 +104,7 @@ export class LibraryScreen implements Screen {
 
   /** Opens the creator with this character's drawing already on the pad, or on why it can't take one now. */
   private copyDrawing(e: LibraryEntry): void {
-    if (myLibrary.forge && forgeWords(myLibrary.forge).blocked) { this.next = this.nav.create(); return; }
+    if (myLibrary.standing && standingWords(myLibrary.standing).blocked) { this.next = this.nav.create(); return; }
     fetch(e.drawingUrl).then(async (res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return picturePixels(await res.blob());
@@ -145,7 +145,7 @@ export class LibraryScreen implements Screen {
     if (pressed === "back" || m.back) { sfx.menuBack(); return this.nav.title(); }
     if (pressed?.startsWith("c")) {
       const e = this.entries[Number(pressed.slice(1))];
-      if (e.status === "queued" || e.status === "generating") return this.nav.forge(e);
+      if (e.status === "queued" || e.status === "generating") return this.nav.generating(e);
       this.selected = e;
       this.detail = e.status === "ready" ? new CharacterDetail(e) : null;
       this.deleteArmed = -1;
@@ -217,7 +217,7 @@ export class LibraryScreen implements Screen {
 
   private retry(e: LibraryEntry): void {
     library.retry(e.id).then(
-      ({ character, forge }) => { myLibrary.forge = forge; this.next = this.nav.forge(character); void refreshLibrary(); },
+      ({ character, standing }) => { myLibrary.standing = standing; this.next = this.nav.generating(character); void refreshLibrary(); },
       (error: unknown) => {
         console.error(`retry ${e.id} failed`, error);
         this.problem = error instanceof Error ? error.message : String(error);
@@ -247,8 +247,8 @@ export class LibraryScreen implements Screen {
   private drawGrid(ctx: CanvasRenderingContext2D): void {
     const buttons = this.gridButtons();
     drawCharTabs(ctx, "mine", buttons[this.menu.focus]?.id === "tab");
-    const forge = myLibrary.forge && forgeWords(myLibrary.forge).short;
-    if (forge) label(ctx, forge, VIEW_W / 2 + 280, VIEW_H - 84, grow(26, 12), PENCIL, "left", 700, VIEW_W / 2 - 320);
+    const note = myLibrary.standing && standingWords(myLibrary.standing).short;
+    if (note) label(ctx, note, VIEW_W / 2 + 280, VIEW_H - 84, grow(26, 12), PENCIL, "left", 700, VIEW_W / 2 - 320);
     if (!myLibrary.entries) label(ctx, "…", VIEW_W / 2, 500, 60, PENCIL);
     else if (!this.entries.length) label(ctx, "nothing here yet: draw your first fighter", VIEW_W / 2, 480, 40, PENCIL);
     const focus = this.menu.focus;

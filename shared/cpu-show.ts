@@ -1,6 +1,6 @@
 // What the showman CPU (cpu-showman.ts) finds worth showing off in a fighter: what kind each of its attacks is, how
 // hard it hits and whether it fires something, which one is its signature, and which meters it fills up and which
-// special spends them. Read off the def and the forge's study (cpu-profile.ts), plus private matches per meter; a pure
+// special spends them. Read off the def and the character generator's study (cpu-profile.ts), plus private matches per meter; a pure
 // function of the def.
 import { startMove } from "./fighter";
 import { B, EMPTY_INPUT } from "./input";

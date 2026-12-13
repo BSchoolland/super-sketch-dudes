@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Bonus characters: extra forges given to a player (an apology for an outage, say), spent only once their own
+ * Bonus characters: extra generations given to a player (an apology for an outage, say), spent only once their own
  * allowance (a signed-in player's day, a guest's) is used up, and never expiring. A drawing sent on one is a job
- * with allowance "bonus", so what's left is counted from the jobs and survives restarts like the week's forges.
+ * with allowance "bonus", so what's left is counted from the jobs and survives restarts like the week's generations.
  *
  * <dataDir>/bonus-grants.json, read at startup (a malformed file stops the server; restart to apply a change):
  *   { "<player id, guests' too>": { "characters": 5, "fighterIds": ["gen-…"], "note": "<why, for us>", "grantedAt": "<ISO instant>" } }

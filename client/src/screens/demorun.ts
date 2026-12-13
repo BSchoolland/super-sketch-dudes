@@ -108,7 +108,7 @@ export function holds(fighter: string, move: DemoMove, dir: Dir): boolean {
   return move.kind === "special" && !!profileOf(roster[fighter]).specials[id as keyof ReturnType<typeof profileOf>["specials"]]?.held;
 }
 
-/** Worked-out showings, per fighter def (a re-forged fighter is a new def), by dummy, move and rep. */
+/** Worked-out showings, per fighter def (a re-generated fighter is a new def), by dummy, move and rep. */
 const cache = new WeakMap<FighterDef, Map<string, Showing>>();
 const cacheKey = (dummy: string | null, move: DemoMove, rep: Rep): string => `${dummy}|${move.kind}|${rep.dir}|${rep.bar}|${rep.tap}`;
 

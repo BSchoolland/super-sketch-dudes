@@ -1,5 +1,5 @@
 import express from "express";
-import { charactersMade } from "./forge";
+import { charactersMade } from "./character-jobs";
 
 /**
  * Class time: a Chromebook on the school's network during school hours gets a note from Ben instead

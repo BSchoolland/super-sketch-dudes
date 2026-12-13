@@ -1,6 +1,6 @@
 # A drawing that only exists as a picture (one sent before the map pad saved strokes), as map-pad strokes: its ink
 # traced into pen strokes (color and width from the pixels), fitted onto the 1600x1000 pad, with the maker's notes as
-# markup text. For testing the map forge on drawings like Overpass.
+# markup text. For testing the map generator on drawings like Overpass.
 # Usage: python3 -E trace_to_mapstrokes.py <drawing.png> <out.json> [--note "text" ...]
 import sys, json
 import numpy as np, cv2

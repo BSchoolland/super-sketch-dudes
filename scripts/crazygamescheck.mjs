@@ -1,6 +1,6 @@
 // The CrazyGames build end to end, with CrazyGames stubbed: the page's SDK (?crazygames=stub, dev builds only) and
 // CrazyGames' token keys (scripts/fake-crazygames.mjs, which a DEV_LOGIN server trusts through CRAZYGAMES_JWKS).
-// Starts its own fake CrazyGames, server (scratch data dir), Vite and scripts/fake-forge.mjs, then:
+// Starts its own fake CrazyGames, server (scratch data dir), Vite and scripts/fake-generator.mjs, then:
 //   1. a guest lands on the title: loading events, no Discord/Google/email anywhere, no about tab, privacy/terms open
 //      in a new tab and link nowhere but each other (no way to the website's copy of the game); on a phone, none of
 //      the website's phone handling (swipe card, fullscreen, turned stage, mobile note), and a tap still plays
@@ -50,11 +50,11 @@ let browser;
 const errorsSeen = [];
 const fake = await startFakeCrazyGames({ gameId: GAME });
 try {
-  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", FORGE_TOKEN: TOKEN, CRAZYGAMES_JWKS: fake.jwks, CRAZYGAMES_GAME_ID: GAME });
+  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", GENERATOR_TOKEN: TOKEN, CRAZYGAMES_JWKS: fake.jwks, CRAZYGAMES_GAME_ID: GAME });
   await up(`http://localhost:${SERVER_PORT}/api/health`, "server");
   run("npx", ["vite", "--config", "client/vite.config.ts", "--port", String(VITE_PORT), "--strictPort"], { SKETCHBATTLE_SERVER: `http://localhost:${SERVER_PORT}` });
   await up(base, "vite");
-  run("node", ["scripts/fake-forge.mjs", `http://localhost:${SERVER_PORT}`, TOKEN]);
+  run("node", ["scripts/fake-generator.mjs", `http://localhost:${SERVER_PORT}`, TOKEN]);
 
   browser = await chromium.launch();
   const errors = errorsSeen;

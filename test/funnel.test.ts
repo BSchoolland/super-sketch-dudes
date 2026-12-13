@@ -20,7 +20,7 @@ function session(trace: string, t0: number, o: SessionOpts = {}): StoredEvent {
     client: { session: trace, build: "dev", bundle: "", ua: o.ua ?? UA, w: 1280, h: 720, dpr: 1, player: o.player ?? null },
   });
 }
-const forge = (owner: string, t0: number, done: boolean) => event("forge", "server", "f-1", "s-x", t0, { job: { owner }, ...(done ? { result: { bundleUrl: "/gen/x/bundle.json" } } : {}) });
+const sent = (owner: string, t0: number, done: boolean) => event("generation", "server", "f-1", "s-x", t0, { job: { owner }, ...(done ? { result: { bundleUrl: "/gen/x/bundle.json" } } : {}) });
 const clientMatch = (session: string, t0: number) => event("match", "client", "m-AAAA-00000001", session, t0, {});
 const serverMatch = (sessions: string[], t0: number) => event("match", "server", "m-BBBB-00000002", "r-BBBB", t0, { members: sessions.map((s, slot) => ({ slot, session: s })) });
 
@@ -34,11 +34,11 @@ describe("funnel", () => {
   it("joins the signed-out half of an OAuth round trip to the player, and attributes them to where the tab came from", () => {
     const f = funnel([
       session("s-land", T0, { screens: ["SignInScreen"], source: itch("s-land", T0) }),
-      session("s-back", T0 + 30_000, { player: ann, screens: ["TitleScreen", "LibraryScreen", "CreateScreen", "DescribeScreen", "ForgeScreen"], source: itch("s-land", T0) }),
-      forge("google-ann", T0 + 40_000, true),
+      session("s-back", T0 + 30_000, { player: ann, screens: ["TitleScreen", "LibraryScreen", "CreateScreen", "DescribeScreen", "GeneratingScreen"], source: itch("s-land", T0) }),
+      sent("google-ann", T0 + 40_000, true),
     ], T0 - DAY, "UTC", STAFF);
     expect(f.rows.map((r) => r.source)).toEqual(["itch.io"]);
-    expect(f.total).toEqual(only(f.total, "arrived", "signedIn", "drew", "forged", "forgeDone"));
+    expect(f.total).toEqual(only(f.total, "arrived", "signedIn", "drew", "sent", "made"));
     expect(f.sessions).toBe(2);
   });
 
@@ -94,15 +94,15 @@ describe("funnel", () => {
     expect(f.excluded).toEqual({ sessions: 7, visitors: 6, why: { "headless browser": 1, "bot user agent": 1, "bench bot account": 1, "staff account": 4 } });
   });
 
-  it("counts forges by their owner, and says when an owner has no session in the window", () => {
+  it("counts drawings sent by their owner, and says when an owner has no session in the window", () => {
     const f = funnel([
       session("s-a", T0, { player: ann, screens: ["TitleScreen", "CreateScreen"] }),
-      forge("google-ann", T0 + 1000, false),
-      forge("google-ann", T0 - 2 * DAY, true),
-      forge("email-elsewhere", T0 + 1000, true),
+      sent("google-ann", T0 + 1000, false),
+      sent("google-ann", T0 - 2 * DAY, true),
+      sent("email-elsewhere", T0 + 1000, true),
     ], T0 - DAY, "UTC", STAFF);
-    expect(f.total).toMatchObject({ drew: 1, forged: 1, forgeDone: 0 });
-    expect(f.orphanForges).toBe(1);
+    expect(f.total).toMatchObject({ drew: 1, sent: 1, made: 0 });
+    expect(f.orphanSenders).toBe(1);
   });
 });
 
@@ -118,16 +118,16 @@ describe("funnel with guests", () => {
     expect(f.total).toEqual(only(f.total, "arrived", "guest", "played", "bots", "cameBack"));
   });
 
-  it("joins a guest to the account they signed in to: one visitor, guest and signed in, forges counted once", () => {
+  it("joins a guest to the account they signed in to: one visitor, guest and signed in, drawings counted once", () => {
     const f = funnel([
       session("s-g", T0, { player: { id: "guest-bbb", name: "Jolly Yak" }, screens: ["TitleScreen", "CreateScreen", "DescribeScreen"], source: itch("s-g", T0) }),
-      forge("guest-bbb", T0 + 1000, true),
+      sent("guest-bbb", T0 + 1000, true),
       adopted("guest-bbb", "google-bee", T0 + 5000),
       session("s-acct", T0 + 6000, { player: { id: "google-bee", name: "Bee" }, screens: ["TitleScreen"], source: itch("s-g", T0) }),
     ], T0 - DAY, "UTC", STAFF);
     expect(f.rows).toHaveLength(1);
-    expect(f.total).toEqual(only(f.total, "arrived", "guest", "drew", "forged", "forgeDone", "signedIn"));
-    expect(f.orphanForges).toBe(0);
+    expect(f.total).toEqual(only(f.total, "arrived", "guest", "drew", "sent", "made", "signedIn"));
+    expect(f.orphanSenders).toBe(0);
   });
 
   it("a guest who signs in to a staff account is staff", () => {

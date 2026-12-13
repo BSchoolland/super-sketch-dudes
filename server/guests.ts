@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import type { Player } from "../shared/account";
 import { forgetPlayer, guestRecords, moveLibrary, starterIds, dummyEntry } from "./library";
-import { forgetMapJobs, moveMapJobs } from "./map-forge";
-import { forgetForged, hasOpenJobs, moveJobs } from "./forge";
+import { forgetMapJobs, moveMapJobs } from "./map-jobs";
+import { forgetGenerated, hasOpenJobs, moveJobs } from "./character-jobs";
 import { moveReputation } from "./moderation";
 import { endSessionsOf } from "./auth";
 import { randomName } from "./names";
@@ -31,7 +31,7 @@ export function adoptGuest(from: string, to: Player): { characters: number; save
 /** A guest who made or saved nothing is deleted after this long without playing; one who did, after GUEST_KEEP_DAYS. */
 export const GUEST_EMPTY_DAYS = 7, GUEST_KEEP_DAYS = 60;
 
-/** Deletes every guest who hasn't played for long enough: their sessions, record, maps, characters, drawings and forge jobs. */
+/** Deletes every guest who hasn't played for long enough: their sessions, record, maps, characters, drawings and character jobs. */
 export function sweepGuests(now: number): { swept: number; kept: string[] } {
   let swept = 0;
   const kept: string[] = [];
@@ -41,7 +41,7 @@ export function sweepGuests(now: number): { swept: number; kept: string[] } {
     if (hasOpenJobs(g.id) || g.characters.some((id) => pinned.has(id))) { kept.push(g.id); continue; }
     endSessionsOf(g.id);
     forgetMapJobs(g.id);
-    forgetForged(g.id, g.characters);
+    forgetGenerated(g.id, g.characters);
     moveReputation(g.id, null);
     forgetBounties(g.id);
     forgetPlayer(g.id);

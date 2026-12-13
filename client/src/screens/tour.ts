@@ -12,8 +12,8 @@ import { drawCharacterArt, RED, restWords } from "./character";
 import { CommunityScreen } from "./community";
 import { CreateScreen } from "./create";
 import { DescribeScreen } from "./describe";
-import { ForgeScreen } from "./forging";
-import { forgeProgress, etaWords } from "./forge-progress";
+import { GeneratingScreen } from "./generating";
+import { generationProgress, etaWords } from "./generation-progress";
 import { LoadingScreen, WaitScreen } from "./loading";
 import type { Nav } from "./nav";
 import { SignInScreen } from "./signin";
@@ -24,7 +24,7 @@ import { card, label, title, type Screen } from "./ui";
 import { VersusScreen } from "./versus";
 
 /**
- * A player's first fighter takes about ten minutes to forge. The tour fills the wait: a battle, a fighter saved from
+ * A player's first fighter takes about ten minutes to make. The tour fills the wait: a battle, a fighter saved from
  * COMMUNITY, a battle with that one, and then theirs is ready. Each step opens with a card over the screen they're on;
  * a card never interrupts a match or a drawing. Before any of that, a player who has drawn nothing comes out of their
  * first battle to one card that offers the pad. A bonus grant (server/bonus.ts) is one card, the next time they're
@@ -66,7 +66,7 @@ function current(): Tour | null {
 function cardUp(): Card | null {
   const card = current()?.card;
   if (card) return card;
-  if (myLibrary.forge?.gift && giftClosedBy !== tourOf) return "gift";
+  if (myLibrary.standing?.gift && giftClosedBy !== tourOf) return "gift";
   return drawFor && drawFor === tourOf && couldDrawFirst(myLibrary) ? "draw" : null;
 }
 
@@ -92,7 +92,7 @@ function finish(): void {
   save();
 }
 
-/** A player sent a drawing to the forge: the tour starts if it's their first character and they've never had one. */
+/** A player sent a drawing to the character generator: the tour starts if it's their first character and they've never had one. */
 export function tourBegin(entry: LibraryEntry, hadOwn: boolean): void {
   current();
   if (!tourOf || load()[tourOf]) return;
@@ -118,14 +118,14 @@ export function tourCardUp(screen: Screen): boolean {
   return !!cardUp() && !busy(screen);
 }
 
-/** Every tick: polls the forge while theirs is in it, and turns a finished one into the last card. */
+/** Every tick: polls the character generator while theirs is in it, and turns a finished one into the last card. */
 export function tourTick(dt: number, screen: Screen): void {
   t += dt;
   if (!current()) return;
   const e = fighterEntry();
   if (e?.status === "ready" || e?.status === "failed") {
-    // the forge screen shows the result itself
-    if (screen instanceof ForgeScreen) { finish(); return; }
+    // the generating screen shows the result itself
+    if (screen instanceof GeneratingScreen) { finish(); return; }
     const card: Card = e.status === "ready" ? "ready" : "failed";
     if (tour!.card !== card) set({ card });
     return;
@@ -212,7 +212,7 @@ export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
     case "failed": {
       const e = fighterEntry();
       finish();
-      return skip || !e ? null : nav.forge(e);
+      return skip || !e ? null : nav.generating(e);
     }
     case "draw":
       drawFor = null;
@@ -221,7 +221,7 @@ export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
     case "gift":
       giftClosedBy = tourOf;
       noted("gift");
-      library.closeBonus().then(({ forge }) => { myLibrary.forge = forge; }, (error: unknown) => console.error("closing the bonus card failed", error));
+      library.closeBonus().then(({ standing }) => { myLibrary.standing = standing; }, (error: unknown) => console.error("closing the bonus card failed", error));
       return null;
   }
 }
@@ -229,9 +229,9 @@ export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
 const eta = (): string => {
   const e = fighterEntry();
   if (!e) return "";
-  if (e.status === "queued" && myLibrary.forge?.resting?.kind === "offline") return "saved for when the forge is back from its break";
-  if (e.status === "queued" && myLibrary.forge?.resting?.kind === "unavailable") return restWords(myLibrary.forge.resting).below;
-  const p = forgeProgress(e);
+  if (e.status === "queued" && myLibrary.standing?.resting?.kind === "offline") return "saved for when new characters are back from their break";
+  if (e.status === "queued" && myLibrary.standing?.resting?.kind === "unavailable") return restWords(myLibrary.standing.resting).below;
+  const p = generationProgress(e);
   return p.etaS === null ? "waiting in line" : etaWords(p.etaS);
 };
 
@@ -283,7 +283,7 @@ function drawCard(ctx: CanvasRenderingContext2D, which: Card): void {
       text("NOW DRAW YOUR OWN FIGHTER", "That was a starter. Draw anything you like and it becomes a fighter with its own moves, ready to battle in about 10 minutes.");
       break;
     case "gift": {
-      const g = myLibrary.forge!.gift!;
+      const g = myLibrary.standing!.gift!;
       // their names now: a character renamed since, or one not made yet, is said as it is
       const names = g.fighterIds.map((id) => myLibrary.entries?.find((e) => e.id === id)?.name).filter((n): n is string => !!n);
       const w = giftWords(g.characters, names);

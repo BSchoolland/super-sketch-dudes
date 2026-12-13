@@ -120,7 +120,7 @@ export function setDummy(id: string): void {
   dummy = id;
   fs.writeFileSync(dummyFile, JSON.stringify(dummy));
 }
-/** The practice dummy, once it's set and forged. */
+/** The practice dummy, once it's set and made. */
 export function dummyEntry(): LibraryEntry | null {
   const e = dummy ? findCharacter(dummy) : null;
   return e?.status === "ready" ? e : null;
