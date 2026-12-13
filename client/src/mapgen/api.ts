@@ -13,6 +13,24 @@ export interface MapEntry {
   bundleUrl: string | null;
   /** Failed through no fault of the maker: TRY AGAIN sends it back once, free. */
   retryable: boolean;
+  /** Its picture once it's made: the generator's pick from the map in play. */
+  thumbUrl: string | null;
+  /** When it should be ready, while it's in line or being made. */
+  readyAt: number | null;
+}
+
+/** Someone's map in COMMUNITY (server/map-jobs.ts). */
+export interface CommunityMap { id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number }
+
+/** Everyone's maps, newest first; null until fetched. */
+export const communityMaps: { maps: CommunityMap[] | null; error: string } = { maps: null, error: "" };
+export async function refreshCommunityMaps(): Promise<void> {
+  try {
+    communityMaps.maps = (await api<{ maps: CommunityMap[] }>("/maps/community")).maps; communityMaps.error = "";
+  } catch (error) {
+    console.error("community maps fetch failed", error);
+    communityMaps.error = error instanceof Error ? error.message : String(error);
+  }
 }
 
 /** What a map was made from: to start a copy with. */
@@ -56,7 +74,7 @@ function picture(url: string): HTMLImageElement | null {
   return null;
 }
 
-/** A map's drawing, for its own page and its card in MAPS. */
-export const thumbOf = (m: MapEntry): HTMLImageElement | null => picture(m.drawingUrl);
+/** A map's picture once it's made, its drawing till then: for its own page and its card in MAPS. */
+export const thumbOf = (m: { drawingUrl?: string; thumbUrl: string | null }): HTMLImageElement | null => picture(m.thumbUrl ?? m.drawingUrl!);
 /** A room's map's card picture in the stage select. */
 export const roomThumb = (m: RoomMap): HTMLImageElement | null => picture(m.thumbUrl);

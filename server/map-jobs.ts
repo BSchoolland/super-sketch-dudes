@@ -65,7 +65,14 @@ export interface MapEntry {
   retryable: boolean;
   createdAt: number; updatedAt: number;
   drawingUrl: string; bundleUrl: string | null;
+  /** Its picture once it's made (the generator's pick from the map in play), under the API root. */
+  thumbUrl: string | null;
+  /** When it should be ready, while it's in line or being made. */
+  readyAt: number | null;
 }
+
+/** Everyone's map, offered to play in MAPS' COMMUNITY tab. */
+export interface CommunityMap { id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number }
 
 /**
  * What one map claim spends of the generator's weekly budget, in character claims: a map session runs 10-15 minutes of
@@ -77,6 +84,8 @@ export const MAP_PAYLOAD_MAX = { bytes: 60_000_000, files: 400, file: 25_000_000
 /** Generous (developer tool): a map can take more explaining than a character. */
 export const MAP_DESCRIPTION_MAX = 2000;
 const MAP_ID_RE = /^fmap-[0-9a-f]{10}$/;
+/** How many maps COMMUNITY lists. */
+const COMMUNITY_MAPS = 200;
 /** A map's card picture, the size the shipped maps' are. */
 const THUMB = { w: 640, h: 400 };
 /** Why a map can't be sent: the player holds no map generations. */
@@ -126,7 +135,26 @@ export function entryOf(job: MapJob): MapEntry {
     // under the API root, like every /api path the client asks for
     drawingUrl: `/maps/${job.id}/drawing.png`,
     bundleUrl: bundleUrlOf(job),
+    thumbUrl: made(job) ? thumbUrlOf(job) : null,
+    readyAt: readyAt(job),
   };
+}
+
+/** How long a map takes to make once claimed: the middle of the last finished ones, or MAP_TYPICAL_MS before any. */
+const MAP_TYPICAL_MS = 15 * 60_000;
+function typicalMs(): number {
+  const took = [...jobs.values()].filter((j) => j.status === "done" && j.claims.length).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20)
+    .map((j) => j.updatedAt - j.claims[j.claims.length - 1]).filter((ms) => ms > 0).sort((a, b) => a - b);
+  return took.length ? took[Math.floor(took.length / 2)] : MAP_TYPICAL_MS;
+}
+/** When a map in line or being made should be ready: being made, its claim plus the usual; in line, behind the ones ahead of it, MAP_SLOTS at a time. */
+const MAP_SLOTS = 2;
+function readyAt(job: MapJob): number | null {
+  const now = Date.now(), typical = typicalMs();
+  if (job.status === "running") return Math.max(now + 60_000, job.claimedAt + typical);
+  if (job.status !== "queued") return null;
+  const ahead = queue.indexOf(job.id);
+  return now + (Math.floor(Math.max(0, ahead) / MAP_SLOTS) + 1) * typical;
 }
 
 const bundleUrlOf = (job: MapJob): string | null => (job.status === "done" && job.version ? `${genBase}/${job.id}/${job.version}/bundle.json` : null);
@@ -228,7 +256,7 @@ export function storeMapFiles(mapId: string, body: unknown): string {
   try { bundle = JSON.parse(manifest.toString("utf8")); } catch { throw new Error("bundle.json is not JSON"); }
   const problems = checkBundle(bundle);
   if (problems.length) throw new Error(`bundle.json: ${problems.join("; ")}`);
-  for (const rel of [bundle.stage, bundle.draw, ...(bundle.art as string[])] as string[]) if (!files.has(rel)) throw new Error(`bundle.json names ${rel}, which the payload doesn't have`);
+  for (const rel of [bundle.stage, bundle.draw, ...(bundle.art as string[]), ...(bundle.thumb ? [bundle.thumb as string] : [])] as string[]) if (!files.has(rel)) throw new Error(`bundle.json names ${rel}, which the payload doesn't have`);
   const version = crypto.randomBytes(4).toString("hex");
   const dir = path.join(genRoot, mapId, version);
   for (const [rel, buf] of files) {
@@ -286,6 +314,13 @@ export function attachMapJobs(api: express.Router, opts: MapJobOptions): string 
     if (player) res.json({ maps: mapJobsOf(player.id).map(entryOf) });
   });
 
+  // everyone's offerable maps, newest first
+  api.get("/maps/community", (_req, res) => {
+    const maps: CommunityMap[] = [...jobs.values()].filter(offerable).sort((a, b) => b.createdAt - a.createdAt).slice(0, COMMUNITY_MAPS)
+      .map((j) => ({ id: j.id, name: j.name, description: j.description ?? "", maker: j.ownerName, bundleUrl: bundleUrlOf(j)!, thumbUrl: thumbUrlOf(j), createdAt: j.createdAt }));
+    res.json({ maps });
+  });
+
   api.post("/maps", (req, res) => {
     const player = signedIn(req, res);
     if (!player) return;
@@ -324,8 +359,11 @@ export function attachMapJobs(api: express.Router, opts: MapJobOptions): string 
   api.get("/maps/:id/thumb.webp", (req, res, next) => {
     const job = MAP_ID_RE.test(req.params.id) ? jobs.get(req.params.id) : undefined;
     if (!job || !(offerable(job) || (made(job) && job.owner === playerOf(req)?.id))) return res.status(404).json({ error: "no such map" });
-    const file = path.join(jobDir(job.id), "thumb.webp");
-    const ready = fs.existsSync(file) ? Promise.resolve() : sharp(path.join(jobDir(job.id), "drawing.png")).resize(THUMB.w, THUMB.h, { fit: "inside" }).webp({ quality: 80 }).toFile(file).then(() => {});
+    // the generator's pick from the map in play (bundle.json's thumb); a map made before it picked one shows its drawing
+    const version = path.join(genRoot, job.id, job.version!);
+    const picked = (JSON.parse(fs.readFileSync(path.join(version, "bundle.json"), "utf8")) as { thumb?: string }).thumb;
+    const file = path.join(jobDir(job.id), picked ? `thumb-${job.version}.webp` : "thumb.webp");
+    const ready = fs.existsSync(file) ? Promise.resolve() : sharp(picked ? path.join(version, picked) : path.join(jobDir(job.id), "drawing.png")).resize(THUMB.w, THUMB.h, { fit: "inside" }).webp({ quality: 80 }).toFile(file).then(() => {});
     // asked again each time, so a hold or a delete stops it at once
     ready.then(() => res.sendFile(file, { headers: { "cache-control": "no-cache" } }), next);
   });

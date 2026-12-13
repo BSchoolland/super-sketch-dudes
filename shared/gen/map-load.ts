@@ -28,6 +28,7 @@ export function checkBundle(v: unknown): string[] {
   if (typeof b.name !== "string" || !b.name.trim()) p.push("bundle needs a name");
   if (typeof b.stage !== "string" || typeof b.draw !== "string") p.push("bundle names its stage and draw modules");
   if (!Array.isArray(b.art) || !b.art.every((a) => typeof a === "string")) p.push("bundle art must be a list of paths");
+  if (b.thumb !== undefined && (typeof b.thumb !== "string" || !/\.(png|webp|jpe?g)$/.test(b.thumb))) p.push("bundle thumb must be the path of a png, webp or jpg");
   return p;
 }
 
