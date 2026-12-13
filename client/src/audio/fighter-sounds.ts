@@ -1,0 +1,106 @@
+import type { SoundCue } from "../../../shared/gen/load";
+import type { Action, GameEvent, State } from "../../../shared/types";
+import { roster } from "../../../shared/fighters/index";
+import { defOf } from "../../../shared/fighter";
+import { site } from "../base";
+import { live, play } from "./engine";
+
+/**
+ * Each fighter's own sounds (bundle.sounds, from the character generator's second pass), over the synthesised core.
+ * A move's "start" sound belongs to that move: it fades out fast when the fighter is knocked out of it, and the
+ * fighter's next move with a sound replaces it.
+ */
+
+/** Per file, its decoded sound; null while it loads or after it failed (reported once). */
+const buffers = new Map<string, AudioBuffer | null>();
+
+/** Starts fetching and decoding the fighters' sounds. Never waited on: a sound not there yet just doesn't play. */
+export function prepareFighterSounds(ids: readonly string[]): void {
+  for (const id of new Set(ids)) for (const [slot, cue] of Object.entries(roster[id]?.sounds ?? {})) {
+    if (buffers.has(cue.url)) continue;
+    buffers.set(cue.url, null);
+    decode(cue.url).then(
+      (buffer) => buffers.set(cue.url, buffer),
+      (error: unknown) => console.error(`fighter sound failed to load: ${id} ${slot} ${cue.url}`, error),
+    );
+  }
+}
+
+async function decode(url: string): Promise<AudioBuffer> {
+  const res = await fetch(new URL(url, new URL(site.base, location.href)));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return live().c.decodeAudioData(await res.arrayBuffer());
+}
+
+/** The "start" sound each fighter slot is playing, so being knocked out of the move can cut it. */
+const playing = new Map<number, { move: string; source: AudioBufferSourceNode; gain: GainNode }>();
+
+/** States a fighter is knocked into: a move's sound stops when its fighter lands in one. */
+const KNOCKED: ReadonlySet<Action> = new Set<Action>(["hitstun", "tumble", "knockdown", "grabbed", "thrown", "shieldBreak", "dead", "respawn"]);
+
+function cut(slot: number): void {
+  const p = playing.get(slot);
+  if (!p) return;
+  playing.delete(slot);
+  const t = p.gain.context.currentTime;
+  p.gain.gain.setTargetAtTime(0, t, 0.015);
+  p.source.stop(t + 0.08);
+}
+
+function cueOf(state: State, slot: number, name: string): SoundCue | null {
+  const f = state.fighters[slot];
+  return (f && defOf(f).sounds?.[name]) ?? null;
+}
+
+function sound(cue: SoundCue, x: number, owner?: { slot: number; move: string }): void {
+  const buffer = buffers.get(cue.url);
+  if (!buffer) return;
+  play((v) => {
+    const source = v.c.createBufferSource(); source.buffer = buffer;
+    const gain = v.c.createGain(); gain.gain.value = cue.gain;
+    source.connect(gain); gain.connect(v.out);
+    source.start(v.t);
+    v.end = v.t + buffer.duration;
+    source.onended = () => {
+      source.disconnect(); gain.disconnect();
+      if (owner && playing.get(owner.slot)?.source === source) playing.delete(owner.slot);
+    };
+    if (owner) playing.set(owner.slot, { move: owner.move, source, gain });
+  }, { x, vary: 0 });
+}
+
+/** The fighters' own sounds for one batch of sim events. */
+export function playFighterSounds(state: State, events: readonly GameEvent[]): void {
+  for (const e of events) {
+    switch (e.t) {
+      case "move": {
+        const cue = cueOf(state, e.slot, e.move);
+        if (cue?.on !== "start") break;
+        cut(e.slot);
+        sound(cue, e.x, { slot: e.slot, move: e.move });
+        break;
+      }
+      case "hit": {
+        if (e.move === undefined) break;
+        const cue = cueOf(state, e.attacker, e.move);
+        if (cue?.on === "hit") sound(cue, e.x);
+        break;
+      }
+      case "hookError": cut(e.slot); break;
+      case "ko": {
+        cut(e.slot);
+        const cue = cueOf(state, e.slot, "ko");
+        if (cue) sound(cue, e.x);
+        break;
+      }
+      case "end":
+        if (e.winner >= 0) for (const f of state.fighters) {
+          const cue = defOf(f).sounds?.win;
+          if (cue && f.stocks > 0 && (state.rules.teams ? f.team : f.slot) === e.winner) sound(cue, f.x);
+        }
+        break;
+    }
+  }
+  for (const slot of playing.keys()) if (KNOCKED.has(state.fighters[slot]?.action)) cut(slot);
+}
+

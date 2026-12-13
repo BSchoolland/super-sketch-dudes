@@ -108,7 +108,7 @@ export interface GeneratedBundle {
   description: string;
   /** The forge's study of it for the CPU (cpu-study.ts). */
   cpu?: CpuStudy;
-  /** Its own sounds, by move id or SOUND_EVENTS; the generator's second pass adds them. */
+  /** Keyed by a move id the fighter defines (the taunt's too), "ko" (it's KO'd) or "win" (it wins the match). */
   sounds?: Record<string, SoundCue>;
 }
 
@@ -117,23 +117,22 @@ export async function buildGenerated(b: GeneratedBundle): Promise<FighterDef> {
   const make = await instantiateGenerated(b.source);
   let def: FighterDef;
   try { def = make(generatedApi); } catch (e) { throw new Error(`generated fighter factory threw: ${e instanceof Error ? e.message : String(e)}`); }
-  def = { ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu };
+  def = withoutStandInTaunt({ ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu, sounds: b.sounds });
   if (!def.rig) def.rig = { anims: {}, loops: {} };
-  if (!b.sprite?.cells?.taunt) dropLegacyTaunt(def);
   const problems = [...validateGenerated(def), ...validateSounds(b.sounds, def)];
   if (problems.length) throw new Error(`generated fighter ${b.id} invalid:\n${problems.join("\n")}`);
   return def;
 }
 
 /**
- * Fighters made before the taunt was taken out of the game (October 2026) still define a `taunt` move, often on an
- * attack cell; nothing could start it since. A taunt counts only with its own drawing (sprite.cells.taunt).
+ * A taunt comes with its own drawing (the sheet's `taunt` cell, from the character generator's second pass). Fighters
+ * made before that carry a stand-in `taunt` move from the old exemplar, a bob on an attack cell: it isn't playable.
  */
-function dropLegacyTaunt(def: FighterDef): void {
-  if (def.moves && typeof def.moves === "object" && "taunt" in def.moves) def.moves = Object.fromEntries(Object.entries(def.moves).filter(([id]) => id !== "taunt"));
-  if (!def.forms || typeof def.forms !== "object") return;
-  def.forms = Object.fromEntries(Object.entries(def.forms).map(([name, o]) =>
-    [name, o && typeof o === "object" && o.moves && "taunt" in o.moves ? { ...o, moves: Object.fromEntries(Object.entries(o.moves).filter(([id]) => id !== "taunt")) } : o]));
+function withoutStandInTaunt(def: FighterDef): FighterDef {
+  if (def.sprite.cells.taunt) return def;
+  const drop = (moves: Record<string, Move>): Record<string, Move> => Object.fromEntries(Object.entries(moves).filter(([id]) => id !== "taunt"));
+  const forms = def.forms && Object.fromEntries(Object.entries(def.forms).map(([name, o]) => [name, o?.moves ? { ...o, moves: drop(o.moves) } : o]));
+  return { ...def, moves: def.moves && drop(def.moves), ...(forms ? { forms } : {}) };
 }
 
 /** Problems with a bundle's sounds: each names a move the fighter (or one of its forms) has, or an event. */

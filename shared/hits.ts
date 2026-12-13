@@ -345,7 +345,11 @@ function swing(state: State, a: Fighter): void {
     for (const hb of active) {
       const key = `${a.slot}:${a.moveInstance}:${hb.group ?? 0}`;
       const cap = hitboxWorld(a, hb);
-      if (tryHit(state, a, v, hb, cap, key, v.hitLog, hb.rehit, a.frame)) break;
+      const at = state.events.length;
+      if (tryHit(state, a, v, hb, cap, key, v.hitLog, hb.rehit, a.frame)) {
+        for (let i = at; i < state.events.length; i++) { const e = state.events[i]; if (e.t === "hit" && e.attacker === a.slot) e.move = a.move!; }
+        break;
+      }
     }
   }
   // reflectors, and hittable projectiles (debris chunks) that any attack can launch

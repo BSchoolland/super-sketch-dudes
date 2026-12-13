@@ -84,7 +84,7 @@ export function readDevice(dev: DeviceId, opts: { tapJump: boolean; menu?: boole
     if (down(b.attack) || smashing) bits |= B.ATTACK;
     if (down(b.special)) bits |= B.SPECIAL;
     if (down(b.shield)) bits |= B.SHIELD;
-    if (down(b.practice)) bits |= B.PRACTICE;
+    if (down(b.taunt)) bits |= B.TAUNT;
     if (down(b.pause)) bits |= B.PAUSE;
     return { x, y, cx, cy, b: bits };
   }
@@ -100,7 +100,7 @@ export function readDevice(dev: DeviceId, opts: { tapJump: boolean; menu?: boole
   // the menus keep the standard buttons, so A confirms and B goes back whatever a player rebound
   const bound = opts.menu ? PAD_DEFAULT : padBindings();
   for (const b of PAD_BUTTONS) if (btn(PAD_INDEX[b])) bits |= PAD_BIT[bound[b]];
-  if (btn(8)) bits |= B.PRACTICE;
+  if (btn(8)) bits |= B.TAUNT;
   if (btn(9)) bits |= B.PAUSE;
   if (bits || ax || ay || cx || cy) stopTouch();
   // tap jump: a stick flick up counts as a jump press for 2 frames and holds while the stick stays up

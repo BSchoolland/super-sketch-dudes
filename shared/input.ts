@@ -14,8 +14,8 @@ export const B = {
   SHIELD: 8,
   /** Keyboard: directions are on/off, so a key press is never a smash flick; holding attack makes the smash instead. */
   DIGITAL: 16,
-  /** Practice mode's helper key (T, gamepad Back); the sim ignores it. */
-  PRACTICE: 32,
+  /** Taunt (T, gamepad Back): pressed while standing free, a fighter with a `taunt` move does it. Also practice's helper key. */
+  TAUNT: 32,
   PAUSE: 64,
   /** Online only: the relay decided this player away for the frame (their inputs stopped reaching it). Never a button. */
   AWAY: 256,

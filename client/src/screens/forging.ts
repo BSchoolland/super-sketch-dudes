@@ -58,6 +58,9 @@ export class ForgeScreen implements Screen {
   update(dt: number, m: MenuInput): Screen | null {
     this.t += dt;
     this.sincepoll += dt;
+    // once it's a fighter the library's fetches carry it on: the generator's second pass lands a new bundle
+    const fresh = this.done ? myLibrary.entries?.find((x) => x.id === this.entry.id) : undefined;
+    if (fresh && (fresh.bundleUrl !== this.entry.bundleUrl || fresh.polishing !== this.entry.polishing)) this.entry = fresh;
     if (!this.done && !this.polling && this.sincepoll >= POLL_S) this.poll();
     const pressed = this.menu.update(this.buttons(), m, consumeTaps());
     if (pressed === "battle") {
