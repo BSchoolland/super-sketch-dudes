@@ -122,4 +122,15 @@ describe("a forge job whose agent hit its limit", () => {
     expect(sent).toEqual(["/jobs/y/fail"]);
     expect(quiet.open(t)).toBe(true);
   });
+
+  it("hands a map back the same way, on the map jobs' route, holding the character loop's claims too", async () => {
+    const sent: { p: string; body: unknown }[] = [];
+    const io = { post: async (p: string, body: unknown) => { sent.push({ p, body }); return new Response(null, { status: 204 }); }, log: () => {} };
+    const shared = new ClaimPause(), t = Date.now();
+    await endUnmade(io, { id: "m", fighterId: "fmap-m" }, new AgentLimit("You've hit your weekly limit", t + 3_600_000), shared, 600, t, "map-jobs");
+    expect(sent[0]).toMatchObject({ p: "/map-jobs/m/release", body: { until: t + 3_600_000 } });
+    expect(shared.open(t + 60_000)).toBe(false);
+    await endUnmade(io, { id: "n", fighterId: "fmap-n" }, new Error("stage.js threw"), shared, 600, t, "map-jobs");
+    expect(sent[1].p).toBe("/map-jobs/n/fail");
+  });
 });
