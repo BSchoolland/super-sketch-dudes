@@ -1,6 +1,7 @@
 import type { StageScript } from "./stage-script";
 import type { CpuStudy } from "./cpu-study";
 import type { InputFrame } from "./input";
+import type { SoundCue } from "./gen/load";
 
 export type FighterId = string;
 export type StageId = string;
@@ -37,7 +38,7 @@ export type MoveId =
   | "nair" | "fair" | "bair" | "uair" | "dair"
   | "grab" | "dashGrab" | "pummel" | "fthrow" | "bthrow" | "uthrow" | "dthrow"
   | "nspecial" | "sspecial" | "uspecial" | "dspecial"
-  | "ledgeAttack" | "getupAttack"
+  | "ledgeAttack" | "getupAttack" | "taunt"
   | (string & {});
 
 export interface Hitbox {
@@ -264,6 +265,8 @@ export interface FighterDef {
   draws?: Record<string, (g: any) => void>;
   /** What the forge measured about playing it, for the CPU (see cpu-study.ts). */
   cpu?: CpuStudy;
+  /** Its own sounds, from its bundle (GeneratedBundle.sounds): presentation only, the sim never reads them. */
+  sounds?: Record<string, SoundCue>;
 }
 
 /**
@@ -479,7 +482,8 @@ export interface Rules {
 }
 
 export type GameEvent =
-  | { t: "hit"; frame: number; attacker: number; victim: number; damage: number; kb: number; x: number; y: number; fx: string; angle: number; facing: number }
+  /** `move`: the attacker's move, when its own hitbox made the contact (not a projectile, a throw or the stage). */
+  | { t: "hit"; frame: number; attacker: number; victim: number; damage: number; kb: number; x: number; y: number; fx: string; angle: number; facing: number; move?: string }
   | { t: "shieldHit"; frame: number; victim: number; x: number; y: number; damage: number }
   | { t: "parry"; frame: number; slot: number; x: number; y: number }
   /** Two fighters' attacks met (`a`, `b` the slots): both cancelled. */

@@ -8,7 +8,8 @@ import { fighterLoad } from "../gen";
 import { roster } from "../../../shared/fighters/index";
 import { FEATURED, type FeaturedCharacter } from "../../../shared/account";
 import type { Release } from "../../../shared/releases";
-import { drawImageIn } from "./images";
+import { drawImageIn, image } from "./images";
+import { site } from "../base";
 import { drawFighterHop } from "./portrait";
 import { wrapped } from "./text";
 import { card, grow, hover, label, small, title, INK } from "./ui";
@@ -71,8 +72,9 @@ export class UpdateCard {
     label(ctx, `v${r.version}`, X + W - 30, Y + 44, grow(24, 10), PENCIL, "right", 700);
 
     const n = this.lineup.length;
-    inkLine(ctx, X + 30, FLOOR, X + W - 30, FLOOR + 3, INK, 2.4);
-    if (n) {
+    if (r.image) drawPicture(ctx, `${site.base}${r.image}`, VIEW_W / 2, (Y + 150 + FLOOR + 50) / 2, W - 260, FLOOR + 50 - (Y + 150));
+    else inkLine(ctx, X + 30, FLOOR, X + W - 30, FLOOR + 3, INK, 2.4);
+    if (n && !r.image) {
       const x0 = VIEW_W / 2 - (n * SLOT) / 2;
       this.lineup.forEach((c, i) => {
         const cx = x0 + (i + 0.5) * SLOT, box = { x: cx - ART / 2, y: FLOOR - ART, w: ART, h: ART };
@@ -82,7 +84,7 @@ export class UpdateCard {
       });
     }
 
-    let y = Y + 410;
+    let y = r.image ? FLOOR + 90 : Y + 410;
     for (const p of r.note) y += wrapped(ctx, p.replace("{made}", this.made === null ? "…" : String(this.made)), VIEW_W / 2, y, W - 200, grow(28, 11), INK, 4, "center", 600) + 12;
 
     const over = hover(GO.x, GO.y, GO.w, GO.h);
@@ -91,4 +93,28 @@ export class UpdateCard {
     const go = grow(46, 17);
     title(ctx, "LET'S GO!", VIEW_W / 2, GO.y + GO.h / 2 + 16 + (go - 46) * 0.36, go, INK);
   }
+}
+
+/** A release's picture, taped onto the card a little crooked, fitted into w by h around (cx, cy). */
+function drawPicture(ctx: CanvasRenderingContext2D, url: string, cx: number, cy: number, w: number, h: number): void {
+  const e = image(url);
+  if (!e.ok) return;
+  const k = Math.min(w / e.img.naturalWidth, h / e.img.naturalHeight);
+  const pw = e.img.naturalWidth * k, ph = e.img.naturalHeight * k;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(0.012);
+  ctx.drawImage(e.img, -pw / 2, -ph / 2, pw, ph);
+  inkPath(ctx, [[-pw / 2, -ph / 2], [pw / 2, -ph / 2], [pw / 2, ph / 2], [-pw / 2, ph / 2]], true, 7);
+  ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  for (const [tx, rot] of [[-pw / 2 + 40, -0.5], [pw / 2 - 40, 0.45]] as const) {
+    ctx.save();
+    ctx.translate(tx, -ph / 2);
+    ctx.rotate(rot);
+    ctx.fillStyle = "rgba(244,239,228,0.82)";
+    ctx.fillRect(-46, -14, 92, 28);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = PENCIL; ctx.strokeRect(-46, -14, 92, 28);
+    ctx.restore();
+  }
+  ctx.restore();
 }

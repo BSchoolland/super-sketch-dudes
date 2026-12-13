@@ -9,6 +9,7 @@ import { B, EMPTY_INPUT, type InputFrame } from "../../shared/input";
 import type { GameEvent, State } from "../../shared/types";
 import { readPlayer, type DeviceId } from "./input/devices";
 import { settings } from "./screens/ui";
+import type { PracticeKey } from "./input/practicekey";
 
 export interface SlotSource { device: DeviceId | null; cpu: number }
 
@@ -35,6 +36,8 @@ export class LocalMatch implements MatchDriver {
   lastInputs: InputFrame[];
   /** Every stepped frame's inputs, for the match's replay. */
   readonly recorder: InputRecorder;
+  /** Practice: player 1's taunt key doubles as the helper key (lastInputs keep it as pressed). */
+  practiceKey: PracticeKey | null = null;
   constructor(cfg: MatchConfig, sources: SlotSource[]) {
     this.state = createMatch(cfg);
     this.recorder = new InputRecorder(cfg.players.length);
@@ -61,8 +64,9 @@ export class LocalMatch implements MatchDriver {
     this.lastInputs = inputs;
     if (pausePressed && !this.state.ended) this.paused = !this.paused;
     if (this.paused) return false;
-    this.recorder.add(inputs);
-    step(this.state, inputs);
+    const sim = this.practiceKey ? inputs.map((inp, i) => (i === 0 ? this.practiceKey!.filter(inp) : inp)) : inputs;
+    this.recorder.add(sim);
+    step(this.state, sim);
     this.events.push(...this.state.events);
     this.state.events.length = 0;
     return true;

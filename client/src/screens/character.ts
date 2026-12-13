@@ -1,4 +1,4 @@
-import { inkRect, PENCIL } from "../render/paper";
+import { inkLine, inkRect, PAPER, PENCIL } from "../render/paper";
 import { DAILY_GIFT } from "../../../server/progression";
 import type { ForgeStanding, LibraryEntry } from "../../../shared/account";
 import { myLibrary } from "../fighters";
@@ -174,8 +174,9 @@ export function characterStatus(ch: Pick<LibraryEntry, "status" | "stage" | "sta
 }
 
 /** One character as MY CHARACTERS shows it: the art, its name (or what the forge is doing) under it, a box when focused. */
-export function drawCharacterCell(ctx: CanvasRenderingContext2D, e: ArtSource & Pick<LibraryEntry, "name" | "stage" | "stageAt" | "error">, x: number, y: number, size: number, t: number, focused: boolean): void {
+export function drawCharacterCell(ctx: CanvasRenderingContext2D, e: ArtSource & Pick<LibraryEntry, "name" | "stage" | "stageAt" | "error" | "polishing">, x: number, y: number, size: number, t: number, focused: boolean): void {
   drawCharacterArt(ctx, e, x, y, size, t, focused);
+  if (e.polishing && e.status === "ready") drawStillPolishing(ctx, x + size * 0.66, y + size * 0.9, size * 0.15, t);
   if (focused) {
     ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = Math.max(4, size / 40);
     ctx.strokeRect(x - 8, y - 8, size + 16, size + 16);
@@ -200,5 +201,42 @@ export function drawFavoriteStar(ctx: CanvasRenderingContext2D, cx: number, cy: 
   ctx.closePath();
   ctx.fillStyle = "#f2c230"; ctx.fill();
   ctx.lineWidth = Math.max(1.5, r / 8); ctx.strokeStyle = INK; ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * A pencil still scribbling a short line: the character is being improved. `size` is the pencil's length; (x, y) is
+ * where the line starts, the pencil works rightward from there.
+ */
+export function drawStillPolishing(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, time: number): void {
+  const span = size * 1.1, cycle = 1.8, p = (time % cycle) / cycle;
+  // the line grows, holds, and fades as the pencil goes back to start it again
+  const drawn = Math.min(1, p / 0.7), fade = p < 0.85 ? 1 : 1 - (p - 0.85) / 0.15;
+  const wave = (u: number): number => Math.sin(u * 22) * size * 0.08 + Math.sin(u * 7 + 1) * size * 0.04;
+  ctx.save();
+  ctx.globalAlpha *= fade;
+  ctx.strokeStyle = PENCIL; ctx.lineWidth = Math.max(1.5, size * 0.06); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (let i = 0; i <= 24 * drawn; i++) { const u = i / 24; ctx.lineTo(x + u * span, y + wave(u)); }
+  ctx.stroke();
+  ctx.restore();
+  // the pencil, its tip on the end of the line, leaning back, wiggling as it writes
+  const tipX = x + span * drawn, tipY = y + wave(drawn);
+  const lean = -0.95 + Math.sin(time * 18) * 0.06;
+  const len = size, thick = size * 0.2;
+  ctx.save();
+  ctx.translate(tipX, tipY);
+  ctx.rotate(lean);
+  ctx.fillStyle = PAPER;
+  ctx.beginPath();
+  ctx.moveTo(0, 0); ctx.lineTo(thick * 1.3, -thick / 2); ctx.lineTo(len, -thick / 2); ctx.lineTo(len, thick / 2); ctx.lineTo(thick * 1.3, thick / 2); ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.2, size * 0.05); ctx.lineJoin = "round";
+  ctx.stroke();
+  // the lead, the end of the wood and the eraser's band
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(thick * 0.45, -thick * 0.17); ctx.lineTo(thick * 0.45, thick * 0.17); ctx.closePath(); ctx.fill();
+  inkLine(ctx, thick * 1.3, -thick / 2, thick * 1.3, thick / 2, INK, Math.max(1, size * 0.04));
+  inkLine(ctx, len * 0.82, -thick / 2, len * 0.82, thick / 2, INK, Math.max(1, size * 0.04));
   ctx.restore();
 }

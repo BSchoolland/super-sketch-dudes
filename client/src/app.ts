@@ -28,6 +28,7 @@ import { activityLaunch, discordCode, startActivity } from "./activity";
 import { crazyGames, crazyGamesLaunch, crazyGamesLoggedIn, crazyGamesPlayer, followPlay, onCrazyGamesInvite, onCrazyGamesLogin, showRoom, startCrazyGames, takeFirstRoom } from "./crazygames";
 import { CreateScreen } from "./screens/create";
 import { ForgeScreen } from "./screens/forging";
+import { polishDraw, polishTick } from "./screens/polishing";
 import { forgetLibrary, refreshLibrary } from "./fighters";
 import { forgetForgedMaps, refreshForgedMaps } from "./mapforge/api";
 import { loadFighters, quickMatch } from "./quick";
@@ -228,6 +229,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     }
     if (next) { tourSaw(screen, next); screen = next; screen.enter?.(); noteScreen(screen.constructor.name); }
     tourTick(dt, screen);
+    polishTick(dt, screen);
     if (!(screen instanceof TitleScreen)) closeAbout();
     music.follow(screen instanceof VersusScreen ? screen : null);
     if (crazyGames) {
@@ -287,6 +289,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     screen.draw(ctx, Math.min(0.1, sinceDraw / 1000));
     if (carded) { pointer.present = present; pointer.clicked = clicked; }
     tourDraw(ctx, screen);
+    polishDraw(ctx, screen);
     ctx.restore();
     endPointerFrame();
     requestAnimationFrame(frame);

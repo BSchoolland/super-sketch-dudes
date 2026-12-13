@@ -7,15 +7,17 @@ import { drawTouchControls } from "../render/touchcontrols";
 import { viewBleed, viewScale } from "../input/pointer";
 import { noteTouchMatch } from "../telemetry/events";
 import { LocalMatch, type MatchDriver, type SlotSource } from "../match";
+import { PracticeKey } from "../input/practicekey";
 import { Renderer } from "../render/render";
 import { drawBanner, TEAM_COLORS, TEAM_NAMES } from "../render/hud";
 import { music, StateSounds, playEvents, sfx } from "../audio/audio";
+import { prepareFighterSounds } from "../audio/fighter-sounds";
 import { card, label, title, button, goTo, type Screen, INK, settings } from "./ui";
 import type { MatchConfig } from "../../../shared/sim";
 import type { Fighter } from "../../../shared/types";
 import { B } from "../../../shared/input";
 import { roster } from "../../../shared/fighters/index";
-import { currentMove } from "../../../shared/fighter";
+import { currentMove, defOf } from "../../../shared/fighter";
 import { knockback } from "../../../shared/hits";
 import { DEFAULT_TIER } from "../../../shared/cpu-skill";
 import type { LocalMatchRecord } from "../telemetry/localmatch";
@@ -64,11 +66,14 @@ export class VersusScreen implements Screen {
   protected touchView = false;
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
     this.match = driver ?? new LocalMatch(cfg, sources);
+    prepareFighterSounds(this.match.state.fighters.map((f) => f.id));
     this.training = training;
     const names = sources.map((s, i) => (s.cpu ? "CPU" : `P${i + 1}`));
     this.renderer = new Renderer(this.match.state, names);
     this.renderer.showHitboxes = training;
     if (training) {
+      if (!(this.match instanceof LocalMatch)) throw new Error("practice is a local match");
+      this.match.practiceKey = new PracticeKey();
       this.match.state.fighters.forEach((f) => (f.stocks = 99));
       if (this.match.sources[1]) { this.match.sources[1].cpu = 0; this.match.state.fighters[1].cpu = 0; this.renderer.names[1] = "DUMMY"; }
       this.resetTraining();
@@ -134,17 +139,17 @@ export class VersusScreen implements Screen {
       }
     }
     st = this.match.state;
-    // training helpers: reset with practice+shield, dummy CPU toggles with practice+special
+    // training helpers: reset with taunt+shield, dummy CPU toggles with taunt+special
     if (this.training) {
       const inp = this.match.lastInputs[0];
-      if ((inp.b & B.PRACTICE) && (inp.b & B.SHIELD)) this.resetTraining();
+      if ((inp.b & B.TAUNT) && (inp.b & B.SHIELD)) this.resetTraining();
       const d = st.fighters[1];
-      if (d && (inp.b & B.PRACTICE) && !(inp.b & B.SHIELD)) {
+      if (d && (inp.b & B.TAUNT) && !(inp.b & B.SHIELD)) {
         if (inp.y <= -60) d.percent = Math.min(999, d.percent + 1);
         if (inp.y >= 60) d.percent = Math.max(0, d.percent - 1);
       }
-      if (d && (inp.b & B.PRACTICE) && (inp.b & B.SPECIAL) && !this.dummyToggled) { this.toggleDummy(); this.dummyToggled = true; }
-      if (!((inp.b & B.PRACTICE) && (inp.b & B.SPECIAL))) this.dummyToggled = false;
+      if (d && (inp.b & B.TAUNT) && (inp.b & B.SPECIAL) && !this.dummyToggled) { this.toggleDummy(); this.dummyToggled = true; }
+      if (!((inp.b & B.TAUNT) && (inp.b & B.SPECIAL))) this.dummyToggled = false;
     }
     const events = this.match.takeEvents();
     if (events.some((e) => e.t === "suddenDeath")) this.suddenT = 2.5;
@@ -253,7 +258,7 @@ export class VersusScreen implements Screen {
       ctx.scale(s, s);
       title(ctx, text, 0, 40, 140, INK);
       ctx.restore();
-      if (this.training) label(ctx, this.touchView ? "PRACTICE: pause to reset or wake the dummy" : "PRACTICE: T+shield resets · T+up/down sets dummy % · T+special toggles dummy CPU · F2 hitboxes + frame data", VIEW_W / 2, VIEW_H / 2 + 80, this.touchView ? 40 : 22, INK);
+      if (this.training) label(ctx, this.touchView ? "PRACTICE: pause to reset or wake the dummy" : `PRACTICE: T+shield resets · T+up/down sets dummy % · T+special toggles dummy CPU${defOf(st.fighters[0]).moves.taunt ? " · T taunts" : ""} · F2 hitboxes + frame data`, VIEW_W / 2, VIEW_H / 2 + 80, this.touchView ? 40 : 22, INK);
     } else if (this.training && this.renderer.showHitboxes) {
       this.drawTrainingOverlay(ctx);
     }

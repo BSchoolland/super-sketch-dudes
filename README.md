@@ -19,7 +19,7 @@ stocks. Keyboard or controller, couch or online.
 | Special | E / right click | , | B |
 | Shield | Shift | Right Shift | LB, RB, LT, RT |
 | Smash | hold attack with a direction, or R (+ a direction) | hold attack with a direction, or ; (+ a direction) | flick the stick with A, or the right stick |
-| Practice helper (practice only) | T | ' | Back |
+| Taunt | T | ' | Back |
 | Pause | Esc | Esc | Start |
 
 A direction with attack or special picks the move. On a keyboard, a tap of attack with a direction is
@@ -28,6 +28,9 @@ flick it (or use the right stick) for a smash. Shield + a direction rolls; shiel
 shield in the air is an air dodge; shield just before a hit lands parries. Both keyboard players' keys
 can be changed in Settings, Controls (PLAYER 1 / PLAYER 2), and so can a gamepad's face and shoulder buttons (pick
 JUMP, ATTACK, SPECIAL or SHIELD on its drawing, press the button; menus keep A and B). Keyboard 2 plays as PLAYER 2 in VS BOTS.
+Taunt works standing, between moves, for a character that has one (the character generator's second pass gives
+it one); there is none on touch. In practice the taunt key is also the helper key: held with shield it resets, with
+up or down it sets the dummy's %, with special it wakes the dummy, and a tap on its own taunts.
 
 On a phone or tablet, a match shows touch controls: a stick wherever the left thumb lands, and JUMP, ATTACK,
 SPECIAL and SHIELD on the right (plus pause, top left, where the match can pause). They play as keyboard 1: a light
