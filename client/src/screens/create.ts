@@ -57,7 +57,7 @@ type Confirm = "send" | "leave";
 const UNFOCUSED = Object.assign(new ButtonMenu(), { focus: -1 });
 
 /**
- * NEW CHARACTER: the draw pad with no clock. DONE DRAWING goes on to naming and describing it, after asking when
+ * DRAW A CHARACTER: the draw pad with no clock. DONE DRAWING goes on to naming and describing it, after asking when
  * there are only a line or two on the page; BACK asks before throwing a drawing away. How many characters the
  * player has left is beside the pad; when they can't send one, the pad isn't offered at all, unless they're back
  * from the describe page with a drawing on it. A finger gets the big layout (TOUCH_PAD), a mouse the classic one.

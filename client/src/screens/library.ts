@@ -68,7 +68,7 @@ export class LibraryScreen implements Screen {
 
   private gridButtons(): Button[] {
     const b: Button[] = this.entries.map((_, i) => this.scroll.button(`c${i}`, this.cell(i)));
-    b.push({ id: "new", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "NEW CHARACTER", size: 44 });
+    b.push({ id: "new", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "DRAW A CHARACTER", size: 44 });
     b.push(small() ? { id: "back", ...backRect(), text: "BACK", size: 40 } : { id: "back", x: 40, y: VIEW_H - 130, w: 240, h: 90, text: "BACK", size: 40 });
     b.push(otherCharTab("mine"));
     return b;
