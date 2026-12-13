@@ -6,6 +6,7 @@ import { Renderer } from "../render/render";
 import { grow, keysInHand, label } from "./ui";
 import { drawKeyIcons, type KeyIcon } from "./keyicons";
 import { bindingsOf, keyName } from "../input/bindings";
+import { playFighterSounds, prepareFighterSounds } from "../audio/fighter-sounds";
 import { DemoRun, demoMoves, holds, restScene, showings, stage, staged, type DemoMove, type Dir, type Rep, type Showing } from "./demorun";
 
 const STEP = 1000 / 60;
@@ -35,6 +36,7 @@ export class MoveDemo {
 
   constructor(private fighter: string, private dummy: string | null) {
     this.queue = demoMoves(roster[fighter]);
+    prepareFighterSounds([fighter]);
     this.start();
   }
 
@@ -141,6 +143,7 @@ export class MoveDemo {
     const events = this.run.tick();
     this.renderer.snapshot(this.run.state);
     this.renderer.fx.consume(this.run.state, events, this.renderer.cam);
+    if (this.move) playFighterSounds(this.run.state, events);
     if (this.run.done) {
       this.rep++;
       this.start();
@@ -175,8 +178,9 @@ export class MoveDemo {
       const icon = (keys: string[]): KeyIcon => keys[0] === "Space" ? { space: true } : keys[0] === "Mouse0" ? { mouse: "left" } : keys[0] === "Mouse2" ? { mouse: "right" } : { key: keyName(keys[0] ?? "") };
       if (this.run.jumps) icons.push(icon(b.jump));
       if (cur.dir !== "n") icons.push(icon(b[({ f: "right", u: "up", d: "down" } as const)[cur.dir]]));
-      icons.push(icon(m.kind === "special" ? b.special : b.attack));
-    } else {
+      icons.push(icon(m.kind === "special" ? b.special : m.kind === "taunt" ? b.taunt : b.attack));
+    } else if (m.kind !== "taunt") {
+      // the touch controls have no taunt
       if (this.run.jumps) icons.push({ button: "JUMP" });
       if (cur.dir !== "n") icons.push({ stick: ({ f: "▶", u: "▲", d: "▼" } as const)[cur.dir] });
       icons.push({ button: m.kind === "special" ? "SPECIAL" : "ATTACK" });

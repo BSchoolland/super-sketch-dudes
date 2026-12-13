@@ -11,6 +11,7 @@ import { PracticeKey } from "../input/practicekey";
 import { Renderer } from "../render/render";
 import { drawBanner, TEAM_COLORS, TEAM_NAMES } from "../render/hud";
 import { music, StateSounds, playEvents, sfx } from "../audio/audio";
+import { prepareFighterSounds } from "../audio/fighter-sounds";
 import { card, label, title, button, goTo, type Screen, INK, settings } from "./ui";
 import type { MatchConfig } from "../../../shared/sim";
 import type { Fighter } from "../../../shared/types";
@@ -57,6 +58,7 @@ export class VersusScreen implements Screen {
   protected touchView = false;
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
     this.match = driver ?? new LocalMatch(cfg, sources);
+    prepareFighterSounds(this.match.state.fighters.map((f) => f.id));
     this.training = training;
     const names = sources.map((s, i) => (s.cpu ? "CPU" : `P${i + 1}`));
     this.renderer = new Renderer(this.match.state, names);

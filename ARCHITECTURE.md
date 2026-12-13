@@ -353,6 +353,16 @@ damage, tippers ring a sine, KOs are a sub thump plus a rising sweep, footsteps 
 short filtered noise, each fighter has a voice timbre for specials. Music is a generative
 loop per stage with an intensity input tied to the highest percent on screen.
 
+On top of that core, a fighter can have its own sounds (`client/src/audio/fighter-sounds.ts`): the bundle's `sounds`
+(the character generator's second pass finds them; files beside the bundle), which ride on the def as `def.sounds`. A
+cue is keyed by a move id, `ko` or `win`; `on: "start"` plays when the move starts (or the event happens), `on: "hit"`
+when the move's own hitbox connects (the sim's `hit` event names the move for a direct contact, not a shot or a throw).
+A move's start sound fades out fast when its fighter is knocked out of it (hitstun, tumble, grabbed, KO'd...) and the
+fighter's next move with a sound replaces it. There are no walk, jump, dash or hurt sounds: they'd play too often. A
+match screen (local, online, replay) and the character page's move previews start loading their fighters' sounds when
+they open and never wait for them; a sound that fails to load is a console.error (so the session's wide event) and the
+match plays on without it. They go through the sfx bus, so SOUND VOLUME and CrazyGames' mute apply.
+
 ## Online
 
 Every input travels two ways at once. Each pair of players in a room has a WebRTC data channel
