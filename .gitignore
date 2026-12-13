@@ -7,7 +7,10 @@ agents/
 research/fightsheet/sheet-*.png
 research/fightsheet/cells-*
 research/fightsheet/frames
-forge/.env
-forge/runs/
+generator/.env
+generator/runs/
 client/public/gen-test
-forge/work/
+generator/work/
+# symlinks the worker leaves where its runs were before the rename (generator/worker.ts)
+/forge/runs
+/forge/work

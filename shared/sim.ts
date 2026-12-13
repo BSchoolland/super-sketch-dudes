@@ -17,7 +17,7 @@ export interface MatchConfig {
   players: { fighter: FighterId; team?: number; cpu?: number }[];
   rules?: Partial<Rules>;
   seed: number;
-  /** A made map's bundle (isForgedBundlePath) when `stage` is one: every client loads it before the match. */
+  /** A made map's bundle (isMadeMapBundlePath) when `stage` is one: every client loads it before the match. */
   mapBundle?: string;
 }
 

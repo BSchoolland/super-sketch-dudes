@@ -2,7 +2,7 @@ import { sourceProblem } from "./source";
 
 /**
  * The wide event: one structured record per unit of work (a page session, one client's view of a
- * match, a room, a forge job, a request), built up over its whole life and persisted whole.
+ * match, a room, a character job, a request), built up over its whole life and persisted whole.
  * The typed tiers are what every event shares; `business` is the open domain payload.
  *
  * Long-lived events are sent as snapshots while the work runs (`seq` counts up, `final` stays
@@ -11,7 +11,7 @@ import { sourceProblem } from "./source";
  * from the client or the server.
  */
 export type EventLevel = "info" | "warn" | "error";
-export type EventKind = "session" | "match" | "localmatch" | "draw" | "request" | "connection" | "room" | "forge" | "polish" | "process";
+export type EventKind = "session" | "match" | "localmatch" | "draw" | "request" | "connection" | "room" | "generation" | "polish" | "process";
 export const CLIENT_KINDS: readonly EventKind[] = ["session", "match", "localmatch", "draw"];
 const LEVEL_RANK: Record<EventLevel, number> = { info: 0, warn: 1, error: 2 };
 
@@ -35,9 +35,9 @@ export interface WideEventRecord {
   id: string;
   kind: EventKind;
   source: "client" | "server";
-  /** Correlates everything about one thing: a session, a match (`m-<room>-<seed>`), a room, a forge job. */
+  /** Correlates everything about one thing: a session, a match (`m-<room>-<seed>`), a room, a character job. */
   trace: string;
-  /** The trace this one happened inside: a match's session, a request's forge job's origin. */
+  /** The trace this one happened inside: a match's session, a request's character job's origin. */
   parent: string | null;
   level: EventLevel;
   headline: string | null;
@@ -53,6 +53,18 @@ export interface WideEventRecord {
 }
 
 export const MAX_ISSUES = 40;
+
+/**
+ * One stored line, in today's names. Before the character generator was named for what it is, a character job's
+ * events were kind "forge" and sessions called the screen that watches one ForgeScreen.
+ */
+export function parseRecord<T extends WideEventRecord>(line: string): T {
+  const r = JSON.parse(line) as T;
+  if ((r.kind as string) === "forge") r.kind = "generation";
+  const screens = r.kind === "session" ? r.business.screens : undefined;
+  if (Array.isArray(screens)) for (const s of screens as [string, number][]) if (s[0] === "ForgeScreen") s[0] = "GeneratingScreen";
+  return r;
+}
 
 export class WideEvent {
   level: EventLevel = "info";

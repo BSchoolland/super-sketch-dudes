@@ -40,15 +40,15 @@ until the next touch. Settings, Controls (opened by a tap) shows them and sets w
 
 ## Fighters
 
-The house roster (`client/public/house/`, ids in `shared/house.ts`) is four forged characters that
-ship with the game and stand in as CPU opponents and the forge's balance ladder: **WOODSTOVE**,
-**SLUGBERT**, **ROCKET** and **WIZARD**. Everything else a player fights is drawn and forged.
+The house roster (`client/public/house/`, ids in `shared/house.ts`) is four generated characters that
+ship with the game and stand in as CPU opponents and the character generator's balance ladder: **WOODSTOVE**,
+**SLUGBERT**, **ROCKET** and **WIZARD**. Everything else a player fights is drawn and made.
 
 ## Maps
 
 Every player has MAPS on the title screen: they draw a map on the map pad, spending a map
 generation (bounties pay them), the judges look at it, and the map generator builds it into a stage
-(docs/MAP-FORGE.md). A ready map can be played from MAPS, and every room offers its members' ready
+(docs/MAP-GENERATOR.md). A ready map can be played from MAPS, and every room offers its members' ready
 maps next to the shipped stages in the stage picker (VS BOTS too: a room of one), each card with its
 maker's name; the pick names the map's bundle, which every client in the match loads.
 
@@ -80,7 +80,7 @@ scripts/deploy.sh    # build, ship to personal-server, restart pm2 "sketch-battl
 ## Wide events
 
 Every unit of work leaves one structured record, built up over its life: a page session, each
-client's view of an online match, a forge job, an API write, a relay connection,
+client's view of an online match, a character job, an API write, a relay connection,
 a room, the relay's view of a match, the server process. They land in `server-data/events.jsonl`,
 one snapshot per line; long-lived events are rewritten while they run, so a crash still leaves a
 partial record. The same match is on one trace for every participant and the relay:

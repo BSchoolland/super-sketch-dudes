@@ -154,7 +154,7 @@ export class DescribeScreen implements Screen {
     if (!this.name.value && !this.description.value) label(ctx, "leave both empty and it's all read from the drawing", L.form.x, L.hint.y, L.hint.size, PENCIL, "left");
     const buttons = this.buttons();
     this.menu.draw(ctx, buttons);
-    const resting = myLibrary.forge?.resting;
+    const resting = myLibrary.standing?.resting;
     if (resting) wrapped(ctx, restWords(resting).sent, L.resting.x, L.resting.y, L.resting.w, L.resting.size, PENCIL, 2, "left");
     if (this.problem) label(ctx, this.problem, VIEW_W / 2, VIEW_H - 40, L === TOUCH ? 36 : 28, RED);
   }
@@ -198,9 +198,9 @@ export class DescribeScreen implements Screen {
       if (bytes > STROKES_MAX_BYTES) console.error(`the drawing's strokes are ${bytes} bytes, over ${STROKES_MAX_BYTES}: sent without them`);
       return library.create(out.png, bytes > STROKES_MAX_BYTES ? null : strokes, hint, this.pub);
     })().then(
-      ({ character, forge }) => {
+      ({ character, standing }) => {
         const hadOwn = (myLibrary.entries ?? []).some((e) => !e.starter && !e.saved);
-        myLibrary.forge = forge;
+        myLibrary.standing = standing;
         if (myLibrary.entries) myLibrary.entries = [character, ...myLibrary.entries];
         sfx.menuConfirm();
         tourBegin(character, hadOwn);

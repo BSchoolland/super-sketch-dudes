@@ -74,7 +74,7 @@ describe("the front page", () => {
     expect(html).toContain(`<a class="play card up" href="/sb/">`);
     const ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]);
     expect(ld).toMatchObject({ "@context": "https://schema.org", "@type": "VideoGame", url: "https://supersketchdudes.com/", offers: { price: "0" } });
-    expect(html).not.toMatch(/forge/i);
+    expect(html).not.toMatch(/generator/i);
   });
 
   it("refuses an index.html without the places for the sections", () => {

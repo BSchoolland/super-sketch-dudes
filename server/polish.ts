@@ -8,12 +8,13 @@ import { playChanges } from "../shared/gen/same-play";
 import { POLISH_JOB_MINUTES } from "../shared/config";
 import type { WideEvent } from "../shared/wide";
 import { finish, openEvent } from "./events";
-import { busyForPolish, madeJobOf, onCharacterMade, type ForgeJob } from "./forge";
-import { workerPolled, workerUnavailable } from "./forge-watch";
+import { busyForPolish, madeJobOf, onCharacterMade, type CharacterJob } from "./character-jobs";
+import { workerPolled, workerUnavailable } from "./worker-watch";
 import { findCharacter, setPolishing, upsertCharacter } from "./library";
+import { requireToken } from "./worker-auth";
 
 /**
- * The character generator's second pass: a made character gets its own sounds and a taunt. Every character the forge
+ * The character generator's second pass: a made character gets its own sounds and a taunt. Every character the character generator
  * finishes is queued here; the worker claims a job only while no character is waiting and the generator isn't resting,
  * so it never takes the generator from making characters. The character plays throughout (`polishing` on its library
  * entry); the pass ends in a new version of it with the same gameplay, or fails and the character stays as it was.
@@ -21,8 +22,8 @@ import { findCharacter, setPolishing, upsertCharacter } from "./library";
 export interface PolishJob {
   id: string;
   fighterId: string;
-  /** The forge job that made it, whose agent session the pass resumes when the worker still has it. */
-  forgeJobId: string | null;
+  /** The character job that made it, whose agent session the pass resumes when the worker still has it. */
+  firstPassJobId: string | null;
   /** The version it starts from: one that lands on a character no longer on it (revised, deleted) fails. */
   baseUrl: string;
   origin: "made" | "backfill";
@@ -60,7 +61,7 @@ function persist(): void {
 
 function openJobEvent(job: PolishJob, parent: string | null): WideEvent {
   const e = openEvent("polish", `polish-${job.id}`, parent)
-    .set("job", { id: job.id, fighterId: job.fighterId, forgeJob: job.forgeJobId, origin: job.origin, base: job.baseUrl })
+    .set("job", { id: job.id, fighterId: job.fighterId, firstPassJob: job.firstPassJobId, origin: job.origin, base: job.baseUrl })
     .set("timeline", []);
   events.set(job.id, e);
   return e;
@@ -93,13 +94,13 @@ function setStatus(job: PolishJob, status: PolishJob["status"], stage: string, e
 }
 
 /** Queues the second pass on a made character; its library entry shows `polishing` until the pass ends. */
-export function enqueuePolish(spec: { entry: LibraryEntry; forgeJobId: string | null; origin: PolishJob["origin"]; parent: string | null }): PolishJob {
+export function enqueuePolish(spec: { entry: LibraryEntry; firstPassJobId: string | null; origin: PolishJob["origin"]; parent: string | null }): PolishJob {
   const { entry } = spec;
   if (entry.status !== "ready" || !entry.bundleUrl) throw new Error(`${entry.id} isn't a finished character`);
   if (openPolishOf(entry.id)) throw new Error(`${entry.id} already has its second pass queued or running`);
   const now = Date.now();
   const job: PolishJob = {
-    id: crypto.randomBytes(6).toString("hex"), fighterId: entry.id, forgeJobId: spec.forgeJobId, baseUrl: entry.bundleUrl, origin: spec.origin,
+    id: crypto.randomBytes(6).toString("hex"), fighterId: entry.id, firstPassJobId: spec.firstPassJobId, baseUrl: entry.bundleUrl, origin: spec.origin,
     status: "queued", stage: "waiting in line", stageAt: now, error: null, createdAt: now, claimedAt: 0, attempts: 0, result: null,
   };
   jobs.set(job.id, job);
@@ -202,7 +203,9 @@ export function reclaimStale(now: number): void {
 function restore(): void {
   if (!fs.existsSync(jobsFile)) return;
   let n = 0;
-  for (const job of JSON.parse(fs.readFileSync(jobsFile, "utf8")) as PolishJob[]) {
+  for (const job of JSON.parse(fs.readFileSync(jobsFile, "utf8")) as (PolishJob & { forgeJobId?: string | null })[]) {
+    // saved before forge became generator
+    if ("forgeJobId" in job) { job.firstPassJobId = job.forgeJobId ?? null; delete job.forgeJobId; }
     jobs.set(job.id, job);
     if (!isOpen(job)) continue;
     // a worker still on it outlives the restart; the stale-claim timeout below takes it back if not
@@ -221,16 +224,16 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
   jobsFile = path.join(opts.dataDir, "polish-jobs.json");
   jobs.clear(); events.clear();
   restore();
-  onCharacterMade((made: ForgeJob) => {
+  onCharacterMade((made: CharacterJob) => {
     const entry = findCharacter(made.fighterId);
     if (!entry) throw new Error(`${made.fighterId} was made but isn't in any library`);
-    enqueuePolish({ entry, forgeJobId: made.id, origin: "made", parent: `f-${made.id}` });
+    enqueuePolish({ entry, firstPassJobId: made.id, origin: "made", parent: `f-${made.id}` });
   });
 
   setInterval(() => reclaimStale(Date.now()), 15_000).unref();
 
   const auth = (req: express.Request, res: express.Response): boolean => {
-    if (!opts.token || req.get("x-forge-token") !== opts.token) { res.status(401).json({ error: "bad forge token" }); return false; }
+    if (!requireToken(req, res, opts.token)) return false;
     workerPolled();
     return true;
   };
@@ -240,7 +243,7 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
     return job;
   };
 
-  api.get("/forge/polish/next", (req, res) => {
+  api.get("/worker/polish/next", (req, res) => {
     if (!auth(req, res)) return;
     const job = nextPolishJob(busyForPolish());
     if (!job) return res.status(204).end();
@@ -251,13 +254,13 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
     }
     job.claimedAt = Date.now(); job.attempts++;
     setStatus(job, "running", "starting");
-    const made = job.forgeJobId ? madeJobOf(job.fighterId) : undefined;
+    const made = job.firstPassJobId ? madeJobOf(job.fighterId) : undefined;
     res.json({
-      id: job.id, fighterId: job.fighterId, forgeJobId: job.forgeJobId, attempts: job.attempts, bundleUrl: job.baseUrl, drawingUrl: entry.drawingUrl,
+      id: job.id, fighterId: job.fighterId, firstPassJobId: job.firstPassJobId, attempts: job.attempts, bundleUrl: job.baseUrl, drawingUrl: entry.drawingUrl,
       name: entry.name, tagline: entry.tagline, description: entry.description, hint: made?.hint ?? null,
     });
   });
-  api.post("/forge/polish/:id/progress", (req, res) => {
+  api.post("/worker/polish/:id/progress", (req, res) => {
     if (!auth(req, res)) return;
     const job = running(req, res);
     if (!job) return;
@@ -265,7 +268,7 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
     res.status(204).end();
   });
   // { until, retryAt }: the agent's account ran out of usage. Back in line, the attempt undone, and the generator unavailable until then.
-  api.post("/forge/polish/:id/release", (req, res) => {
+  api.post("/worker/polish/:id/release", (req, res) => {
     if (!auth(req, res)) return;
     const job = running(req, res);
     if (!job) return;
@@ -277,14 +280,14 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
     setStatus(job, "queued", "waiting in line");
     res.status(204).end();
   });
-  api.post("/forge/polish/:id/fail", (req, res) => {
+  api.post("/worker/polish/:id/fail", (req, res) => {
     if (!auth(req, res)) return;
     const job = running(req, res);
     if (!job) return;
     setStatus(job, "failed", "", String(req.body?.error ?? "no reason given").slice(0, 300));
     res.status(204).end();
   });
-  api.post("/forge/polish/:id/complete", async (req, res) => {
+  api.post("/worker/polish/:id/complete", async (req, res) => {
     if (!auth(req, res)) return;
     const job = running(req, res);
     if (!job) return;
@@ -304,16 +307,16 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
       res.status(400).json({ error });
     }
   });
-  // the forge token's holder queues the second pass on a character that already exists: { fighterId, forgeJob?, again? }
-  api.post("/forge/polish/queue", (req, res) => {
+  // the generator token's holder queues the second pass on a character that already exists: { fighterId, firstPassJob?, again? }
+  api.post("/worker/polish/queue", (req, res) => {
     if (!auth(req, res)) return;
     const fighterId = String(req.body?.fighterId ?? "");
     const entry = findCharacter(fighterId);
     if (!entry || entry.deleted || entry.status !== "ready" || !entry.bundleUrl) return res.status(404).json({ error: "no such finished character" });
     if (openPolishOf(fighterId)) return res.status(409).json({ error: "its second pass is already queued or running" });
     if (!req.body?.again && isPolished(entry)) return res.status(409).json({ error: "it already has its sounds or taunt (send again: true to redo them)" });
-    const forgeJob = typeof req.body?.forgeJob === "string" ? req.body.forgeJob : madeJobOf(fighterId)?.id ?? null;
-    const job = enqueuePolish({ entry, forgeJobId: forgeJob, origin: "backfill", parent: (res.locals.event as WideEvent | undefined)?.trace ?? null });
+    const firstPassJob = typeof req.body?.firstPassJob === "string" ? req.body.firstPassJob : madeJobOf(fighterId)?.id ?? null;
+    const job = enqueuePolish({ entry, firstPassJobId: firstPassJob, origin: "backfill", parent: (res.locals.event as WideEvent | undefined)?.trace ?? null });
     res.json({ job });
   });
 }

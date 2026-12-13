@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { attachAuth } from "../server/auth";
-import { attachForge, forgetForged } from "../server/forge";
+import { attachCharacterJobs, forgetGenerated } from "../server/character-jobs";
 import { attachCharacters } from "../server/characters";
 import { initLibrary } from "../server/library";
 import { initEvents } from "../server/events";
@@ -18,7 +18,7 @@ const PAD = 768;
 let server: http.Server, port: number, dataDir: string, strokesDir: string;
 const png1x1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
-const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "x-forge-token": TOKEN, "content-type": "application/json", ...(init?.headers ?? {}) } });
+const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "x-generator-token": TOKEN, "content-type": "application/json", ...(init?.headers ?? {}) } });
 const devSession = async (name: string) => (await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name }) })).json()) as { session: string; player: { id: string } };
 const create = async (session: string, strokes: unknown) => api("/characters", { method: "POST", headers: { "x-session": session }, body: JSON.stringify({ png: `data:image/png;base64,${png1x1}`, strokes }) });
 const readStored = (id: string) => JSON.parse(zlib.gunzipSync(fs.readFileSync(strokesFileOf(strokesDir, id))).toString("utf8")) as Strokes;
@@ -48,7 +48,7 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
+  attachCharacterJobs(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN);
   server = http.createServer(app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -153,13 +153,13 @@ describe("strokes sent with a drawing", () => {
     const ids: string[] = [];
     for (let i = 0; i < 2; i++) ids.push((await (await create(dev.session, typicalDrawing())).json()).character.id);
     for (const id of ids) expect(fs.existsSync(strokesFileOf(strokesDir, id))).toBe(true);
-    // the forge has to let go of them first
+    // the character generator has to let go of them first
     for (;;) {
-      const next = await api("/forge/jobs/next");
+      const next = await api("/worker/jobs/next");
       if (next.status === 204) break;
-      await api(`/forge/jobs/${(await next.json()).id}/fail`, { method: "POST", body: JSON.stringify({ error: "test" }) });
+      await api(`/worker/jobs/${(await next.json()).id}/fail`, { method: "POST", body: JSON.stringify({ error: "test" }) });
     }
-    forgetForged(dev.player.id, ids);
+    forgetGenerated(dev.player.id, ids);
     for (const id of ids) {
       expect(fs.existsSync(strokesFileOf(strokesDir, id))).toBe(false);
       expect(fs.existsSync(path.join(dataDir, "gen", "drawings", `${id}.png`))).toBe(false);

@@ -42,7 +42,7 @@ async function up(url, what) {
 let browser;
 const errors = [];
 try {
-  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", FORGE_TOKEN: TOKEN });
+  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", GENERATOR_TOKEN: TOKEN });
   await up(`${server}/api/health`, "server");
   run("npx", ["vite", "--config", "client/vite.config.ts", "--port", String(VITE_PORT), "--strictPort"], { SKETCHBATTLE_SERVER: server });
   await up(base, "vite");
@@ -115,11 +115,11 @@ try {
   await shot(avery, "2b-settings-waiting");
   await button(avery, "name");
   await on(avery, "RenameScreen");
-  const res = await fetch(`${server}/api/forge/names/next`, { headers: { "x-forge-token": TOKEN } });
+  const res = await fetch(`${server}/api/worker/names/next`, { headers: { "x-generator-token": TOKEN } });
   if (res.status !== 200) fail(`the waiting name isn't offered to the worker: HTTP ${res.status}`);
   const claimed = await res.json();
   // as if the worker's judges couldn't run: back to waiting
-  if ((await fetch(`${server}/api/forge/names/${claimed.id}/release`, { method: "POST", headers: { "x-forge-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify({ error: "namecheck: judges away" }) })).status !== 204) fail("release failed");
+  if ((await fetch(`${server}/api/worker/names/${claimed.id}/release`, { method: "POST", headers: { "x-generator-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify({ error: "namecheck: judges away" }) })).status !== 204) fail("release failed");
 
   console.log("3. the judges refuse it");
   run("node", ["scripts/fake-name-judge.mjs", server, TOKEN]);
@@ -182,7 +182,7 @@ try {
   const allowed = ["name-requests.json", "moderation.jsonl", "events.jsonl"];
   const leaks = holding.filter((f) => !allowed.includes(f));
   if (leaks.length) fail(`the refused name is in ${leaks.join(", ")}`);
-  const leakedEvents = fs.readFileSync(path.join(data, "events.jsonl"), "utf8").split("\n").filter((l) => l.includes(REFUSED) && !l.includes("/me/name") && !l.includes("/forge/names"));
+  const leakedEvents = fs.readFileSync(path.join(data, "events.jsonl"), "utf8").split("\n").filter((l) => l.includes(REFUSED) && !l.includes("/me/name") && !l.includes("/worker/names"));
   if (leakedEvents.length) fail(`the refused name is in events outside the name requests: ${leakedEvents[0].slice(0, 300)}`);
   console.log(`  the refused name is only in ${holding.join(", ")}`);
 

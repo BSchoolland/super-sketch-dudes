@@ -143,7 +143,7 @@ function asShared(e: LibraryEntry, caller: string): SharedCharacter {
 }
 
 /** The game's side of sharing: a shared character for its page. */
-export function attachShareApi(api: express.Router, forgeToken: string): void {
+export function attachShareApi(api: express.Router): void {
   api.get("/characters/shared/:id", (req, res) => {
     const e = shareableCharacter(req.params.id);
     if (!e) return res.status(404).json({ error: "no such shared character" });

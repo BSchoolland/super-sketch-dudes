@@ -6,7 +6,7 @@ import path from "node:path";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "review-queue-"));
 process.env.MODERATION_DIR = path.join(dir, "moderation");
 process.env.BENBOT_JOBS = "/bin/true";
-const { queueReview, REVIEW_QUEUE } = await import("../forge/mod-alerts");
+const { queueReview, REVIEW_QUEUE } = await import("../generator/mod-alerts");
 
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 

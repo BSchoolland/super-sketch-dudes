@@ -75,9 +75,9 @@ describe("facts", () => {
 
   it("an open event's first snapshot, before its details, is skipped", () => {
     store.ingest(record("match", "server", "m-X-1", null, T0, {}, { final: false }));
-    store.ingest(record("forge", "server", "f-1", null, T0, {}, { final: false }));
+    store.ingest(record("generation", "server", "f-1", null, T0, {}, { final: false }));
     expect(rows("SELECT COUNT(*) n FROM matches")[0].n).toBe(0);
-    expect(rows("SELECT COUNT(*) n FROM forges")[0].n).toBe(0);
+    expect(rows("SELECT COUNT(*) n FROM generations")[0].n).toBe(0);
   });
 
   it("local matches from before they were recorded come from the screens, once, and never beside a recorded one", () => {
@@ -98,7 +98,7 @@ describe("facts", () => {
     store.ingest(session("s-1", T0, guest, ["TitleScreen", "CreateScreen"]));
     store.ingest(session("s-2", T0 + 3_600_000, account));
     store.ingest(record("request", "server", "q-1", null, T0 + 3_000_000, { adopted: { guest: guest.id, player: account.id } }));
-    store.ingest(record("forge", "server", "f-1", null, T0, { job: { owner: guest.id } }));
+    store.ingest(record("generation", "server", "f-1", null, T0, { job: { owner: guest.id } }));
     store.ingest(session("s-bot", T0, { id: "guest-robot", name: "Robot" }, [], client("s-bot", { id: "guest-robot", name: "Robot" }, "Mozilla/5.0 HeadlessChrome/153")));
     store.ingest(local("l-test", "s-2", T0 + 3_700_000, "maptest"));
     store.ingest(local("l-play", "s-2", T0 + 3_800_000));

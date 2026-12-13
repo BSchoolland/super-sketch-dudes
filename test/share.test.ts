@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { attachAuth } from "../server/auth";
-import { attachForge } from "../server/forge";
+import { attachCharacterJobs } from "../server/character-jobs";
 import { attachCharacters } from "../server/characters";
 import { attachShareApi, attachSharePages } from "../server/share";
 import { initLibrary, saveCharacter, setHeld, upsertCharacter, findCharacter, everyCharacter, isShareable } from "../server/library";
@@ -27,7 +27,7 @@ const FONT = path.resolve("client/public/fonts/PatrickHand-Regular.ttf");
 const get = (p: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${port}${p}`, { headers, redirect: "manual" });
 const api = (p: string, init: RequestInit & { session?: string; token?: boolean } = {}) => fetch(`http://127.0.0.1:${port}/api${p}`, {
   ...init,
-  headers: { "content-type": "application/json", ...(init.token ? { "x-forge-token": TOKEN } : {}), ...(init.session ? { "x-session": init.session } : {}) },
+  headers: { "content-type": "application/json", ...(init.token ? { "x-generator-token": TOKEN } : {}), ...(init.session ? { "x-session": init.session } : {}) },
 });
 const signIn = async (name: string): Promise<{ session: string; player: { id: string } }> => (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name }) })).json();
 const guest = async (): Promise<{ session: string; player: { id: string } }> => (await api("/auth/guest", { method: "POST", body: "{}" })).json();
@@ -58,8 +58,8 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
-  attachShareApi(router, TOKEN);
+  attachCharacterJobs(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
+  attachShareApi(router);
   attachCharacters(router, TOKEN, dataDir);
   attachSharePages(app, { at: (p) => [p, `/sb${p}`], base: "/sb/", indexFile: path.join(dataDir, "index.html"), files: { genDir: path.join(dataDir, "gen"), cardDir: path.join(dataDir, "cards"), fontFile: FONT } });
   server = http.createServer(app);
@@ -197,7 +197,7 @@ describe("a character's page", () => {
 });
 
 describe("everyone's characters, for the tools", () => {
-  it("needs the forge token, and then lists every finished character", async () => {
+  it("needs the generator token, and then lists every finished character", async () => {
     expect((await api("/characters/everyone")).status).toBe(401);
     const ids = ((await (await api("/characters/everyone", { token: true })).json()) as { characters: { id: string }[] }).characters.map((c) => c.id);
     expect(ids).toEqual(expect.arrayContaining(["gen-ann-ok", "gen-ann-held", "gen-ann-private"]));

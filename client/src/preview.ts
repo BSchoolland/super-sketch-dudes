@@ -3,7 +3,7 @@ import { defOf, setAction, startMove } from "../../shared/fighter";
 import { stageOf } from "../../shared/sim";
 
 /**
- * What forge/tools/preview.ts drives through window.sketchbattle.preview: place the fighters, start a
+ * What generator/tools/preview.ts drives through window.sketchbattle.preview: place the fighters, start a
  * move, step frames, ask where things are on screen. Only exists with ?quick=1&preview=1.
  */
 export interface PreviewApi {

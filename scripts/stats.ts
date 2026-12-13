@@ -10,7 +10,7 @@ const USAGE = `npm run stats -- [--days 14] [--tz America/Chicago] [--json] [--d
 Active players per calendar day (in --tz, default this machine's zone) for the last --days days (at most 30), the last 7 and
 30 days, then weekly cohorts by first day seen and how many came back. --json prints everything as the STATS screen gets it.
 A player is a guest or an account; a guest who signed in is the account, on every day. Page loads that never got a player,
-bots and <data>/staff.json are left out. guest: never signed in · account: signed in · opened pad: opened the draw pad · drew: sent a drawing to the forge ·
+bots and <data>/staff.json are left out. guest: never signed in · account: signed in · opened pad: opened the draw pad · drew: sent a drawing to the character generator ·
 vs bots: played a local match against the CPU · online: played an online match with other people ·
 was guest: accounts that played as a guest first. A return cell is back/players whose span is over.`;
 const { flag, value } = cliArgs(["--days", "--tz", "--json", "--data"], USAGE);

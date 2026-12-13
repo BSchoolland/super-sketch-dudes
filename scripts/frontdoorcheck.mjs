@@ -1,8 +1,8 @@
 // The front door end to end: guest play, signing in from a guest, the email signup age question, the static pages.
-// Starts its own server (DEV_LOGIN, a scratch data dir), Vite and scripts/fake-forge.mjs, then:
+// Starts its own server (DEV_LOGIN, a scratch data dir), Vite and scripts/fake-generator.mjs, then:
 //   1. a brand-new browser lands on the title as a guest and plays VS BOTS
 //   2. two guests in different browsers play an online match
-//   3. a guest draws a character, the fake forge makes it, they create an email account (birth year first) and still have it
+//   3. a guest draws a character, the fake generator makes it, they create an email account (birth year first) and still have it
 //   4. an under-13 answer gets no account, and going back doesn't ask again (a reload neither); the answer is never sent
 //   5. the year that turns 13 this year asks the month, this month asks the day; DISCORD and GOOGLE go straight out
 //   6. a signed-in session reopens untouched; SIGN OUT starts a fresh guest
@@ -42,11 +42,11 @@ async function up(url, what) {
 let browser;
 const errorsSeen = [];
 try {
-  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", FORGE_TOKEN: TOKEN });
+  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", GENERATOR_TOKEN: TOKEN });
   await up(`http://localhost:${SERVER_PORT}/api/health`, "server");
   run("npx", ["vite", "--config", "client/vite.config.ts", "--port", String(VITE_PORT), "--strictPort"], { SKETCHBATTLE_SERVER: `http://localhost:${SERVER_PORT}` });
   await up(base, "vite");
-  run("node", ["scripts/fake-forge.mjs", `http://localhost:${SERVER_PORT}`, TOKEN]);
+  run("node", ["scripts/fake-generator.mjs", `http://localhost:${SERVER_PORT}`, TOKEN]);
 
   browser = await chromium.launch();
   const errors = errorsSeen;
@@ -178,7 +178,7 @@ try {
   await on(bea, "LibraryScreen");
   await bea.waitForFunction(() => (window.sketchbattle.screen.entries ?? []).some((e) => e.status === "ready"), null, { timeout: 60000 });
   const made = await bea.evaluate(() => window.sketchbattle.screen.entries.find((e) => e.status === "ready"));
-  console.log(`  forged ${made.name} (${made.id}) for ${beaGuest.id}`);
+  console.log(`  made ${made.name} (${made.id}) for ${beaGuest.id}`);
   const community = async () => (await (await fetch(`${base}api/characters/community?sort=new`)).json()).characters.map((c) => c.id);
   if ((await community()).includes(made.id)) fail("a guest's character is in COMMUNITY");
   await press(bea, "Enter");

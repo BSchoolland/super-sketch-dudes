@@ -10,8 +10,8 @@ import { adoptGuest, newGuest } from "./guests";
 import { clientIp } from "./school";
 import { randomName, typedName } from "./names";
 import { badWordIn } from "./name-filter";
-import { renameMapJobsOf } from "./map-forge";
-import { renameJobsOf } from "./forge";
+import { renameMapJobsOf } from "./map-jobs";
+import { renameJobsOf } from "./character-jobs";
 import { checkerUp, loadNameRequests, nameRequestOf, requestName } from "./name-requests";
 import { crazyGamesKeys, crazyGamesPlayerId, verifyCrazyGamesToken } from "./crazygames";
 

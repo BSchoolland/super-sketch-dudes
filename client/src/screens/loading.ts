@@ -3,7 +3,7 @@ import { PENCIL } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { fighterLoad } from "../gen";
-import { mapLoad } from "../mapforge/load";
+import { mapLoad } from "../mapgen/load";
 import { bg, grow, label, title, type Screen } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
 import { RED } from "./character";

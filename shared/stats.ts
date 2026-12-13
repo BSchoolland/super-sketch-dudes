@@ -11,7 +11,7 @@ export interface Actives {
   wasGuest: number;
   /** Opened the draw pad. */
   startedDrawing: number;
-  /** Finished a drawing: sent it to the forge. */
+  /** Finished a drawing: sent it to the character generator. */
   drew: number;
   /** Played a match: against the CPU, online, or both. */
   matched: number;

@@ -5,20 +5,20 @@ import { codeOnly, importGenerated, lintGeneratedSource } from "./load";
 import { mapApi, type MapApi } from "./map-api";
 
 /**
- * A forged map (docs/MAP-FORGE.md): bundle.json naming a stage module (sim, deterministic), a draw module (render
- * only) and its art. This side builds the Stage; the client adds the drawing (client/src/mapforge/load.ts).
+ * A made map (docs/MAP-GENERATOR.md): bundle.json naming a stage module (sim, deterministic), a draw module (render
+ * only) and its art. This side builds the Stage; the client adds the drawing (client/src/mapgen/load.ts).
  */
 export interface MapBundle { format: 1; id: string; name: string; stage: string; draw: string; art: string[] }
 
 /** What stage.js's make(api) returns. `shared`: values and functions its draw module may use too (geometry, poses). */
 export interface StageModule { stage: Omit<Stage, "id" | "name" | "theme" | "script">; script?: StageScript; shared?: Record<string, unknown> }
 
-export const FORGED_THEME = "forged";
-/** A forged map's stage id: its map id. */
-export const FORGED_ID = /^fmap-[0-9a-f]{10}$/;
+export const MAP_BUNDLE_THEME = "bundle";
+/** A made map's stage id: its map id. */
+export const MADE_MAP_ID = /^fmap-[0-9a-f]{10}$/;
 /** A made map's bundle as the site serves it; a match on one carries this so every client loads the same files. */
-const FORGED_BUNDLE = /^\/map-gen\/(fmap-[0-9a-f]{10})\/[0-9a-f]{8}\/bundle\.json$/;
-export const isForgedBundlePath = (url: string, stage: string): boolean => FORGED_BUNDLE.exec(url)?.[1] === stage;
+const MADE_MAP_BUNDLE = /^\/map-gen\/(fmap-[0-9a-f]{10})\/[0-9a-f]{8}\/bundle\.json$/;
+export const isMadeMapBundlePath = (url: string, stage: string): boolean => MADE_MAP_BUNDLE.exec(url)?.[1] === stage;
 
 export function checkBundle(v: unknown): string[] {
   if (!v || typeof v !== "object") return ["bundle.json must be an object"];
@@ -31,8 +31,8 @@ export function checkBundle(v: unknown): string[] {
   return p;
 }
 
-/** Everything wrong with a forged stage; empty when the sim can run it. */
-export function checkForgedStage(s: StageModule["stage"]): string[] {
+/** Everything wrong with a made stage; empty when the sim can run it. */
+export function checkMapStage(s: StageModule["stage"]): string[] {
   const p: string[] = [];
   const num = (v: unknown) => typeof v === "number" && isFinite(v);
   if (!Array.isArray(s.platforms) || !s.platforms.length) return ["a stage needs platforms"];
@@ -68,13 +68,13 @@ export function lintDrawSource(src: string): string[] {
   return problems;
 }
 
-/** Builds the sim's side of a forged map from its stage module's source: the Stage (with its script) and `shared`. */
-export async function buildForgedStage(id: string, name: string, stageSrc: string): Promise<{ stage: Stage; shared: Record<string, unknown> }> {
+/** Builds the sim's side of a made map from its stage module's source: the Stage (with its script) and `shared`. */
+export async function buildMapStage(id: string, name: string, stageSrc: string): Promise<{ stage: Stage; shared: Record<string, unknown> }> {
   const make = await importGenerated<(api: MapApi) => StageModule>(stageSrc, lintGeneratedSource, "stage.js");
   const mod = make(mapApi);
   if (!mod || typeof mod !== "object" || !mod.stage) throw new Error("stage.js make(api) must return { stage, script?, shared? }");
-  const problems = checkForgedStage(mod.stage);
+  const problems = checkMapStage(mod.stage);
   if (problems.length) throw new Error(`stage.js: ${problems.join("; ")}`);
-  const stage: Stage = { ...mod.stage, id, name, theme: FORGED_THEME, ...(mod.script ? { script: mod.script } : {}) };
+  const stage: Stage = { ...mod.stage, id, name, theme: MAP_BUNDLE_THEME, ...(mod.script ? { script: mod.script } : {}) };
   return { stage, shared: mod.shared ?? {} };
 }

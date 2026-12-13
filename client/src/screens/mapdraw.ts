@@ -3,8 +3,8 @@ import { PENCIL } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { claimWheelZoom, consumeTaps, pointer, wheelScroll } from "../input/pointer";
 import { sfx } from "../audio/audio";
-import { MapPad, MAP_SIZES, TEXT_SIZES, type Layer, type MapTool } from "../mapforge/pad";
-import { mapForgeApi, refreshForgedMaps, type MapSource } from "../mapforge/api";
+import { MapPad, MAP_SIZES, TEXT_SIZES, type Layer, type MapTool } from "../mapgen/pad";
+import { mapJobsApi, refreshMadeMaps, type MapSource } from "../mapgen/api";
 import { refreshBounties } from "../bounties";
 import { drawMapBalance } from "./status";
 import { COLORS } from "./pad";
@@ -219,8 +219,8 @@ export class MapDrawScreen implements Screen {
     if (!name || this.sending) { this.problem = name ? "" : "Give your map a name first."; return; }
     this.sending = true; this.problem = "";
     const p = this.pad;
-    mapForgeApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
-      () => { sfx.menuConfirm(); void refreshForgedMaps(); void refreshBounties(); this.next = this.nav.maps(); },
+    mapJobsApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
+      () => { sfx.menuConfirm(); void refreshMadeMaps(); void refreshBounties(); this.next = this.nav.maps(); },
       (error: unknown) => {
         this.sending = false;
         console.error("map submit failed", error);

@@ -10,7 +10,7 @@ import { EMPTY_INPUT } from "../shared/input";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
 import { loadHouse } from "./house";
 
-const source = readFileSync(new URL("../forge/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../generator/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
 const sprite = { px: 512, feetPx: 448, heightPx: 300, anims: {}, cells: Object.fromEntries(SPRITE_CELLS.map((c) => [c, `/gen/sword-guy/${c}.png`])) };
 
 describe("generated fighters", () => {
@@ -94,7 +94,7 @@ describe("generated fighters", () => {
     expect(validateGenerated(notFn)).toEqual(["draws.blade is not a function"]);
   });
 
-  it("loads fighters that animate a state since retired, and the forge still rejects new ones", async () => {
+  it("loads fighters that animate a state since retired, and the character generator still rejects new ones", async () => {
     const def = await buildGenerated({ id: "gen-old", source, sprite: { ...sprite, anims: { ...sprite.anims, taunt: "idle" } }, description: "" });
     expect(validateGenerated(def)).toEqual([]);
     expect(validateGenerated(def, { strict: true })).toEqual(["sprite.anims.taunt is not a state animation"]);

@@ -18,7 +18,7 @@ const staff = new Set<string>(JSON.parse(fs.readFileSync(path.join(data, "staff.
 const events = readEvents(data);
 const f = funnel(events, since, timeZone, staff);
 
-const HEAD: Record<Step, string> = { arrived: "arrived", guest: "as guest", drew: "drew", forged: "forged", forgeDone: "forge done", played: "played", bots: "vs bots", online: "online", touch: "on touch", signedIn: "signed in", cameBack: "came back" };
+const HEAD: Record<Step, string> = { arrived: "arrived", guest: "as guest", drew: "drew", sent: "sent", made: "made", played: "played", bots: "vs bots", online: "online", touch: "on touch", signedIn: "signed in", cameBack: "came back" };
 const width = Math.max(12, ...f.rows.map((r) => r.source.length));
 const cells = (c: Counts): string => STEPS.map((k) => String(c[k]).padStart(HEAD[k].length)).join("  ");
 const why = Object.entries(f.excluded.why).map(([k, n]) => `${k} ${n}`).join(", ");
@@ -32,14 +32,14 @@ first-ever arrival (recorded since sources were) was on an earlier day.
 ${UNRECORDED}: sessions from before sources were recorded; each one with no player is its own visitor, including the half of an OAuth round trip before the bounce.`);
 console.log(`Excluded ${f.excluded.sessions} sessions (${f.excluded.visitors} visitors) as not human${why ? `: ${why}` : ""}`);
 if (f.screenless) console.log(`${f.screenless} sessions only ever sent their opening snapshot (no screen reached the server); they count as arrived`);
-if (f.orphanForges) console.log(`${f.orphanForges} players sent forge jobs in the window without a page session in it; they count for nobody`);
+if (f.orphanSenders) console.log(`${f.orphanSenders} players sent drawings in the window without a page session in it; they count for nobody`);
 console.log("");
 console.log(`${"source".padEnd(width)}  ${STEPS.map((k) => HEAD[k]).join("  ")}`);
 for (const r of f.rows) console.log(`${r.source.padEnd(width)}  ${cells(r.counts)}`);
 console.log(`${"total".padEnd(width)}  ${cells(f.total)}`);
 console.log(`
-as guest: played as a guest (guest-… player) · drew: opened the draw pad · forged / forge done: the player sent a forge job,
-and one produced a fighter · vs bots: a local match (practice and map tests don't count) ·
+as guest: played as a guest (guest-… player) · drew: opened the draw pad · sent / made: the player sent a drawing to the
+character generator, and one produced a fighter · vs bots: a local match (practice and map tests don't count) ·
 online: a relay match started (either side's record) · played: either · on touch: played a match on the touch controls · signed in: made or used an account (Discord, Google, email) ·
 came back: page sessions on two or more calendar days`);
 

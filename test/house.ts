@@ -1,4 +1,4 @@
-// House fighters for tests, the forge's checks and the headless scripts: the shipped bundles, built
+// House fighters for tests, the character generator's checks and the headless scripts: the shipped bundles, built
 // and registered the same way the client does (cell URLs don't matter headless).
 import { readFileSync } from "node:fs";
 import { registerFighter } from "../shared/fighters/index";
@@ -17,7 +17,7 @@ export async function loadHouse(id: HouseId): Promise<FighterDef> {
   return def;
 }
 
-/** LAMPJACK, the old forge exemplar, registered under its own id: the fixture the mechanics tests are written against. */
+/** LAMPJACK, the old generator exemplar, registered under its own id: the fixture the mechanics tests are written against. */
 export async function loadExemplar(): Promise<FighterDef> {
   const bundle = JSON.parse(readFileSync(new URL("./fixtures/exemplar-lampjack/bundle.json", import.meta.url), "utf8")) as GeneratedBundle;
   const def = await buildGenerated(bundle);

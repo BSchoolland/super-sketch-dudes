@@ -106,7 +106,7 @@ export interface GeneratedBundle {
   source: string;
   sprite: SpriteRig;
   description: string;
-  /** The forge's study of it for the CPU (cpu-study.ts). */
+  /** The character generator's study of it for the CPU (cpu-study.ts). */
   cpu?: CpuStudy;
   /** Keyed by a move id the fighter defines (the taunt's too), "ko" (it's KO'd) or "win" (it wins the match). */
   sounds?: Record<string, SoundCue>;
@@ -232,7 +232,7 @@ function checkAnims(anims: Record<string, string>, cells: Set<string>, p: string
   }
 }
 
-/** `strict` (the forge) also rejects hitbox fx names that are neither a family nor a look, and anims for states that don't exist (or no longer do, like taunt); the loader lets old fighters through. */
+/** `strict` (the character generator) also rejects hitbox fx names that are neither a family nor a look, and anims for states that don't exist (or no longer do, like taunt); the loader lets old fighters through. */
 export function validateGenerated(def: FighterDef, { strict = false } = {}): string[] {
   const p: string[] = [];
   if (typeof def.name !== "string" || !def.name.trim()) p.push("name missing");

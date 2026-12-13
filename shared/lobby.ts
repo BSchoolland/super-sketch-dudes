@@ -23,7 +23,7 @@ export function fightBlock(room: LobbySlots): FightBlock | null {
 }
 
 /**
- * A player-made map a room offers on its stage screen: one of a member's (server/map-forge.ts roomMaps). `maker` is
+ * A player-made map a room offers on its stage screen: one of a member's (server/map-jobs.ts roomMaps). `maker` is
  * their name; `thumbUrl` is its card picture under the API root; `bundleUrl` is what every client loads to play it.
  */
 export interface RoomMap { id: string; name: string; maker: string; bundleUrl: string; thumbUrl: string }

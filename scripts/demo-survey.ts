@@ -1,4 +1,4 @@
-// How the move demos on the character card come out across forged fighters: per showing, what the dummy does, and the moves no scene hits.
+// How the move demos on the character card come out across generated fighters: per showing, what the dummy does, and the moves no scene hits.
 import fs from "node:fs";
 import path from "node:path";
 import { registerFighter, roster } from "../shared/fighters/index";
@@ -7,7 +7,7 @@ import { demoMoves, showings, type Showing } from "../client/src/screens/demorun
 import { cliArgs, dataDir } from "./lib/cli";
 
 const USAGE = `npm run demo-survey -- [--data <dir>] [--limit N] [--misses]
-Works out every move demo (client/src/screens/demorun.ts) of every forged fighter some library in <data>/players
+Works out every move demo (client/src/screens/demorun.ts) of every generated fighter some library in <data>/players
 holds, at the version it holds, against the practice dummy in <data>/dummy.json. Prints how often the dummy stands, springs, walks in or
 attacks, the showings nothing hits, and the slowest fighters to work out. --misses lists every miss.`;
 const { flag, value } = cliArgs(["--data", "--limit", "--misses"], USAGE);

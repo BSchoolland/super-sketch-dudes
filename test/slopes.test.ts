@@ -8,15 +8,15 @@ import { surfaces, route, legs, surfaceOn } from "../shared/nav";
 import { stepProjectiles } from "../shared/physics";
 import type { State } from "../shared/types";
 import { registerStage, stageList, stages } from "../shared/stages/index";
-import { loadForgedDir } from "../shared/gen/map-files";
+import { loadMapDir } from "../shared/gen/map-files";
 import { loadAllHouse } from "./house";
 import { testStage, type TestBlock, type TestPiece } from "./arena";
 
 let landingAt: (dir: number) => { x: number; y: number };
 beforeAll(async () => {
   await loadAllHouse();
-  // Sky Island is a forged map: its exemplar bundle, the same files the game and the forge read
-  const sky = await loadForgedDir(new URL("../client/public/forged/skyisland", import.meta.url).pathname, "skyisland");
+  // Sky Island is a made map: its exemplar bundle, the same files the game and the character generator read
+  const sky = await loadMapDir(new URL("../client/public/maps/skyisland", import.meta.url).pathname, "skyisland");
   landingAt = sky.shared.landingAt as typeof landingAt;
 });
 
@@ -254,9 +254,9 @@ describe("a stage script that throws", () => {
         script: { init: () => ({ n: 0 }), step(state) { state.stageVars.n++; if (state.stageVars.n === 30) throw new Error("boom at 30"); } },
       };
     }`;
-    const { buildForgedStage } = await import("../shared/gen/map-load");
+    const { buildMapStage } = await import("../shared/gen/map-load");
     const { registerStage } = await import("../shared/stages/index");
-    const { stage } = await buildForgedStage("fmap-00000000b0", "BOOM", src);
+    const { stage } = await buildMapStage("fmap-00000000b0", "BOOM", src);
     registerStage(stage);
     const a = createMatch({ stage: stage.id, seed: 2, players: [{ fighter: "rocket", cpu: 9 }, { fighter: "wizard", cpu: 9 }] });
     const errors: string[] = [];
@@ -310,7 +310,7 @@ describe("a platform rising into someone falling onto it", () => {
 describe("the drawn maps in the stage select", () => {
   it("each one builds, and a CPU match on it runs and replays the same", async () => {
     for (const id of ["overpass", "skyline", "island", "default"]) {
-      await loadForgedDir(new URL(`../client/public/forged/${id}`, import.meta.url).pathname, id);
+      await loadMapDir(new URL(`../client/public/maps/${id}`, import.meta.url).pathname, id);
       const cfg: MatchConfig = { stage: id, players: [{ fighter: "lampjack", cpu: 3 }, { fighter: "lampjack", cpu: 3 }], seed: 7 };
       const a = createMatch(cfg), b = createMatch(cfg);
       for (let i = 0; i < 600; i++) {

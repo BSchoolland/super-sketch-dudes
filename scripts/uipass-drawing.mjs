@@ -2,7 +2,7 @@
 // character being created, the first-fighter tour's cards and the daily limit's wall. iPhones in WebKit, Androids in
 // Chromium, each upright (the game turned, client/src/turn.ts) and sideways, and two desktops. A local server and
 // Vite on a scratch data dir; this script is the worker (it claims each job, posts progress and completes it with the
-// exemplar from scripts/fake-forge.mjs), so no drawing goes anywhere else.
+// exemplar from scripts/fake-generator.mjs), so no drawing goes anywhere else.
 //   On Chromium the pad is drawn with real touches (CDP Input.dispatchTouchEvent, many points per stroke); WebKit has
 //   no touch-move in Playwright, so there the strokes are a mouse's pointer events through the same mapping.
 //   Per device: tool buttons tapped (each changes what it should; their size on the screen measured), a near-empty
@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { viewToCss, viewScale } from "./lib/view.mjs";
-import { completeJob } from "./fake-forge.mjs";
+import { completeJob } from "./fake-generator.mjs";
 
 const SERVER_PORT = Number(process.env.SERVER_PORT ?? 4351), VITE_PORT = Number(process.env.VITE_PORT ?? 4352), TOKEN = "uipass-drawing";
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
@@ -27,7 +27,7 @@ const survey = process.argv.includes("--survey");
 const only = arg("--only")?.split(",") ?? null;
 const shotsRoot = arg("--shots") ?? "/tmp/ssd-uipass/drawing";
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "uipass-drawing-"));
-fs.writeFileSync(path.join(data, "forge-budget.json"), JSON.stringify({
+fs.writeFileSync(path.join(data, "generator-budget.json"), JSON.stringify({
   perWeek: 1000, weekStartsAt: new Date(Date.now() - 3_600_000).toISOString(), paused: null, perPlayerPerDay: 1, waitingPerPlayer: 1, guest: { perDay: 1, perIpPerDay: 50 },
 }));
 const server = `http://localhost:${SERVER_PORT}`, base = `http://localhost:${VITE_PORT}/`;
@@ -65,9 +65,9 @@ async function up(url, what) {
   for (let i = 0; i < 300; i++) { try { if ((await fetch(url)).ok) return; } catch { /* not listening yet */ } await sleep(200); }
   throw new Error(`${what} never came up at ${url}`);
 }
-const forgeApi = async (p, body) => {
-  const res = await fetch(`${server}/api/forge/${p}`, { method: body ? "POST" : "GET", headers: { "x-forge-token": TOKEN, "content-type": "application/json" }, body: body && JSON.stringify(body) });
-  if (res.status >= 400) throw new Error(`forge ${p}: HTTP ${res.status} ${await res.text()}`);
+const workerApi = async (p, body) => {
+  const res = await fetch(`${server}/api/worker/${p}`, { method: body ? "POST" : "GET", headers: { "x-generator-token": TOKEN, "content-type": "application/json" }, body: body && JSON.stringify(body) });
+  if (res.status >= 400) throw new Error(`worker ${p}: HTTP ${res.status} ${await res.text()}`);
   return res;
 };
 
@@ -378,14 +378,14 @@ async function device(browsers, [name, engine, profile], index) {
   else await tap("skip");
 
   // the character being created: waiting in line, then a stage with its bar
-  await page.evaluate(() => { const s = window.sketchbattle.screen; const e = window.sketchbattle.screen.entries.find((x) => x.status === "queued"); s.next = s.nav.forge(e); });
-  await until("ForgeScreen");
+  await page.evaluate(() => { const s = window.sketchbattle.screen; const e = window.sketchbattle.screen.entries.find((x) => x.status === "queued"); s.next = s.nav.generating(e); });
+  await until("GeneratingScreen");
   await shot("9-waiting-in-line", 700);
   let job = null;
-  for (let i = 0; i < 40 && !job; i++) { const res = await forgeApi("jobs/next"); if (res.status === 200) job = await res.json(); else await sleep(250); }
+  for (let i = 0; i < 40 && !job; i++) { const res = await workerApi("jobs/next"); if (res.status === 200) job = await res.json(); else await sleep(250); }
   if (!job) throw new Error("the job never reached the queue");
-  await forgeApi(`jobs/${job.id}/progress`, { stage: "reading the drawing" });
-  await forgeApi(`jobs/${job.id}/progress`, { stage: "designing the moves" });
+  await workerApi(`jobs/${job.id}/progress`, { stage: "reading the drawing" });
+  await workerApi(`jobs/${job.id}/progress`, { stage: "designing the moves" });
   await sleep(2600);
   await shot("10-creating", 600);
   await tap("back");
@@ -409,7 +409,7 @@ async function device(browsers, [name, engine, profile], index) {
 let browsers = {};
 try {
   for (const url of [`${server}/api/health`, base]) if (await fetch(url).then(() => true, () => false)) throw new Error(`something is already listening at ${url} (a run that didn't clean up?)`);
-  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", FORGE_TOKEN: TOKEN });
+  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", GENERATOR_TOKEN: TOKEN });
   await up(`${server}/api/health`, "server");
   run("npx", ["vite", "--config", "client/vite.config.ts", "--port", String(VITE_PORT), "--strictPort"], { SKETCHBATTLE_SERVER: server });
   await up(base, "vite");

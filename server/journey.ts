@@ -1,32 +1,32 @@
 import { isGuest } from "../shared/account";
 import { sourceLabel } from "../shared/source";
 import type { StoredEvent } from "./eventlog";
-import type { ForgeJob } from "./forge";
+import type { CharacterJob } from "./character-jobs";
 import { sourceOf, type Visitor } from "./visitors";
 
 /**
  * A visitor's first minutes, rebuilt from the wide events: every screen with how long they stayed, what they drew and
- * typed, and what they did while their first fighter was in the forge.
+ * typed, and what they did while their first fighter was in the character generator.
  */
-export type ForgeJobRecord = Pick<ForgeJob, "id" | "fighterId" | "hint" | "drawingPath" | "status" | "error" | "createdAt" | "result" | "moderation" | "blocked">;
+export type CharacterJobRecord = Pick<CharacterJob, "id" | "fighterId" | "hint" | "drawingPath" | "status" | "error" | "createdAt" | "result" | "moderation" | "blocked">;
 
 export interface Stop { at: number; screen: string; ms: number }
 export interface Visit { trace: string; t0: number; lastHeard: number; hidden: { count: number; ms: number }; stops: Stop[]; views: number }
 /** Only online matches leave a match event; a match against bots shows only as its VersusScreen. */
-export interface JourneyMatch { at: number; ms: number; stage: string; opponents: string[]; withOwnForge: boolean }
-export interface JourneyForge {
-  job: ForgeJobRecord;
+export interface JourneyMatch { at: number; ms: number; stage: string; opponents: string[]; withOwnFighter: boolean }
+export interface JourneyJob {
+  job: CharacterJobRecord;
   sentAt: number;
-  /** When it produced a fighter or failed; null while still in the forge. */
+  /** When it produced a fighter or failed; null while still in the character generator. */
   doneAt: number | null;
   failed: boolean;
-  /** Screens they were on while it forged, in order, clipped to the wait. */
+  /** Screens they were on while it made, in order, clipped to the wait. */
   during: Stop[];
   /** Where they were when it finished: a screen, or null when no session was alive then. */
   atDone: string | null;
   /** Last heard from before it finished, when they were gone by then. */
   goneAt: number | null;
-  /** Opened the result (the forge screen, their library or a fighter sheet) after it finished. */
+  /** Opened the result (the generating screen, their library or a fighter sheet) after it finished. */
   looked: boolean;
 }
 export interface Journey {
@@ -38,11 +38,11 @@ export interface Journey {
   start: number;
   end: number;
   visits: Visit[];
-  forges: JourneyForge[];
+  characterJobs: JourneyJob[];
   matches: JourneyMatch[];
 }
 
-const LOOKS_AT_RESULT = new Set(["ForgeScreen", "LibraryScreen", "SheetScreen"]);
+const LOOKS_AT_RESULT = new Set(["GeneratingScreen", "LibraryScreen", "SheetScreen"]);
 
 export function device(s: StoredEvent): string {
   const ua = s.client!.ua;
@@ -73,18 +73,18 @@ function clip(list: Stop[], from: number, to: number): Stop[] {
 }
 
 /**
- * `minutes`: how much of their start to show; it stretches to see their first forge finish.
- * `jobs`: the forge's own records by job id (what they drew and typed live there, not in the events).
+ * `minutes`: how much of their start to show; it stretches to see their first generation finish.
+ * `jobs`: the character generator's own records by job id (what they drew and typed live there, not in the events).
  */
-export function journey(v: Visitor, events: StoredEvent[], jobs: Map<string, ForgeJobRecord>, visitorOf: (id: string) => string, minutes: number): Journey {
+export function journey(v: Visitor, events: StoredEvent[], jobs: Map<string, CharacterJobRecord>, visitorOf: (id: string) => string, minutes: number): Journey {
   const first = v.sessions[0];
   const start = first.t0;
   const owned = (e: StoredEvent) => visitorOf((e.business.job as { owner: string }).owner) === v.key;
-  const forgeEvents = events.filter((e) => e.kind === "forge" && e.t0 >= start && owned(e)).sort((a, b) => a.t0 - b.t0);
+  const jobEvents = events.filter((e) => e.kind === "generation" && e.t0 >= start && owned(e)).sort((a, b) => a.t0 - b.t0);
 
-  const firstForge = forgeEvents[0];
-  const firstForgeEnd = firstForge ? (firstForge.final ? firstForge.t1 : Date.now()) : 0;
-  const end = Math.max(start + minutes * 60_000, firstForge && firstForge.t0 < start + minutes * 60_000 ? firstForgeEnd + 2 * 60_000 : 0);
+  const firstJob = jobEvents[0];
+  const firstJobEnd = firstJob ? (firstJob.final ? firstJob.t1 : Date.now()) : 0;
+  const end = Math.max(start + minutes * 60_000, firstJob && firstJob.t0 < start + minutes * 60_000 ? firstJobEnd + 2 * 60_000 : 0);
 
   // a bundle swap leaves two events under one trace: the later one carries on where the first stopped
   const byTrace = new Map<string, StoredEvent[]>();
@@ -103,10 +103,10 @@ export function journey(v: Visitor, events: StoredEvent[], jobs: Map<string, For
   const allStops = visits.flatMap((x) => x.stops).sort((a, b) => a.at - b.at);
   const traces = new Set(visits.map((x) => x.trace));
 
-  const forges: JourneyForge[] = forgeEvents.filter((e) => e.t0 < end).map((e) => {
+  const characterJobs: JourneyJob[] = jobEvents.filter((e) => e.t0 < end).map((e) => {
     const id = (e.business.job as { id: string }).id;
     const job = jobs.get(id);
-    if (!job) throw new Error(`forge event ${e.id} names job ${id}, which forge-jobs.json doesn't have`);
+    if (!job) throw new Error(`generation event ${e.id} names job ${id}, which character-jobs.json doesn't have`);
     const failed = e.final && !(e.business.result as { bundleUrl?: string } | undefined)?.bundleUrl;
     const doneAt = e.final ? e.t1 : null;
     const waitEnd = doneAt ?? Date.now();
@@ -123,7 +123,7 @@ export function journey(v: Visitor, events: StoredEvent[], jobs: Map<string, For
     };
   });
 
-  const ownFighters = new Set(forges.map((f) => f.job.fighterId));
+  const ownFighters = new Set(characterJobs.map((f) => f.job.fighterId));
   const matches: JourneyMatch[] = events
     .filter((e) => e.kind === "match" && e.source === "client" && e.parent && traces.has(e.parent) && e.t0 < end)
     .map((e) => {
@@ -132,7 +132,7 @@ export function journey(v: Visitor, events: StoredEvent[], jobs: Map<string, For
       return {
         at: e.t0, ms: e.t1 - e.t0, stage: m?.stage ?? "?",
         opponents: members.filter((x) => !x.local).map((x) => x.name),
-        withOwnForge: members.some((x) => x.local && ownFighters.has(x.fighter)),
+        withOwnFighter: members.some((x) => x.local && ownFighters.has(x.fighter)),
       };
     });
 
@@ -146,6 +146,6 @@ export function journey(v: Visitor, events: StoredEvent[], jobs: Map<string, For
     account,
     source: src ? sourceLabel(src.first) : "(unrecorded)",
     device: device(first),
-    start, end, visits, forges, matches,
+    start, end, visits, characterJobs, matches,
   };
 }

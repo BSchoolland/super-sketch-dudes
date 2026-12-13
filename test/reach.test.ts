@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { reach } from "../forge/reach";
+import { reach } from "../generator/reach";
 
-describe("the forge worker reaching the site", () => {
+describe("the generator worker reaching the site", () => {
   it("waits out requests that never reach the site, and logs each", async () => {
     let tries = 0;
     const lines: string[] = [];

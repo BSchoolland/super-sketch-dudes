@@ -35,14 +35,14 @@ export const isGuest = (id: string): boolean => id.startsWith("guest-");
 export const CRAZYGAMES_PREFIX = "crazygames-";
 export const isCrazyGames = (id: string): boolean => id.startsWith(CRAZYGAMES_PREFIX);
 
-/** One character in a player's library: a forge job's outcome, from queued to ready. */
+/** One character in a player's library: a character job's outcome, from queued to ready. */
 export interface LibraryEntry {
   /** The fighter id (roster key), also the folder under /gen. */
   id: string;
   owner: string;
   status: CharStatus;
   stage: string;
-  /** While it's queued or forging: when it moved onto `stage`, by the server's clock (ms). */
+  /** While it's queued or being made: when it moved onto `stage`, by the server's clock (ms). */
   stageAt?: number;
   error: string | null;
   name: string | null;
@@ -66,37 +66,37 @@ export interface LibraryEntry {
   deleted?: boolean;
   /** A moderator judge flagged it: kept out of COMMUNITY and the menu brawl, whatever `public` says, until Ben releases it. */
   held?: boolean;
-  /** It failed through no fault of the player: TRY AGAIN forges it once more without using up a forge of theirs. */
+  /** It failed through no fault of the player: TRY AGAIN generates it once more without using up a generation of theirs. */
   retryable?: boolean;
   /** The character is playable and the generator's second pass (its sounds and taunt) is still on it. */
   polishing?: true;
 }
 
 /**
- * Where a player stands with the forge (server/budget.ts): what they may still start and, when they can't, why.
+ * Where a player stands with the character generator (server/budget.ts): what they may still start and, when they can't, why.
  * Times are epoch ms; the client words them in the player's own time zone.
  */
-export interface ForgeStanding {
+export interface GeneratorStanding {
   /** Whose: a signed-in player's, a guest's, or staff, who may fill their pile to try things. */
   kind: "player" | "guest" | "staff";
   /** Characters they may still start: the drawings they hold (server/bounties.ts), less any network cap. */
   left: number;
-  /** Why they can't start one now, or null if they can: out of drawings, the network's guests used today's, or one is already waiting while the forge rests. */
+  /** Why they can't start one now, or null if they can: out of drawings, the network's guests used today's, or one is already waiting while the character generator rests. */
   wall: null | "empty" | "network" | "waiting";
   /** When "empty" or "network": when the next day starts, with its gift. */
   moreAt: number | null;
   /**
-   * The forge isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, its agent's account is out of
-   * usage (`until` it resets, null when it didn't say), or this week's forges are spent (`until` the next week).
+   * The character generator isn't taking jobs: Ben paused it (`reason`), the worker stopped polling, its agent's account is out of
+   * usage (`until` it resets, null when it didn't say), or this week's generations are spent (`until` the next week).
    */
   resting: { kind: "paused"; reason: string } | { kind: "offline" } | { kind: "unavailable"; until: number | null } | { kind: "week"; until: number } | null;
   /** Bonus characters they have left (server/bonus.ts): spent once `left` is 0, never expiring. */
   bonus: number;
   /** A bonus grant's card they haven't closed: how many it gave, and the characters of theirs it's about. */
   gift: { characters: number; fighterIds: string[] } | null;
-  /** Their drawings queued for the forge (while it rests, waiting for it to open). */
+  /** Their drawings queued for the character generator (while it rests, waiting for it to open). */
   waiting: number;
-  /** How many drawings one player may leave waiting while the forge rests. */
+  /** How many drawings one player may leave waiting while the character generator rests. */
   waitingPerPlayer: number;
 }
 
@@ -158,7 +158,7 @@ export const DISCORD_APP_ID = "1569520137055240272";
 export const SESSION_HEADER = "x-session";
 
 /**
- * A fighter bundle a room member may name: a same-site path to a forged fighter or a house one,
+ * A fighter bundle a room member may name: a same-site path to a generated fighter or a house one,
  * whose folder is the fighter id. Bundles carry code every client runs, so nothing else is allowed.
  */
 export function isBundlePath(url: string, fighter: string): boolean {

@@ -6,9 +6,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { attachAuth } from "../server/auth";
-import { attachForge } from "../server/forge";
+import { attachCharacterJobs } from "../server/character-jobs";
 import { attachCharacters } from "../server/characters";
-import { attachMapForge } from "../server/map-forge";
+import { attachMapJobs } from "../server/map-jobs";
 import { loadBounties } from "../server/bounties";
 import { initLibrary, upsertCharacter } from "../server/library";
 import { initEvents } from "../server/events";
@@ -21,7 +21,7 @@ const TOKEN = "t0k";
 let server: http.Server, port: number, dataDir: string;
 const png1x1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
-const api = (p: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "x-forge-token": TOKEN, "content-type": "application/json", ...(init.headers ?? {}) } });
+const api = (p: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "x-generator-token": TOKEN, "content-type": "application/json", ...(init.headers ?? {}) } });
 const post = (p: string, body: unknown, session?: string) => api(p, { method: "POST", body: JSON.stringify(body), headers: session ? { "x-session": session } : {} });
 const signedIn = async (r: Response) => { expect(r.status).toBe(200); return (await r.json()) as { session: string; player: Player }; };
 const guest = async () => signedIn(await post("/auth/guest", {}));
@@ -50,9 +50,9 @@ beforeAll(async () => {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
+  attachCharacterJobs(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN, dataDir);
-  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
+  attachMapJobs(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
   // a dev server: anyone makes maps
   loadBounties(dataDir, { devLogin: true });
   server = http.createServer(a);
@@ -90,7 +90,7 @@ describe("guests", () => {
     expect((await library(acct.session)).find((c) => c.id === "gen-guestart-1")).toMatchObject({ owner: "dev-pubby", public: true });
   });
 
-  it("signing in moves characters, saves, maps and unfinished forge jobs into an account that already has a library, and ends the guest", async () => {
+  it("signing in moves characters, saves, maps and unfinished character jobs into an account that already has a library, and ends the guest", async () => {
     // the account, with a character of its own and a save
     const acct = await signedIn(await post("/auth/dev", { name: "Haver" }));
     upsertCharacter(ready("gen-haver-own", "dev-haver"), acct.player);
@@ -105,7 +105,7 @@ describe("guests", () => {
     expect((await post("/library/saved/gen-pub-b", {}, g.session)).status).toBe(200);
     expect((await post("/library/saved/gen-haver-own", {}, g.session)).status).toBe(200); // the account's own
     const queued = (await (await post("/characters", { png: `data:image/png;base64,${png1x1}` }, g.session)).json()) as { character: LibraryEntry };
-    const drawn = await post("/map-forge", blankMap("GUEST MAP"), g.session);
+    const drawn = await post("/maps", blankMap("GUEST MAP"), g.session);
     expect(drawn.status).toBe(200);
     const mapId = ((await drawn.json()) as { id: string }).id;
 
@@ -117,17 +117,17 @@ describe("guests", () => {
     const saves = ((await (await api("/characters/community?sort=best")).json()) as { characters: { id: string; saves: number }[] }).characters;
     expect(saves.find((c) => c.id === "gen-pub-a")?.saves).toBe(1);
     expect(saves.find((c) => c.id === "gen-haver-own")?.saves ?? 0).toBe(0);
-    const maps = ((await (await api("/map-forge", H(back.session))).json()) as { maps: { id: string; name: string }[] }).maps;
+    const maps = ((await (await api("/maps", H(back.session))).json()) as { maps: { id: string; name: string }[] }).maps;
     expect(maps).toEqual([expect.objectContaining({ id: mapId, name: "GUEST MAP" })]);
     const mapJobs = JSON.parse(fs.readFileSync(path.join(dataDir, "map-jobs.json"), "utf8")) as { id: string; owner: string; ownerName: string }[];
     expect(mapJobs.find((j) => j.id === mapId)).toMatchObject({ owner: "dev-haver", ownerName: "Haver" });
     // the guest is over
     expect((await api("/me", H(g.session))).status).toBe(401);
     expect(fs.existsSync(playerFile(g.player.id))).toBe(false);
-    // the forge job finishing later lands with the account
-    const job = await (await api("/forge/jobs/next")).json() as { id: string; playerName: string };
+    // the character job finishing later lands with the account
+    const job = await (await api("/worker/jobs/next")).json() as { id: string; playerName: string };
     expect(job.playerName).toBe("Haver");
-    await post(`/forge/jobs/${job.id}/fail`, { error: "test" });
+    await post(`/worker/jobs/${job.id}/fail`, { error: "test" });
     expect((await library(back.session)).find((c) => c.id === queued.character.id)).toMatchObject({ owner: "dev-haver", status: "failed" });
     expect(fs.existsSync(playerFile(g.player.id))).toBe(false);
   });

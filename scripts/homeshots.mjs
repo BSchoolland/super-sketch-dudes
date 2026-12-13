@@ -1,5 +1,5 @@
 // The front page's pictures: screenshots, the drawing → fighter → KO clip, the share image. Writes them into client/public/.
-// Starts its own server (DEV_LOGIN, a scratch data dir), Vite and scripts/fake-forge.mjs, whose fighter is the
+// Starts its own server (DEV_LOGIN, a scratch data dir), Vite and scripts/fake-generator.mjs, whose fighter is the
 // sword-guy exemplar, so the clip draws a stick figure with a sword.
 //   node scripts/homeshots.mjs   (SERVER_PORT, VITE_PORT override 3651 / 5851; needs ffmpeg and cwebp)
 import { chromium } from "playwright";
@@ -36,11 +36,11 @@ const webp = (png, name, width) => execFileSync("cwebp", ["-quiet", "-q", "78", 
 let browser;
 try {
   fs.mkdirSync(data);
-  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", FORGE_TOKEN: TOKEN });
+  run("npx", ["tsx", "server/index.ts"], { PORT: String(SERVER_PORT), SKETCHBATTLE_DATA: data, DEV_LOGIN: "1", GENERATOR_TOKEN: TOKEN });
   await up(`http://localhost:${SERVER_PORT}/api/health`, "server");
   run("npx", ["vite", "--config", "client/vite.config.ts", "--port", String(VITE_PORT), "--strictPort"], { SKETCHBATTLE_SERVER: `http://localhost:${SERVER_PORT}` });
   await up(base, "vite");
-  run("node", ["scripts/fake-forge.mjs", `http://localhost:${SERVER_PORT}`, TOKEN]);
+  run("node", ["scripts/fake-generator.mjs", `http://localhost:${SERVER_PORT}`, TOKEN]);
 
   browser = await chromium.launch();
   const W = 1280, H = 720;
@@ -70,7 +70,7 @@ try {
   await on("CreateScreen");
   await p.waitForTimeout(600);
 
-  // a stick figure with a sword over its head, like the exemplar the fake forge hands back
+  // a stick figure with a sword over its head, like the exemplar the fake generator hands back
   mark("draw");
   const stroke = async (pts) => {
     await p.mouse.move(...at(...pts[0])); await p.mouse.down();
@@ -93,11 +93,11 @@ try {
   await p.waitForTimeout(500);
   await button("send");
   await on("LibraryScreen");
-  mark("forging");
+  mark("generating");
   await p.waitForFunction(() => (window.sketchbattle.screen.entries ?? []).some((e) => e.status === "ready"), null, { timeout: 90000 });
   mark("ready");
   await p.waitForTimeout(1500);
-  // the fake forge's tagline is about a desk lamp; the real one writes a line about the drawing
+  // the fake generator's tagline is about a desk lamp; the real one writes a line about the drawing
   const made = await p.evaluate(() => { const e = window.sketchbattle.screen.entries.find((e) => e.status === "ready"); e.tagline = "One sword. Big swings."; return e; });
   await press("Enter");
   await p.waitForTimeout(2500);
@@ -126,7 +126,7 @@ try {
   console.log("marks", JSON.stringify(marks));
   if (errors.length) throw new Error(`page errors:\n${errors.join("\n")}`);
 
-  // drawing at double speed, a beat of forging to ready, the fighter's card, then the fight up to and past the KO
+  // drawing at double speed, a beat of being made to ready, the fighter's card, then the fight up to and past the KO
   const fightFrom = Math.max(marks.fight + 0.5, marks.ko - 4);
   // the drawing plays in about three seconds, however long the browser took over it
   const drawSpeed = Math.max(1, (marks.drawn - marks.draw) / 3);

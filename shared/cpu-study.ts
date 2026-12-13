@@ -1,5 +1,5 @@
 // What the CPU can only learn about a fighter by playing it: every special, and every move that fires
-// something, run in private matches. Too slow for a browser starting a match, so the forge runs it once
+// something, run in private matches. Too slow for a browser starting a match, so the generator runs it once
 // and it ships in the bundle (FighterDef.cpu); the game only reads it (cpu-profile.ts). A pure function of
 // the def, so every client that loads the bundle plays against the same CPU.
 import { formDef, isActionable, startMove } from "./fighter";

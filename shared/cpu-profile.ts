@@ -1,6 +1,6 @@
-// What the CPU knows about a fighter: the reach of every move from its hitboxes, and the study the forge
+// What the CPU knows about a fighter: the reach of every move from its hitboxes, and the study the character generator
 // ran of what each special actually does (cpu-study.ts, shipped in the bundle). The bot reads this instead
-// of knowing fighters by name, so it plays any forged fighter. Nothing here runs the sim.
+// of knowing fighters by name, so it plays any generated fighter. Nothing here runs the sim.
 import { formDef } from "./fighter";
 import { roster } from "./fighters/index";
 import { GRID_X, GRID_Y, STUDY_VERSION, SPECIALS, type HitCell, type HitGrid, type Plan, type ShotPath, type SpecialId, type SpecialProbe } from "./cpu-study";
@@ -67,7 +67,7 @@ function formOf(def: FighterDef): string | null {
 function buildProfile(def: FighterDef): Profile {
   const form = formOf(def);
   const study = roster[def.id].cpu;
-  if (!study || study.version !== STUDY_VERSION) throw new Error(`cpu: ${def.id} has ${study ? `a v${study.version}` : "no"} CPU study, v${STUDY_VERSION} needed: the forge studies fighters (forge/tools/study.ts)`);
+  if (!study || study.version !== STUDY_VERSION) throw new Error(`cpu: ${def.id} has ${study ? `a v${study.version}` : "no"} CPU study, v${STUDY_VERSION} needed: the character generator studies fighters (generator/tools/study.ts)`);
   const fs = form ? study.forms[form] : study.base;
   if (!fs) throw new Error(`cpu: ${def.id}'s CPU study has no form ${form}`);
   const reach: Record<string, MoveInfo> = {};

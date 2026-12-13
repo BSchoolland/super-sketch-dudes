@@ -3,7 +3,7 @@ import { guestSignIn, signOut, signedIn } from "../account";
 import { activity } from "../activity";
 import { crazyGames, crazyGamesLogin, crazyGamesPlayer } from "../crazygames";
 import { allChoices, forgetLibrary, practiceDummy, refreshLibrary, type FighterChoice } from "../fighters";
-import { forgetForgedMaps } from "../mapforge/api";
+import { forgetMadeMaps } from "../mapgen/api";
 import { MapsScreen } from "./maps";
 import { MapDrawScreen } from "./mapdraw";
 import { settings } from "./ui";
@@ -17,7 +17,7 @@ import { SettingsScreen } from "./settings";
 import { FeedbackScreen } from "./classtime";
 import { CreateScreen } from "./create";
 import { DescribeScreen } from "./describe";
-import { ForgeScreen } from "./forging";
+import { GeneratingScreen } from "./generating";
 import { LibraryScreen } from "./library";
 import { CommunityScreen } from "./community";
 import { BattleMenuScreen } from "./battle/menu";
@@ -42,13 +42,13 @@ export function menus(): Nav {
       if (mode === "maps") return nav.maps();
       if (mode === "bounties") return new BountiesScreen(() => nav.title());
       if (mode === "feedback") return new FeedbackScreen(() => nav.title());
-      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetBounties(); forgetForgedMaps(); return activity ? signInScreen(nav) : nav.guest(); });
+      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetBounties(); forgetMadeMaps(); return activity ? signInScreen(nav) : nav.guest(); });
     }, (id) => nav.community(id), () => (crazyGames ? new WaitScreen(crazyGamesLogin(), () => nav.title(), (error) => signInScreen(nav, error)) : signInScreen(nav))),
     // inside CrazyGames a lost session goes back to the CrazyGames user, if there is one
     guest: () => new WaitScreen(crazyGames ? crazyGamesPlayer() : guestSignIn(), () => nav.title(), (error) => signInScreen(nav, error)),
     create: (pad, hint) => new CreateScreen(nav, pad, hint),
     describe: (pad, hint) => new DescribeScreen(nav, pad, hint),
-    forge: (entry) => new ForgeScreen(nav, entry),
+    generating: (entry) => new GeneratingScreen(nav, entry),
     library: (focus) => new LibraryScreen(nav, focus),
     community: (open) => new CommunityScreen(nav, open),
     // the Activity opens here, not on the title screen that fetches these for the website

@@ -6,7 +6,7 @@ import { fingers } from "../input/fingers";
 import { sfx } from "../audio/audio";
 import { bg, card, label, title, type Screen, INK } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
-import { forgeWords, RED } from "./character";
+import { standingWords, RED } from "./character";
 import { myLibrary, refreshLibrary } from "../fighters";
 import { library } from "../account";
 import { wrapped } from "./text";
@@ -85,8 +85,8 @@ export class CreateScreen implements Screen {
     void refreshLibrary();
   }
 
-  private get words(): ReturnType<typeof forgeWords> | null {
-    return myLibrary.forge && forgeWords(myLibrary.forge);
+  private get words(): ReturnType<typeof standingWords> | null {
+    return myLibrary.standing && standingWords(myLibrary.standing);
   }
 
   get walled(): boolean {
@@ -113,7 +113,7 @@ export class CreateScreen implements Screen {
   private padButtons(): Button[] {
     const c = this.col;
     if (this.walled) return [
-      ...(myLibrary.forge?.kind === "staff" && myLibrary.forge.wall === "empty" ? [{ id: "reset", x: c.x, y: c.reset, w: c.w, h: 110, text: "REFILL (ADMIN)", size: 32 }] : []),
+      ...(myLibrary.standing?.kind === "staff" && myLibrary.standing.wall === "empty" ? [{ id: "reset", x: c.x, y: c.reset, w: c.w, h: 110, text: "REFILL (ADMIN)", size: 32 }] : []),
       { id: "community", x: c.x, y: c.community.y, w: c.w, h: c.community.h, text: "COMMUNITY", size: c.done.size },
       { id: "back", x: c.x, y: c.back.y + (c === TOUCH ? 140 : 0), w: c.w, h: c.back.h, text: "BACK", size: c.back.size },
     ];
@@ -139,7 +139,7 @@ export class CreateScreen implements Screen {
     if (pressed === "reset") {
       sfx.menuConfirm();
       void library.resetAllowance().then(
-        ({ forge }) => { myLibrary.forge = forge; },
+        ({ standing }) => { myLibrary.standing = standing; },
         (error: unknown) => { console.error("allowance reset failed", error); this.problem = error instanceof Error ? error.message : String(error); },
       );
     }

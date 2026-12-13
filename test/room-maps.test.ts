@@ -9,7 +9,7 @@ import { initEvents } from "../server/events";
 import { attachLobby } from "../server/lobby";
 import { initLibrary } from "../server/library";
 import { attachAuth, playerFromSession } from "../server/auth";
-import { attachMapForge, isReadyMap } from "../server/map-forge";
+import { attachMapJobs, isReadyMap } from "../server/map-jobs";
 import { loadBounties } from "../server/bounties";
 import { attachModeration } from "../server/moderation";
 import { MAP_PAD } from "../shared/map-strokes";
@@ -33,7 +33,7 @@ async function until<T>(fn: () => T | undefined, what: string, ms = 3000): Promi
 }
 const call = (method: string, p: string, body?: unknown, headers: Record<string, string> = {}) =>
   fetch(`${base}/api${p}`, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
-const worker = { "x-forge-token": TOKEN };
+const worker = { "x-generator-token": TOKEN };
 
 class Peer {
   ws: WebSocket; inbox: any[] = []; id = 0; session = ""; open: Promise<void>;
@@ -56,11 +56,11 @@ class Peer {
 
 /** A map sent by `who` and made: its id. */
 async function made(who: Peer, name: string): Promise<string> {
-  const { id } = await (await call("POST", "/map-forge", { name, drawing: PNG, markup: PNG, strokes }, who.headers)).json();
-  expect((await (await call("GET", "/forge/map-jobs/next", undefined, worker)).json()).id).toBe(id);
+  const { id } = await (await call("POST", "/maps", { name, drawing: PNG, markup: PNG, strokes }, who.headers)).json();
+  expect((await (await call("GET", "/worker/map-jobs/next", undefined, worker)).json()).id).toBe(id);
   const pass = { verdict: "pass", reason: "fine" };
-  await call("POST", `/forge/map-jobs/${id}/moderation`, { harsh: pass, lenient: pass }, worker);
-  expect((await call("POST", `/forge/map-jobs/${id}/complete`, { name, files, report: {} }, worker)).status).toBe(204);
+  await call("POST", `/worker/map-jobs/${id}/moderation`, { harsh: pass, lenient: pass }, worker);
+  expect((await call("POST", `/worker/map-jobs/${id}/complete`, { name, files, report: {} }, worker)).status).toBe(204);
   return id;
 }
 const ids = (room: any) => room.maps.map((m: any) => m.id);
@@ -74,7 +74,7 @@ beforeAll(async () => {
   api.use(express.json({ limit: "8mb" }));
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
   loadBounties(dataDir, { devLogin: true });
-  attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
+  attachMapJobs(api, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
   app.use("/api", api);
   server = http.createServer(app);
   attachLobby(new WebSocketServer({ server, path: "/ws" }), playerFromSession);
@@ -108,7 +108,7 @@ describe("a room's maps", () => {
     expect(both.maps.every((m: any) => isReadyMap(m.id))).toBe(true);
 
     // a map deleted while they're in the room leaves the offer at once
-    await call("DELETE", `/map-forge/${a1}`, undefined, ann.headers);
+    await call("DELETE", `/maps/${a1}`, undefined, ann.headers);
     expect(ids(await bob.expect("room", (m) => !ids(m).includes(a1)))).toEqual([a2, b1]);
     // and a map made meanwhile joins it
     const a3 = await made(ann, "ANN THREE");
@@ -128,7 +128,7 @@ describe("a room's maps", () => {
     bob.send({ t: "pick", fighter: "slugbert", bundleUrl: "/house/slugbert/bundle.json" });
     await ann.expect("room", (m) => m.members.every((x: any) => x.fighter));
     // a pick or a start on a map no longer on offer (deleted as the host chose it) is refused
-    await call("DELETE", `/map-forge/${b1}`, undefined, bob.headers);
+    await call("DELETE", `/maps/${b1}`, undefined, bob.headers);
     await ann.expect("room", (m) => m.members.length === 2 && !ids(m).includes(b1));
     ann.send({ t: "picking", pick: { stage: bobMap.id, stocks: 3, time: 0, mapBundle: bobMap.bundleUrl } });
     ann.send({ t: "start", config: { stage: bobMap.id, rules: { stocks: 3, time: 0 }, mapBundle: bobMap.bundleUrl } });

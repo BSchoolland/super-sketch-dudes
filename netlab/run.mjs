@@ -145,7 +145,7 @@ try {
   created.containers.push(turnName);
   docker("run", "-d", "--name", relayName, "--network", `${id}-game`, ...mounts, "-v", `${dataDir}:/data`,
     "-e", `PORT=${PORT}`, "-e", "DEV_LOGIN=1", "-e", "SKETCHBATTLE_DATA=/data", "-e", `BUILD=netlab-${commit}`, "-e", `SKETCHBATTLE_BASE=${BASE}`,
-    "-e", `RTC_STUN=stun:${turnName}:3478`, "-e", `RTC_TURN=turn:${turnName}:3478?transport=udp,turn:${turnName}:3478?transport=tcp`, "-e", `RTC_TURN_SECRET=${TURN_SECRET}`, "-e", `FORGE_TOKEN=${TURN_SECRET}`,
+    "-e", `RTC_STUN=stun:${turnName}:3478`, "-e", `RTC_TURN=turn:${turnName}:3478?transport=udp,turn:${turnName}:3478?transport=tcp`, "-e", `RTC_TURN_SECRET=${TURN_SECRET}`, "-e", `GENERATOR_TOKEN=${TURN_SECRET}`,
     "--user", `${process.getuid()}:${process.getgid()}`, IMAGE, "node", "dist/server.mjs");
   created.containers.push(relayName);
 
@@ -277,7 +277,7 @@ try {
       log(`${e.action}${e.name ? ` ${e.name}` : ""}${e.mode ? ` ${e.mode}` : ""}`);
       if (e.action === "swap") {
         const body = JSON.stringify({ hash: BUNDLES[1] });
-        const out = docker("exec", relayName, "node", "-e", `fetch("http://localhost:${PORT}${BASE}api/rooms/${code}/game",{method:"POST",headers:{"content-type":"application/json","x-forge-token":"${TURN_SECRET}"},body:${JSON.stringify(body)}}).then(async r=>{console.log(r.status, await r.text())})`);
+        const out = docker("exec", relayName, "node", "-e", `fetch("http://localhost:${PORT}${BASE}api/rooms/${code}/game",{method:"POST",headers:{"content-type":"application/json","x-generator-token":"${TURN_SECRET}"},body:${JSON.stringify(body)}}).then(async r=>{console.log(r.status, await r.text())})`);
         report.swap = { atMs: Date.now() - startedAt, relay: out };
         log(`swap: ${out}`);
       } else if (e.action === "restart") {

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { attachAuth } from "../server/auth";
-import { attachForge } from "../server/forge";
+import { attachCharacterJobs } from "../server/character-jobs";
 import { attachCharacters } from "../server/characters";
 import { initLibrary } from "../server/library";
 import { initEvents } from "../server/events";
@@ -15,7 +15,7 @@ import { giftWords } from "../client/src/screens/gift-words";
 
 const A = Date.parse("2026-12-11T18:00:00Z"), H = 3_600_000;
 const UP = { offline: null, unavailable: null };
-const NOTE = "Dec 10-11 forge outage";
+const NOTE = "Dec 10-11 outage";
 const b = DEFAULT_BUDGET;
 const who = (id: string) => ({ id, name: "Fixture", avatar: null });
 const grants = (id: string, characters: number): Map<string, BonusGrant> => new Map([[id, { characters, fighterIds: [], note: NOTE, grantedAt: "2026-12-11T12:00:00Z" }]]);
@@ -72,9 +72,9 @@ describe("the bonus card, over HTTP", () => {
   const TOKEN = "t0k";
   let server: http.Server, port: number, dataDir: string;
   const api = (p: string, init?: RequestInit & { as?: string }) => fetch(`http://127.0.0.1:${port}/api${p}`, {
-    ...init, headers: { "x-forge-token": TOKEN, "content-type": "application/json", ...(init?.as ? { "x-session": init.as } : {}) },
+    ...init, headers: { "x-generator-token": TOKEN, "content-type": "application/json", ...(init?.as ? { "x-session": init.as } : {}) },
   });
-  const forge = async (as: string) => (await (await api("/library", { as })).json()).forge;
+  const standing = async (as: string) => (await (await api("/library", { as })).json()).standing;
 
   beforeAll(async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -89,7 +89,7 @@ describe("the bonus card, over HTTP", () => {
     initLibrary(dataDir);
     initEvents(dataDir);
     attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-    attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
+    attachCharacterJobs(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
     attachCharacters(router, TOKEN);
     server = http.createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -98,12 +98,12 @@ describe("the bonus card, over HTTP", () => {
   afterAll(() => { vi.useRealTimers(); server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
   it("shows once, until the player closes it, and the server remembers", async () => {
-    expect(await forge("g-one")).toMatchObject({ bonus: 5, gift: { characters: 5, fighterIds: ["gen-one-a1"] } });
-    expect((await (await api("/characters/bonus/close", { method: "POST", as: "g-one" })).json()).forge).toMatchObject({ bonus: 5, gift: null });
-    expect((await forge("g-one")).gift).toBeNull();
+    expect(await standing("g-one")).toMatchObject({ bonus: 5, gift: { characters: 5, fighterIds: ["gen-one-a1"] } });
+    expect((await (await api("/characters/bonus/close", { method: "POST", as: "g-one" })).json()).standing).toMatchObject({ bonus: 5, gift: null });
+    expect((await standing("g-one")).gift).toBeNull();
     expect((await api("/characters/bonus/close", { method: "POST", as: "g-one" })).status).toBe(409);
     const ann = (await (await api("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Ann" }) })).json()).session;
-    expect(await forge(ann)).toMatchObject({ bonus: 0, gift: null });
+    expect(await standing(ann)).toMatchObject({ bonus: 0, gift: null });
     expect(JSON.parse(fs.readFileSync(path.join(dataDir, "bonus-seen.json"), "utf8"))).toEqual({ "guest-one": "2026-12-11T12:00:00Z" });
   });
 });

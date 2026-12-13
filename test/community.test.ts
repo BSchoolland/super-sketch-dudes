@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { attachAuth } from "../server/auth";
-import { attachForge } from "../server/forge";
+import { attachCharacterJobs } from "../server/character-jobs";
 import { attachCharacters } from "../server/characters";
 import { initLibrary, recordPlays } from "../server/library";
 import { initEvents } from "../server/events";
@@ -16,9 +16,9 @@ import type { CommunityCharacter, LibraryEntry } from "../shared/account";
 const TOKEN = "t0k";
 let server: http.Server, port: number, dataDir: string;
 const png1x1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-const source = fs.readFileSync(new URL("../forge/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
+const source = fs.readFileSync(new URL("../generator/exemplar/sword-guy.fighter.js", import.meta.url), "utf8");
 
-const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "x-forge-token": TOKEN, "content-type": "application/json", ...(init?.headers ?? {}) } });
+const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "x-generator-token": TOKEN, "content-type": "application/json", ...(init?.headers ?? {}) } });
 const json = async <T = any>(p: string, init?: RequestInit): Promise<T> => (await api(p, init)).json() as Promise<T>;
 const signIn = async (name: string) => ({ "x-session": (await json("/auth/dev", { method: "POST", body: JSON.stringify({ name }) })).session as string });
 const community = async (H: Record<string, string>, sort = "best") => (await json<{ characters: CommunityCharacter[] }>(`/characters/community?sort=${sort}`, { headers: H })).characters;
@@ -48,7 +48,7 @@ function app(): void {
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
+  attachCharacterJobs(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN);
   server = http.createServer(a);
   server.listen(0, "127.0.0.1");
@@ -83,7 +83,7 @@ describe("BEST", () => {
 describe("looks grades", () => {
   it("move a character up or down BEST by how cool it looks; a pick still leads", async () => {
     const boss = await signIn("Boss"), fay = await signIn("Fay");
-    const grade = (looks: unknown, token = TOKEN) => api("/looks", { method: "POST", headers: { "x-forge-token": token }, body: JSON.stringify({ looks }) });
+    const grade = (looks: unknown, token = TOKEN) => api("/looks", { method: "POST", headers: { "x-generator-token": token }, body: JSON.stringify({ looks }) });
     expect((await grade({ "gen-mid": 9 }, "wrong")).status).toBe(401);
     expect((await grade({ "gen-mid": 11 })).status).toBe(400);
     expect((await grade({ "gen-nope": 5 })).status).toBe(400);
@@ -187,14 +187,14 @@ describe("community", () => {
     expect(annFile().characters.map((c) => c.id)).toEqual(["gen-hidden"]);
   });
 
-  it("the creator's PUBLIC choice is kept through the forge, and counts survive a restart", async () => {
+  it("the creator's PUBLIC choice is kept through the character generator, and counts survive a restart", async () => {
     const eve = await signIn("Eve"), bob = await signIn("Bob");
     const made = async (pub: boolean) => {
       const created = (await json("/characters", { method: "POST", headers: eve, body: JSON.stringify({ png: `data:image/png;base64,${png1x1}`, public: pub }) })).character as LibraryEntry;
       expect(created.public).toBe(pub);
-      const job = await json("/forge/jobs/next");
+      const job = await json("/worker/jobs/next");
       const cells = Object.fromEntries(SPRITE_CELLS.map((c) => [c, png1x1]));
-      expect((await api(`/forge/jobs/${job.id}/complete`, { method: "POST", body: JSON.stringify({ name: "EVE", tagline: "t", description: "d", source, cpu: { version: STUDY_VERSION, base: {}, forms: {} }, sprite: { px: 512, feetPx: 448, heightPx: 360, anims: {} }, cells }) })).status).toBe(204);
+      expect((await api(`/worker/jobs/${job.id}/complete`, { method: "POST", body: JSON.stringify({ name: "EVE", tagline: "t", description: "d", source, cpu: { version: STUDY_VERSION, base: {}, forms: {} }, sprite: { px: 512, feetPx: 448, heightPx: 360, anims: {} }, cells }) })).status).toBe(204);
       return created.id;
     };
     const hidden = await made(false), shown = await made(true);

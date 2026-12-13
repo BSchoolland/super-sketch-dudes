@@ -9,11 +9,12 @@ import { decide } from "./moderation";
 import { badWordIn } from "./name-filter";
 import { nameOf } from "./library";
 import { randomName, typedName } from "./names";
-import { lastWorkerPoll, workerPolled } from "./forge-watch";
+import { lastWorkerPoll, workerPolled } from "./worker-watch";
+import { requireToken } from "./worker-auth";
 
 /**
  * A name a player types is a request: they keep the name they have until the auto moderator's two judges, run by
- * the forge worker, pass the new one (/forge/names/next, then /verdict). A name the word filter catches never
+ * the generator worker, pass the new one (/worker/names/next, then /verdict). A name the word filter catches never
  * reaches the judges. One request waits per player; kept in <dataDir>/name-requests.json.
  */
 interface NameRecord {
@@ -81,17 +82,14 @@ export function loadNameRequests(dataDir: string): void {
 /** `rename` puts an approved name everywhere the player's name shows (auth.ts applyName). */
 export interface NameJudgingOptions { token: string; rename: (player: string, name: string) => Player }
 
-/** The forge worker's side: it takes names to its judges and brings back their verdicts. */
+/** The generator worker's side: it takes names to its judges and brings back their verdicts. */
 export function attachNameJudging(api: express.Router, opts: NameJudgingOptions): void {
 
-  const worker = (req: express.Request, res: express.Response): boolean => {
-    if (!opts.token || req.get("x-forge-token") !== opts.token) { res.status(401).json({ error: "bad forge token" }); return false; }
-    return true;
-  };
+  const worker = (req: express.Request, res: express.Response): boolean => requireToken(req, res, opts.token);
   const claimed = (id: string): [string, NameRecord] | undefined => [...records].find(([, r]) => r.pending?.id === id && r.pending.claimedAt);
 
   // the oldest waiting name, or one whose judging never came back
-  api.get("/forge/names/next", (req, res) => {
+  api.get("/worker/names/next", (req, res) => {
     if (!worker(req, res)) return;
     const now = Date.now();
     workerPolled(now);
@@ -106,7 +104,7 @@ export function attachNameJudging(api: express.Router, opts: NameJudgingOptions)
   });
 
   // { harsh, lenient } -> the decision; the same rule and reputation as drawings (moderation.ts)
-  api.post("/forge/names/:id/verdict", (req, res) => {
+  api.post("/worker/names/:id/verdict", (req, res) => {
     if (!worker(req, res)) return;
     const found = claimed(req.params.id);
     if (!found) return res.status(409).json({ error: "no such name being judged" });
@@ -124,7 +122,7 @@ export function attachNameJudging(api: express.Router, opts: NameJudgingOptions)
   });
 
   // the judges couldn't run: it waits for the next try
-  api.post("/forge/names/:id/release", (req, res) => {
+  api.post("/worker/names/:id/release", (req, res) => {
     if (!worker(req, res)) return;
     const found = claimed(req.params.id);
     if (!found) return res.status(409).json({ error: "no such name being judged" });
@@ -135,7 +133,7 @@ export function attachNameJudging(api: express.Router, opts: NameJudgingOptions)
   });
 
   // Ben taking a name down: the player gets a made-up one
-  api.post("/forge/names/take-down", (req, res) => {
+  api.post("/worker/names/take-down", (req, res) => {
     if (!worker(req, res)) return;
     const player = String(req.body?.player ?? "");
     if (!nameOf(player)) return res.status(404).json({ error: "no such player" });
@@ -143,7 +141,7 @@ export function attachNameJudging(api: express.Router, opts: NameJudgingOptions)
   });
 
   // Ben naming a player himself: no filter, no judges, and whatever they had waiting or refused is cleared
-  api.post("/forge/names/set", (req, res) => {
+  api.post("/worker/names/set", (req, res) => {
     if (!worker(req, res)) return;
     const player = String(req.body?.player ?? ""), name = typedName(req.body?.name);
     if (!nameOf(player)) return res.status(404).json({ error: "no such player" });

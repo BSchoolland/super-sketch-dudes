@@ -19,7 +19,7 @@ import { WebSocketTransport, type PublicRoom, type RelayMessage, type RoomBot, t
 import { allChoices } from "../fighters";
 import { CPU_TIERS, DEFAULT_TIER } from "../../../shared/cpu-skill";
 import { localMatch } from "./localmatch";
-import { ensureStage, loadForgedMap, SHIPPED_MAPS } from "../mapforge/load";
+import { ensureStage, loadMapBundle, SHIPPED_MAPS } from "../mapgen/load";
 import { bindingsOf, keyName, type Keyboard } from "../input/bindings";
 import { NetVersusScreen, startConfig } from "./netversus";
 import { MatchTelemetry } from "../telemetry/match";
@@ -611,7 +611,7 @@ export class OnlineScreen implements Screen {
       telemetry.loading(urls);
       // a room's map starts loading on the stage screen once it's picked; a client still loading it waits for it here
       const { stage, mapBundle } = config.match;
-      const stageReady = (mapBundle ? loadForgedMap(mapBundle, stage) : SHIPPED_MAPS[stage] ? ensureStage(stage) : Promise.resolve()).then(
+      const stageReady = (mapBundle ? loadMapBundle(mapBundle, stage) : SHIPPED_MAPS[stage] ? ensureStage(stage) : Promise.resolve()).then(
         () => true,
         (error: unknown) => { console.error(`stage ${config.match.stage} failed to load`, error); return false; },
       );

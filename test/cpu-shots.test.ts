@@ -37,7 +37,7 @@ describe("what the CPU knows about shots", () => {
     expect(hitAt(p, "nspecial", false, 2000, 0)).toBeNull();
   });
 
-  it("a fighter without the forge's study has no CPU profile", async () => {
+  it("a fighter without the character generator's study has no CPU profile", async () => {
     const def = await buildGenerated({ ...houseBundle("rocket"), id: "unstudied", cpu: undefined });
     registerFighter(def);
     try { expect(() => profileOf(def)).toThrow(/no CPU study/); } finally { unregisterFighter("unstudied"); }

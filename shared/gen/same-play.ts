@@ -9,7 +9,7 @@ const playMoves = (moves: Record<string, Move> | undefined): Record<string, Move
 /**
  * Where `after` could play differently from `before`, read off the defs: stats, every move but the taunt, hooks,
  * the fighter's own callbacks, bars and forms. Empty when only how it looks changed (draws, looks, the taunt). It
- * can't see a module-level value a hook reads changing; forge/same-game.ts plays both to catch that.
+ * can't see a module-level value a hook reads changing; generator/same-game.ts plays both to catch that.
  */
 export function playChanges(before: FighterDef, after: FighterDef): string[] {
   const p: string[] = [];

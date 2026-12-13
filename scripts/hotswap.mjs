@@ -53,7 +53,7 @@ await a.waitForTimeout(1500);
 const before = [await info(a), await info(b)];
 console.log("before swap", JSON.stringify(before));
 // push bundle B (bluer paper) and switch the room
-const hashB = execSync(`VITE_PAPER=#e2ecf5 SITE=${site} FORGE_TOKEN=devtoken scripts/push-game.sh --room ${code}`, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim().split("\n").pop();
+const hashB = execSync(`VITE_PAPER=#e2ecf5 SITE=${site} GENERATOR_TOKEN=devtoken scripts/push-game.sh --room ${code}`, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim().split("\n").pop();
 console.log("pushed", JSON.stringify(hashB));
 // keep playing through the swap
 const hold = async (page, k, ms) => { await page.keyboard.down(k); await page.waitForTimeout(ms); await page.keyboard.up(k); };

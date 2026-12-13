@@ -11,7 +11,7 @@ import { drawSprite, FLOOR_ANIMS, prepareCards, restOnFloor, stillSprites } from
 import { cellFor } from "../../../shared/gen/sprite";
 import type { FighterDef, Look, Pose } from "../../../shared/types";
 import { drawBackdrop, drawShadow, drawStage } from "./stage";
-import { drawerOf } from "../mapforge/load";
+import { drawerOf } from "../mapgen/load";
 import { ART_THEMES, drawStageArt, stageArt } from "./stageart";
 import { createHud, drawHud, tickHud, fighterColors, type HudState } from "./hud";
 import { drawStrikes, inWindup } from "./strikes";

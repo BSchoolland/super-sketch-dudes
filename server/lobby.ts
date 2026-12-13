@@ -4,14 +4,14 @@ import crypto from "node:crypto";
 import { isBundlePath, type Player } from "../shared/account";
 import { CPU_TIERS } from "../shared/cpu-skill";
 import { MAX_PLAYERS, TEAMS, smallestTeam } from "../shared/sim";
-import { isForgedBundlePath } from "../shared/gen/map-load";
+import { isMadeMapBundlePath } from "../shared/gen/map-load";
 import { matchTrace, TRACE_RE, type WideEvent } from "../shared/wide";
 import { finish, newTrace, openEvent } from "./events";
 import { recordPlays } from "./library";
 import { iceServers } from "./ice";
 import { CLOSE_CANNOT_RESUME, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../shared/resume";
 import { fightBlock } from "../shared/lobby";
-import { onMapsChanged, roomMaps } from "./map-forge";
+import { onMapsChanged, roomMaps } from "./map-jobs";
 
 /**
  * Lobby and input relay. The server never simulates: it pairs clients into rooms,
@@ -99,10 +99,10 @@ function stagePick(v: unknown): StagePick | null {
   const p = v as Record<string, unknown>;
   if (typeof p.stage !== "string" || typeof p.stocks !== "number" || typeof p.time !== "number") return null;
   const pick: StagePick = { stage: p.stage.slice(0, 32), stocks: p.stocks | 0, time: p.time | 0 };
-  // a map document from a client older than forged maps: no client can play it now
+  // a map document from a client older than made maps: no client can play it now
   if (p.map !== undefined && p.map !== null) return null;
   if (p.mapBundle !== undefined && p.mapBundle !== null) {
-    if (typeof p.mapBundle !== "string" || !isForgedBundlePath(p.mapBundle, pick.stage)) return null;
+    if (typeof p.mapBundle !== "string" || !isMadeMapBundlePath(p.mapBundle, pick.stage)) return null;
     pick.mapBundle = p.mapBundle;
   }
   return pick;
@@ -659,7 +659,7 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           if (!msg.config || typeof msg.config !== "object" || Array.isArray(msg.config)) { send(c, { t: "error", error: "invalid match config" }); break; }
           const requested = msg.config as Record<string, unknown>;
           if (requested.map !== undefined && requested.map !== null) { send(c, { t: "error", error: "invalid map" }); break; }
-          if (requested.mapBundle !== undefined && (typeof requested.mapBundle !== "string" || !isForgedBundlePath(requested.mapBundle, String(requested.stage)))) {
+          if (requested.mapBundle !== undefined && (typeof requested.mapBundle !== "string" || !isMadeMapBundlePath(requested.mapBundle, String(requested.stage)))) {
             send(c, { t: "error", error: "invalid map" }); break;
           }
           if (requested.mapBundle !== undefined && !offered(room, String(requested.stage), requested.mapBundle as string)) {
