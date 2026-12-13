@@ -71,7 +71,7 @@ console.log(JSON.stringify({
   hours, forges: rows.length, done: rows.filter((r) => r.status === "done").length, failed: rows.filter((r) => r.status === "failed").length,
   claudeUsd: +sum((r) => r.agent).toFixed(2), sheetUsd: +sum((r) => r.sheets).toFixed(2), sheetCalls: sum((r) => r.sheetCalls), sheetBlocked: sum((r) => r.blocked),
   // sheets drawn through Ben's ChatGPT login ($0) vs on the paid API because codex failed or the pool was past the forge's cap
-  codex: { sheets: sum((r) => r.codexSheets), fallbacks: rows.flatMap((r) => r.codexFallbacks), weeklyPercent: JSON.parse(execFileSync(path.join(os.homedir(), "Projects/benbot/scripts/codex-limits"), ["--json"], { encoding: "utf8" })).weekly.percent },
+  codex: { sheets: sum((r) => r.codexSheets), fallbacks: rows.flatMap((r) => r.codexFallbacks), weeklyPercent: JSON.parse(execFileSync(path.join(os.homedir(), "Projects/benbot/scripts/usage-limits"), ["codex", "--json"], { encoding: "utf8" })).limits.weekly.percent },
   runsWithoutSheetLog: rows.filter((r) => !r.logged).length,
   byPlayer: Object.fromEntries(Object.entries(byPlayer).sort((a, b) => b[1].usd - a[1].usd).map(([p, v]) => [p, { forges: v.n, usd: +v.usd.toFixed(2) }])),
   moderation,

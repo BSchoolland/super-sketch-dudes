@@ -10,7 +10,7 @@ import type { SheetResult } from "./sheet";
 const CODEX_DRIVER = "gpt-6-luna";
 /** The codex pool is shared with BenBot's gpt-* work; past this weekly % the forge leaves it alone. */
 const WEEKLY_CAP = Number(process.env.FORGE_CODEX_WEEKLY_CAP ?? 85);
-const LIMITS = process.env.CODEX_LIMITS ?? path.join(os.homedir(), "Projects/benbot/scripts/codex-limits");
+const LIMITS = process.env.USAGE_LIMITS ?? path.join(os.homedir(), "Projects/benbot/scripts/usage-limits");
 const STATE = path.join(os.homedir(), ".local/state/sketch-forge/codex-sheet.json");
 
 interface FallbackState { since: string; sheets: number; reason: string }
@@ -18,14 +18,17 @@ const readState = (): FallbackState | null => (fs.existsSync(STATE) ? JSON.parse
 
 /** Why codex shouldn't draw this sheet, or "" if it should. */
 export async function codexBusy(): Promise<string> {
-  let weekly: number;
+  let out: string;
   try {
-    weekly = JSON.parse(execFileSync(LIMITS, ["--json"], { encoding: "utf8", timeout: 20_000 })).weekly.percent;
+    out = execFileSync(LIMITS, ["codex", "--json"], { encoding: "utf8", timeout: 20_000 });
   } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return `can't check the codex pool: ${LIMITS} is missing`;
     // the usage endpoint 403s now and then; a broken login will show up in the codex call itself
-    console.error(`codex-limits failed, drawing with codex anyway: ${e instanceof Error ? e.message : e}`);
+    console.error(`usage-limits codex failed, drawing with codex anyway: ${e instanceof Error ? e.message : e}`);
     return "";
   }
+  const weekly = JSON.parse(out).limits?.weekly?.percent;
+  if (typeof weekly !== "number") return `can't check the codex pool: no limits.weekly.percent in ${out.slice(0, 200)}`;
   return weekly >= WEEKLY_CAP ? `codex weekly pool at ${weekly}% (forge stops at ${WEEKLY_CAP}%)` : "";
 }
 
