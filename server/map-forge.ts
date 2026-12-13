@@ -6,21 +6,28 @@ import type express from "express";
 import type { Player } from "../shared/account";
 import { MAP_FORGE_JOB_MINUTES } from "../shared/config";
 import { MAP_NAME_MAX, MAP_STROKES_MAX, parseMapStrokes, type MapStrokes } from "../shared/map-strokes";
+import sharp from "sharp";
 import { checkBundle } from "../shared/gen/map-load";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
+import type { RoomMap } from "../shared/lobby";
 import { blockedError, decide } from "./moderation";
 import { badWordIn } from "./name-filter";
 import { playerOf } from "./auth";
 import { decodePng } from "./characters";
-import { workerPolled } from "./forge-watch";
+import { workerPolled, workerUnavailable } from "./forge-watch";
+import { spendsTheWeekToo } from "./budget";
 import { spendMap } from "./bounties";
 
 /**
- * Forged maps (docs/MAP-FORGE.md): a map maker submits a two-layer drawing, the judges look at it, the forge worker on
- * Ben's machine makes it a stage and posts the files back, and the site serves them. Like the character forge, the
- * worker polls with the forge token and nothing here calls out to it. Sending a map spends one of the player's map
- * generations (server/bounties.ts: bounties pay them); staff and a dev server's players make maps without one.
- * A map that fails through no fault of the player's goes back once, free (TRY AGAIN), like a character.
+ * Player-made maps (docs/MAP-FORGE.md): a player submits a two-layer drawing, the judges look at it, the worker on
+ * Ben's machine makes it a stage with the map generator and posts the files back, and the site serves them. Like the
+ * character generator, the worker polls with the forge token and nothing here calls out to it. Sending a map spends
+ * one of the player's map generations (server/bounties.ts: bounties pay them); staff and a dev server's players make
+ * maps without one. A map that fails through no fault of the player's goes back once, free (TRY AGAIN), like a
+ * character.
+ *
+ * A map job is claimed only while the character generator isn't resting, and each claim spends MAP_CLAIM_COST of the
+ * generator's week (server/budget.ts). Every member's offerable maps are on offer in the rooms they're in (`roomMaps`).
  */
 export interface MapJob {
   id: string;
@@ -43,26 +50,34 @@ export interface MapJob {
   moderation: Judgements | null;
   /** The live version's folder name under map-gen/<id>/, once one is made. Earlier versions stay on disk. */
   version: string | null;
-  /** The maker starred it: it's in their stage select, and in online rooms they host. */
-  favorite?: boolean;
+  /** One judge flagged it (or Ben held it): its maker can play it, nobody else is offered it, until Ben releases it. */
+  held?: true;
+  /** Every time the worker claimed it: each spends MAP_CLAIM_COST of the generator's week. */
+  claims: number[];
 }
 
 export interface MapEntry {
   id: string; name: string; description: string;
   status: "queued" | "judging" | "forging" | "ready" | "failed" | "blocked";
   stage: string | null; error: string | null;
+  /** Failed through no fault of the maker, and not sent back yet: TRY AGAIN sends it back once without spending a map generation. */
+  retryable: boolean;
   createdAt: number; updatedAt: number;
   drawingUrl: string; bundleUrl: string | null;
-  favorite: boolean;
-  /** Failed through no fault of the maker: TRY AGAIN sends it back once without spending a map generation. */
-  retryable: boolean;
 }
 
+/**
+ * What one map claim spends of the generator's weekly budget, in character claims: a map session runs 10-15 minutes of
+ * Opus against a character's 5-7, and cost about twice as much on the first ones (OVERPASS $3.25, SIR POINTY $1.71).
+ */
+export const MAP_CLAIM_COST = 2;
 /** Generous on purpose (developer tool): one payload, its files, one file. */
 export const MAP_PAYLOAD_MAX = { bytes: 60_000_000, files: 400, file: 25_000_000 };
 /** Generous (developer tool): a map can take more explaining than a character. */
 export const MAP_DESCRIPTION_MAX = 2000;
 const MAP_ID_RE = /^fmap-[0-9a-f]{10}$/;
+/** A map's card picture, the size the shipped maps' are. */
+const THUMB = { w: 640, h: 400 };
 /** Why a map can't be sent: the player holds no map generations. */
 export const NO_MAPS = "you have no map generations: bounties earn them";
 /** A payload's relative path: folders and a file name of plain characters, no dot-dot, no leading slash. */
@@ -71,6 +86,11 @@ const FILE_RE = /^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)+$/;
 const jobs = new Map<string, MapJob>();
 const queue: string[] = [];
 let root = "", genRoot = "", jobsFile = "", genBase = "";
+
+/** Told whose maps changed (made, deleted, held, released, renamed, moved), so the rooms they're in offer the change. */
+const listeners: ((owner: string) => void)[] = [];
+export const onMapsChanged = (f: (owner: string) => void): void => { listeners.push(f); };
+const mapsChanged = (owner: string): void => { for (const f of listeners) f(owner); };
 
 const RETRIES = 1;
 const retryable = (job: MapJob): boolean => job.status === "failed" && !job.blocked && job.retries < RETRIES;
@@ -87,6 +107,7 @@ function restore(): void {
     // the worker outlives a server restart and may still be on it; the stale-claim check takes it back if not
     if (job.status === "running") job.claimedAt = Date.now();
     job.description ??= "";
+    job.claims ??= job.claimedAt ? [job.claimedAt] : [];
     job.retries ??= 0;
   }
 }
@@ -98,15 +119,42 @@ export function entryOf(job: MapJob): MapEntry {
     status: job.blocked ? "blocked" : job.status === "done" ? "ready" : job.status === "failed" ? "failed" : job.status === "queued" ? "queued" : judging ? "judging" : "forging",
     stage: job.status === "running" || job.status === "queued" ? job.stage || null : null,
     // the moderator's reason is written for the maker; the rest is our plumbing
-    error: job.status === "failed" ? (job.blocked ? job.error : "Something went wrong making this map. You can try it again.") : null,
+    error: job.status === "failed" ? (job.blocked ? job.error : retryable(job) ? "Something went wrong making this map. You can try it again." : "Something went wrong making this map again. Sorry!") : null,
+    retryable: retryable(job),
     createdAt: job.createdAt, updatedAt: job.updatedAt,
     // under the API root, like every /api path the client asks for
     drawingUrl: `/map-forge/${job.id}/drawing.png`,
-    bundleUrl: job.status === "done" && job.version ? `${genBase}/${job.id}/${job.version}/bundle.json` : null,
-    favorite: !!job.favorite,
-    retryable: retryable(job),
+    bundleUrl: bundleUrlOf(job),
   };
 }
+
+const bundleUrlOf = (job: MapJob): string | null => (job.status === "done" && job.version ? `${genBase}/${job.id}/${job.version}/bundle.json` : null);
+/** Made and playable by its maker. */
+const made = (job: MapJob): boolean => job.status === "done" && !!job.version && !job.blocked;
+/** Made, and nothing the judges or Ben said keeps it from other players. */
+const offerable = (job: MapJob): boolean => made(job) && !job.held;
+const thumbUrlOf = (job: MapJob): string => `/map-forge/${job.id}/thumb.webp`;
+
+/**
+ * The maps a room offers: each member's made maps, newest first, member by member (a player in the room twice counts
+ * once). A held map is its maker's alone, so it's on offer only while they're the room's one member.
+ */
+export function roomMaps(members: readonly string[]): RoomMap[] {
+  const players = [...new Set(members)];
+  const alone = members.length === 1;
+  const out: RoomMap[] = [];
+  const offered = alone ? made : offerable;
+  for (const owner of players) {
+    for (const job of mapJobsOf(owner)) {
+      if (!offered(job)) continue;
+      out.push({ id: job.id, name: job.name, maker: job.ownerName, bundleUrl: bundleUrlOf(job)!, thumbUrl: thumbUrlOf(job) });
+    }
+  }
+  return out;
+}
+
+/** The week's map claims, each counted MAP_CLAIM_COST times, for the generator's budget. */
+const mapClaims = (): { claims: number[] }[] => [...jobs.values()].map((j) => ({ claims: j.claims.flatMap((t) => Array<number>(MAP_CLAIM_COST).fill(t)) }));
 
 export const mapJobsOf = (owner: string): MapJob[] => [...jobs.values()].filter((j) => j.owner === owner).sort((a, b) => b.createdAt - a.createdAt);
 export const hasOpenMapJobs = (): boolean => [...jobs.values()].some((j) => j.status === "running");
@@ -119,14 +167,14 @@ export const hasReadyMap = (owner: string): boolean => [...jobs.values()].some((
 export function moveMapJobs(from: string, to: Player): void {
   let moved = false;
   for (const j of jobs.values()) if (j.owner === from) { j.owner = to.id; j.ownerName = to.name; moved = true; }
-  if (moved) persist();
+  if (moved) { persist(); mapsChanged(from); mapsChanged(to.id); }
 }
 
 /** A renamed player's maps carry the new name to the forge. */
 export function renameMapJobsOf(player: Player): void {
   let renamed = false;
   for (const j of jobs.values()) if (j.owner === player.id) { j.ownerName = player.name; renamed = true; }
-  if (renamed) persist();
+  if (renamed) { persist(); mapsChanged(player.id); }
 }
 
 /** A swept guest's maps go: their jobs, drawings and every version. */
@@ -141,6 +189,7 @@ function remove(job: MapJob): void {
   fs.rmSync(jobDir(job.id), { recursive: true, force: true });
   fs.rmSync(path.join(genRoot, job.id), { recursive: true, force: true });
   persist();
+  mapsChanged(job.owner);
 }
 
 /** A new map in line: its drawings and strokes on disk, its job queued. */
@@ -150,7 +199,7 @@ function queueMap(owner: Pick<Player, "id" | "name">, name: string, description:
   fs.writeFileSync(path.join(jobDir(id), "drawing.png"), drawing);
   fs.writeFileSync(path.join(jobDir(id), "markup.png"), markup);
   fs.writeFileSync(path.join(jobDir(id), "strokes.json.gz"), zlib.gzipSync(JSON.stringify(strokes), { level: 9 }));
-  const job: MapJob = { id, owner: owner.id, ownerName: owner.name, name, description, status: "queued", stage: "waiting in line", error: null, blocked: false, attempts: 0, retries: 0, claimedAt: 0, createdAt: now, updatedAt: now, moderation: null, version: null };
+  const job: MapJob = { id, owner: owner.id, ownerName: owner.name, name, description, status: "queued", stage: "waiting in line", error: null, blocked: false, attempts: 0, retries: 0, claimedAt: 0, claims: [], createdAt: now, updatedAt: now, moderation: null, version: null };
   jobs.set(id, job); queue.push(id); persist();
   return id;
 }
@@ -189,7 +238,8 @@ export function storeMapFiles(mapId: string, body: unknown): string {
   return version;
 }
 
-export interface MapForgeOptions { token: string; dataDir: string; genBase: string }
+/** `resting`: whether the character generator is resting (server/forge.ts `forgeResting`); maps aren't claimed then. */
+export interface MapForgeOptions { token: string; dataDir: string; genBase: string; resting: (now: number) => boolean }
 
 /** Mounts the maker's and the worker's map endpoints; serving map-gen/ is index.ts's (`mapGenDir`). */
 export function attachMapForge(api: express.Router, opts: MapForgeOptions): string {
@@ -200,6 +250,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(genRoot, { recursive: true });
   restore();
+  spendsTheWeekToo(mapClaims);
 
   const set = (job: MapJob, status: MapJob["status"], stage: string, error: string | null = null): void => {
     job.status = status; job.stage = stage; job.error = error;
@@ -216,13 +267,13 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     }
   }, 15_000).unref();
 
-  const maker = (req: express.Request, res: express.Response): Player | null => {
+  const signedIn = (req: express.Request, res: express.Response): Player | null => {
     const player = playerOf(req);
     if (!player) { res.status(401).json({ error: "not signed in" }); return null; }
     return player;
   };
   const own = (req: express.Request, res: express.Response): MapJob | null => {
-    const player = maker(req, res);
+    const player = signedIn(req, res);
     if (!player) return null;
     const job = MAP_ID_RE.test(req.params.id) ? jobs.get(req.params.id) : undefined;
     if (!job || job.owner !== player.id) { res.status(404).json({ error: "not one of your maps" }); return null; }
@@ -230,13 +281,12 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
   };
 
   api.get("/map-forge", (req, res) => {
-    const player = playerOf(req);
-    if (!player) return res.status(401).json({ error: "not signed in" });
-    res.json({ canMake: true, maps: mapJobsOf(player.id).map(entryOf) });
+    const player = signedIn(req, res);
+    if (player) res.json({ maps: mapJobsOf(player.id).map(entryOf) });
   });
 
   api.post("/map-forge", (req, res) => {
-    const player = maker(req, res);
+    const player = signedIn(req, res);
     if (!player) return;
     const body = req.body as { name?: unknown; description?: unknown; drawing?: unknown; markup?: unknown; strokes?: unknown } | null;
     const description = typeof body?.description === "string" ? body.description.trim() : "";
@@ -269,14 +319,14 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     res.json({ name: job.name, description: job.description, strokes });
   });
 
-  api.post("/map-forge/:id/favorite", (req, res) => {
-    const job = own(req, res);
-    if (!job) return;
-    if (typeof req.body?.on !== "boolean") return res.status(400).json({ error: "on must be true or false" });
-    if (req.body.on && job.status !== "done") return res.status(409).json({ error: "only a finished map can be a favorite" });
-    job.favorite = req.body.on;
-    touch(job);
-    res.json(entryOf(job));
+  // a map's card in the stage select: anyone's offerable map (a room's members fetch each other's), and the maker's own
+  api.get("/map-forge/:id/thumb.webp", (req, res, next) => {
+    const job = MAP_ID_RE.test(req.params.id) ? jobs.get(req.params.id) : undefined;
+    if (!job || !(offerable(job) || (made(job) && job.owner === playerOf(req)?.id))) return res.status(404).json({ error: "no such map" });
+    const file = path.join(jobDir(job.id), "thumb.webp");
+    const ready = fs.existsSync(file) ? Promise.resolve() : sharp(path.join(jobDir(job.id), "drawing.png")).resize(THUMB.w, THUMB.h, { fit: "inside" }).webp({ quality: 80 }).toFile(file).then(() => {});
+    // asked again each time, so a hold or a delete stops it at once
+    ready.then(() => res.sendFile(file, { headers: { "cache-control": "no-cache" } }), next);
   });
 
   api.post("/map-forge/:id/retry", (req, res) => {
@@ -311,11 +361,13 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
   api.get("/forge/map-jobs/next", (req, res) => {
     if (!forgeAuth(req, res)) return;
     workerPolled();
+    if (opts.resting(Date.now())) return res.status(204).end();
     const id = queue.shift();
     const job = id ? jobs.get(id) : undefined;
     if (!job) return res.status(204).end();
     job.claimedAt = Date.now(); job.attempts++;
-    set(job, "running", job.moderation ? "being made" : "being judged");
+    job.claims.push(job.claimedAt);
+    set(job, "running", job.moderation ? "reading the drawing" : "being judged");
     res.json({ id: job.id, mapId: job.id, name: job.name, description: job.description, playerName: job.ownerName, attempts: job.attempts, moderated: !!job.moderation });
   });
   for (const file of ["drawing.png", "markup.png"]) {
@@ -346,6 +398,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     if (!isJudgement(harsh, VERDICTS) || !isJudgement(lenient, VERDICTS)) return res.status(400).json({ error: "harsh and lenient judgements required" });
     job.moderation = { harsh, lenient };
     const d = decide(job.owner, { mapId: job.id }, job.moderation);
+    if (d.held) job.held = true;
     if (d.blocked) { job.blocked = true; set(job, "failed", "", blockedError(d.flags).replace("character", "map")); }
     else touch(job);
     res.json({ blocked: d.blocked, held: d.held, before: d.before, after: d.after });
@@ -365,6 +418,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     try {
       job.version = storeMapFiles(job.id, req.body);
       set(job, "done", "");
+      mapsChanged(job.owner);
       res.status(204).end();
     } catch (e) {
       res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
@@ -380,6 +434,7 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
       job.version = storeMapFiles(job.id, req.body);
       fs.rmSync(path.join(genRoot, job.id, old), { recursive: true, force: true });
       touch(job);
+      mapsChanged(job.owner);
       res.json(entryOf(job));
     } catch (e) {
       res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
@@ -402,6 +457,34 @@ export function attachMapForge(api: express.Router, opts: MapForgeOptions): stri
     const id = queueMap({ id: owner, name: ownerName }, name, description, drawing, markup, strokes);
     res.json({ id });
   });
+
+  // the worker couldn't make it for a reason that isn't the map's (its agent out of usage, judges that can't run): back
+  // to the front of the line as if never claimed. With { until, retryAt } the agent is out of usage, as for characters.
+  api.post("/forge/map-jobs/:id/release", (req, res) => {
+    const job = running(req, res);
+    if (!job) return;
+    const { until = null, retryAt } = req.body ?? {};
+    if (retryAt !== undefined && ((until !== null && !Number.isFinite(until)) || !Number.isFinite(retryAt))) return res.status(400).json({ error: "until (epoch ms or null) and retryAt (epoch ms), or neither" });
+    job.claims.pop();
+    job.attempts--;
+    queue.unshift(job.id);
+    if (retryAt !== undefined) workerUnavailable({ until, retryAt });
+    set(job, "queued", "waiting in line");
+    res.status(204).end();
+  });
+
+  // the auto moderator held it, or Ben: out of every room but its maker's own; Ben's release lets it back in
+  for (const [route, held] of [["hold", true], ["release-hold", false]] as const) {
+    api.post(`/forge/map-jobs/:id/${route}`, (req, res) => {
+      if (!forgeAuth(req, res)) return;
+      const job = jobs.get(req.params.id);
+      if (!job) return res.status(404).json({ error: "no such map" });
+      if (held) job.held = true; else delete job.held;
+      touch(job);
+      mapsChanged(job.owner);
+      res.json(entryOf(job));
+    });
+  }
 
   // a failure that was the site's fault: the token's holder sends it back for the maker
   api.post("/forge/map-jobs/:id/requeue", (req, res) => {

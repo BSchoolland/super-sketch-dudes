@@ -509,7 +509,7 @@ export class OnlineScreen implements Screen {
   openStagePick(): void {
     const room = this.context.room;
     if (!room || room.host !== this.context.id || room.picking || this.picker || !this.canFight()) return;
-    this.context.transport.sendLobby({ t: "picking", pick: new StagePicker(false).setup });
+    this.context.transport.sendLobby({ t: "picking", pick: new StagePicker(false, undefined, () => room.maps ?? []).setup });
     sfx.menuConfirm();
   }
 
@@ -559,7 +559,7 @@ export class OnlineScreen implements Screen {
     if (!room.picking || room.started) { this.picker = null; return; }
     const isHost = room.host === this.context.id;
     if (!this.picker) {
-      this.picker = new StagePicker(!isHost, (setup) => this.context.transport.sendLobby({ t: "picking", pick: setup }));
+      this.picker = new StagePicker(!isHost, (setup) => this.context.transport.sendLobby({ t: "picking", pick: setup }), () => this.context.room?.maps ?? []);
       this.picker.show(room.picking);
     } else if (!isHost) this.picker.show(room.picking);
   }
@@ -609,7 +609,7 @@ export class OnlineScreen implements Screen {
       const urls = config.bundles.filter(Boolean);
       const loads = urls.map((url) => fighterLoad(url));
       telemetry.loading(urls);
-      // a drawn map in the stage select is loaded at startup; a client still loading it waits for it here
+      // a room's map starts loading on the stage screen once it's picked; a client still loading it waits for it here
       const { stage, mapBundle } = config.match;
       const stageReady = (mapBundle ? loadForgedMap(mapBundle, stage) : SHIPPED_MAPS[stage] ? ensureStage(stage) : Promise.resolve()).then(
         () => true,

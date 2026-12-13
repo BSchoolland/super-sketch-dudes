@@ -87,10 +87,8 @@ export class MapsScreen implements Screen {
     const y = VIEW_H - 150, gap = 24;
     const armed = this.deleteArmed >= 0 && this.t - this.deleteArmed < 3;
     const b: Button[] = [];
-    const w = m.status === "ready" ? 270 : 320;
+    const w = 320;
     if (m.status === "ready") b.push({ id: "play", x: 0, y, w, h: 110, text: "PLAY", size: 44, disabled: this.busy });
-    // in the stage select (and in online rooms this maker hosts)
-    if (m.status === "ready") b.push({ id: "fav", x: 0, y, w, h: 110, text: "FAVORITE", size: 34, checked: m.favorite, disabled: this.busy });
     if (m.retryable) b.push({ id: "retry", x: 0, y, w, h: 110, text: "TRY AGAIN", size: 44 });
     if (canSendMap()) b.push({ id: "copy", x: 0, y, w, h: 110, text: "COPY & EDIT", size: 38, disabled: this.busy });
     b.push({ id: "delete", x: 0, y, w, h: 110, text: armed ? "SURE?" : "DELETE", size: 44 });
@@ -138,7 +136,6 @@ export class MapsScreen implements Screen {
     const id = sel.id;
     if (pressed === "play" && sel.bundleUrl) this.play(sel);
     if (pressed === "copy") this.copy(id);
-    if (pressed === "fav") this.act(() => mapForgeApi.favorite(id, !sel.favorite));
     if (pressed === "retry") this.act(() => mapForgeApi.retry(id));
     if (pressed === "delete") {
       if (this.deleteArmed >= 0 && this.t - this.deleteArmed < 3) this.remove(id);
@@ -220,7 +217,7 @@ export class MapsScreen implements Screen {
       if (img) contain(ctx, img, c.x + 12, y + 12, tw, th);
       title(ctx, m.name, c.x + W / 2, y + th + 50, grow(28, 12), INK, "center", W - 30);
       const s = statusWords(m);
-      label(ctx, m.favorite && m.status === "ready" ? "favorite · in your stage select" : s.text, c.x + W / 2, y + th + 84, grow(22, 10), s.color, "center", 500, W - 30);
+      label(ctx, s.text, c.x + W / 2, y + th + 84, grow(22, 10), s.color, "center", 500, W - 30);
     }));
     this.menu.draw(ctx, buttons);
   }

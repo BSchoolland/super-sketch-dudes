@@ -67,7 +67,7 @@ describe("the first start over live data", () => {
     attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
     attachCharacters(router, TOKEN, dataDir);
     attachBounties(router);
-    attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen" });
+    attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
     server = http.createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     port = (server.address() as { port: number }).port;

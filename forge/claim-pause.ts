@@ -25,18 +25,21 @@ export interface EndIO {
   log(tag: string, line: string): void;
 }
 
-/** Fails the job, or releases it when the agent hit its limit. Returns the pause it started, if it started one. */
-export async function endUnmade(io: EndIO, job: { id: string; fighterId: string }, e: unknown, pause: ClaimPause, elapsedS: number, now = Date.now()): Promise<{ until: number | null } | null> {
+/**
+ * Fails the job, or releases it when the agent hit its limit. Returns the pause it started, if it started one. `route`:
+ * the worker API's jobs, characters' or maps'.
+ */
+export async function endUnmade(io: EndIO, job: { id: string; fighterId: string }, e: unknown, pause: ClaimPause, elapsedS: number, now = Date.now(), route: "jobs" | "map-jobs" = "jobs"): Promise<{ until: number | null } | null> {
   const tag = job.fighterId;
   if (e instanceof AgentLimit) {
     const retryAt = e.until !== null && e.until > now ? e.until + RESET_SLACK_MS : now + LIMIT_BACKOFF_MS;
     const starts = pause.hold(retryAt, now);
     io.log(tag, `OUT OF USAGE after ${elapsedS}s, back in line; no claims until ${new Date(pause.until).toISOString()}: ${e.message}`);
-    await io.post(`/jobs/${job.id}/release`, { until: e.until, retryAt: pause.until }).catch((err) => io.log(tag, `could not hand the job back: ${err.message}`));
+    await io.post(`/${route}/${job.id}/release`, { until: e.until, retryAt: pause.until }).catch((err) => io.log(tag, `could not hand the job back: ${err.message}`));
     return starts ? { until: e.until } : null;
   }
   const msg = e instanceof ForgeError ? e.message : `something broke: ${e instanceof Error ? e.message : String(e)}`;
   io.log(tag, `FAILED after ${elapsedS}s: ${msg}`);
-  await io.post(`/jobs/${job.id}/fail`, { error: msg }).catch((err) => io.log(tag, `could not report the failure: ${err.message}`));
+  await io.post(`/${route}/${job.id}/fail`, { error: msg }).catch((err) => io.log(tag, `could not report the failure: ${err.message}`));
   return null;
 }

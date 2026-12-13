@@ -3,7 +3,7 @@ import { guestSignIn, signOut, signedIn } from "../account";
 import { activity } from "../activity";
 import { crazyGames, crazyGamesLogin, crazyGamesPlayer } from "../crazygames";
 import { allChoices, forgetLibrary, practiceDummy, refreshLibrary, type FighterChoice } from "../fighters";
-import { forgetForgedMaps, refreshForgedMaps } from "../mapforge/api";
+import { forgetForgedMaps } from "../mapforge/api";
 import { MapsScreen } from "./maps";
 import { MapDrawScreen } from "./mapdraw";
 import { settings } from "./ui";
@@ -52,8 +52,8 @@ export function menus(): Nav {
     library: (focus) => new LibraryScreen(nav, focus),
     community: (open) => new CommunityScreen(nav, open),
     // the Activity opens here, not on the title screen that fetches these for the website
-    call: () => { void refreshLibrary(); void refreshForgedMaps(); return new OnlineScreen(() => nav.title(), "call", null); },
-    room: (code) => { void refreshLibrary(); void refreshForgedMaps(); return new OnlineScreen(() => nav.title(), code ? { join: code } : "private", null); },
+    call: () => { void refreshLibrary(); return new OnlineScreen(() => nav.title(), "call", null); },
+    room: (code) => { void refreshLibrary(); return new OnlineScreen(() => nav.title(), code ? { join: code } : "private", null); },
     battle: (fighter) => new BattleMenuScreen((entry) => {
       const menu = () => nav.battle(fighter);
       // VS BOTS is a room like the others: one nobody else can find, started with a bot in it

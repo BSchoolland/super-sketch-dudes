@@ -1,22 +1,28 @@
-// The map half of the forge worker: claims map jobs, has the judges look at the map, runs the map forge, posts the
-// map back. Its own loop and slots beside the character forge's, so a long map never holds up a character.
+// The map half of the forge worker: claims map jobs, has the judges look at the map, runs the map generator, posts the
+// map back. Its own loop and slots beside the character generator's, so a long map never holds up a character; the
+// site hands out map jobs only while the character generator isn't resting, and each spends its weekly budget.
 import fs from "node:fs";
 import path from "node:path";
-import { ForgeError } from "./forge";
+import { endUnmade, type ClaimPause } from "./claim-pause";
 import { runMapForge, type MapJobSpec } from "./map-forge";
 import { moderateMap, ModerationUnavailable } from "./moderate";
-import { alertFlagged, alertUnavailable, queueReview, type Submission } from "./mod-alerts";
+import { alertFlagged, tellBen, type Submission } from "./mod-alerts";
 
+/** `pause`: the character loop's, shared: an agent account out of usage stops both. */
 export interface MapWorkerIO {
   api(p: string, init?: RequestInit, patient?: boolean): Promise<Response>;
   post(p: string, body: unknown): Promise<Response>;
   log(tag: string, line: string): void;
   runs: string;
+  pause: ClaimPause;
 }
 
-/** As many maps at once as the character forge makes characters. */
-const MAP_CONCURRENCY = Number(process.env.MAP_FORGE_CONCURRENCY ?? 6);
+/** Maps at once: each is a 10-15 minute Opus session out of the characters' subscription, so maps never crowd them out. */
+const MAP_CONCURRENCY = Number(process.env.MAP_FORGE_CONCURRENCY ?? 2);
 const POLL_MS = 5000;
+/** After the judges couldn't run, maps wait this long before the next claim: none is made unjudged. */
+const JUDGES_BACKOFF_MS = 5 * 60_000;
+let judgesDownUntil = 0, judgesDown = false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const active = new Set<string>();
 
@@ -39,36 +45,39 @@ async function handle(io: MapWorkerIO, job: MapJobSpec): Promise<void> {
     // the judges read the description as well as every note written on it
     const notes = [...(job.description ? [job.description] : []), ...(JSON.parse(fs.readFileSync(files["strokes.json"], "utf8")) as { texts: { text: string }[] }).texts.map((t) => t.text)];
     const submission: Submission = { jobId: job.id, fighterId: job.mapId, playerName: job.playerName, name: job.name, drawing: files["markup.png"] };
-    let verdict: "judged" | "blocked" | "unjudged" = "judged";
     if (!job.moderated) {
       await io.post(`/map-jobs/${job.id}/progress`, { stage: "being judged" });
-      try {
-        const j = await moderateMap(files["markup.png"], job.name, notes, dir);
-        const d = (await (await io.post(`/map-jobs/${job.id}/moderation`, j)).json()) as { blocked: boolean; held: boolean; before: number; after: number };
-        io.log(tag, `moderation: harsh ${j.harsh.verdict}, lenient ${j.lenient.verdict}, reputation ${d.before} -> ${d.after}${d.blocked ? ": BLOCKED" : ""}`);
-        if (j.harsh.verdict !== "pass" || j.lenient.verdict !== "pass") await alertFlagged(submission, j, d).catch((e) => io.log(tag, `ALERT FAILED (flagged): ${e instanceof Error ? e.message : String(e)}`));
-        if (d.blocked) verdict = "blocked";
-      } catch (e) {
+      let j;
+      try { j = await moderateMap(files["markup.png"], job.name, notes, dir); } catch (e) {
         if (!(e instanceof ModerationUnavailable)) throw e;
-        // like characters: judges that can't run let it through, loudly, and it's reviewed afterwards
-        io.log(tag, `MODERATION UNAVAILABLE, making it unjudged: ${e.message}`);
-        await alertUnavailable(submission, e.message).catch((err) => io.log(tag, `ALERT FAILED (unavailable): ${err instanceof Error ? err.message : String(err)}`));
-        verdict = "unjudged";
+        // other players see a map, so unlike a character none is made unchecked: it waits for the judges
+        io.log(tag, `JUDGES UNAVAILABLE, back in line: ${e.message}`);
+        await io.post(`/map-jobs/${job.id}/release`, {});
+        judgesDownUntil = Date.now() + JUDGES_BACKOFF_MS;
+        if (!judgesDown) {
+          judgesDown = true;
+          await tellBen(`⚠️ the judges couldn't check a map, so maps are waiting (retrying every ${JUDGES_BACKOFF_MS / 60_000} min): \`${e.message.slice(0, 300)}\``)
+            .catch((err) => io.log(tag, `ALERT FAILED (unavailable): ${err instanceof Error ? err.message : String(err)}`));
+        }
+        return;
       }
+      judgesDown = false;
+      const d = (await (await io.post(`/map-jobs/${job.id}/moderation`, j)).json()) as { blocked: boolean; held: boolean; before: number; after: number };
+      io.log(tag, `moderation: harsh ${j.harsh.verdict}, lenient ${j.lenient.verdict}, reputation ${d.before} -> ${d.after}${d.blocked ? ": BLOCKED" : d.held ? ": held out of other players' rooms" : ""}`);
+      if (j.harsh.verdict !== "pass" || j.lenient.verdict !== "pass") await alertFlagged(submission, j, d).catch((e) => io.log(tag, `ALERT FAILED (flagged): ${e instanceof Error ? e.message : String(e)}`));
+      if (d.blocked) return;
     }
-    if (verdict === "blocked") return;
     const payload = await runMapForge(job, { drawing: files["drawing.png"], markup: files["markup.png"], strokes: files["strokes.json"] }, dir, {
       progress: async (stage) => { await io.post(`/map-jobs/${job.id}/progress`, { stage }); },
       log: (line) => io.log(tag, line),
     });
     await io.post(`/map-jobs/${job.id}/complete`, payload);
-    if (verdict === "unjudged") await queueReview(submission).catch((e) => io.log(tag, `REVIEW QUEUE FAILED: ${e instanceof Error ? e.message : String(e)}`));
     io.log(tag, `DONE map ${payload.name} in ${((Date.now() - t0) / 1000).toFixed(0)}s, agent $${payload.report.costUsd.toFixed(2)}`);
   } catch (e) {
-    const msg = e instanceof ForgeError ? e.message : `something broke: ${e instanceof Error ? e.message : String(e)}`;
     fs.writeFileSync(path.join(dir, "error.txt"), e instanceof Error ? e.stack ?? e.message : String(e));
-    io.log(tag, `FAILED after ${((Date.now() - t0) / 1000).toFixed(0)}s: ${msg}`);
-    await io.post(`/map-jobs/${job.id}/fail`, { error: msg }).catch((err) => io.log(tag, `could not report the failure: ${err.message}`));
+    const paused = await endUnmade(io, { id: job.id, fighterId: tag }, e, io.pause, Math.round((Date.now() - t0) / 1000), Date.now(), "map-jobs");
+    if (paused) await tellBen(`⏸️ the generator agent is out of usage (${paused.until ? "it resets" : "no reset time given, trying again"} <t:${Math.floor(io.pause.until / 1000)}:R>): maps wait in line until then`)
+      .catch((err) => io.log(tag, `ALERT FAILED (out of usage): ${err instanceof Error ? err.message : String(err)}`));
   } finally {
     active.delete(job.id);
   }
@@ -78,7 +87,7 @@ async function handle(io: MapWorkerIO, job: MapJobSpec): Promise<void> {
 export async function pollMaps(io: MapWorkerIO): Promise<void> {
   let running = 0;
   for (;;) {
-    if (running >= MAP_CONCURRENCY) { await sleep(500); continue; }
+    if (running >= MAP_CONCURRENCY || !io.pause.open(Date.now()) || Date.now() < judgesDownUntil) { await sleep(500); continue; }
     let job: MapJobSpec | null = null;
     try {
       const res = await io.api("/map-jobs/next", undefined, false);

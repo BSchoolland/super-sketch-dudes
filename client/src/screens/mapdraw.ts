@@ -15,6 +15,7 @@ import { ButtonMenu, inside, type Button } from "./buttons";
 import { RED } from "./character";
 import { TextField } from "./textfield";
 import { MAP_NAME_MAX } from "../../../shared/map-strokes";
+import { ApiError } from "../account";
 /** The server's MAP_DESCRIPTION_MAX. */
 const DESCRIPTION_MAX = 2000;
 import type { Nav } from "./nav";
@@ -224,9 +225,11 @@ export class MapDrawScreen implements Screen {
         this.sending = false;
         console.error("map submit failed", error);
         // spent elsewhere meanwhile (another tab)
-        const none = error instanceof Error && error.message.includes("HTTP 429");
+        const none = error instanceof ApiError && error.status === 429;
         if (none) void refreshBounties();
-        this.problem = none ? "No map generations left: bounties earn them." : "That didn't send. Try again in a moment.";
+        // a refusal written for the player (a name the filter caught, too long a description) says why
+        const said = error instanceof ApiError && error.status < 500 && error.said ? `${error.said[0].toUpperCase()}${error.said.slice(1)}.` : null;
+        this.problem = none ? "No map generations left: bounties earn them." : said ?? "That didn't send. Try again in a moment.";
       },
     );
   }

@@ -52,7 +52,7 @@ beforeAll(async () => {
   attachAuth(router, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
   attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachCharacters(router, TOKEN, dataDir);
-  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen" });
+  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
   // a dev server: anyone makes maps
   loadBounties(dataDir, { devLogin: true });
   server = http.createServer(a);

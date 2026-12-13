@@ -62,7 +62,7 @@ beforeAll(async () => {
   attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachNameJudging(router, { token: TOKEN, rename: applyName });
   attachCharacters(router, TOKEN, dataDir);
-  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen" });
+  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
   // a dev server: anyone makes maps
   loadBounties(dataDir, { devLogin: true });
   server = http.createServer(a);

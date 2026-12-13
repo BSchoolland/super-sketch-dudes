@@ -156,7 +156,7 @@ let running = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 log("forge", `polling ${SITE} with ${CONCURRENCY} slots, and for names, maps and second passes`);
 void pollNames();
-void pollMaps({ api, post, log, runs: RUNS });
+void pollMaps({ api, post, log, runs: RUNS, pause });
 void pollPolish({ site: SITE, api, post, log, runs: RUNS, pause });
 for (;;) {
   if (running >= CONCURRENCY || !pause.open(Date.now())) { await sleep(500); continue; }

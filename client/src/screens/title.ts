@@ -141,14 +141,13 @@ export class TitleScreen implements Screen {
   t = 0;
   /** A menu row, or FEEDBACK. */
   sel = 0;
-  /** MAPS is only offered to accounts that may make them. */
   get items(): { id: Mode; name: string; desc: string }[] {
     return [
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
       { id: "create", name: "NEW CHARACTER", desc: this.forgeNote || "Draw a new character" },
       { id: "bounties", name: "BOUNTIES", desc: this.bountyNote },
       { id: "library", name: "CHARACTERS", desc: "Yours, and everyone else's to save" },
-      ...(myForgedMaps.canMake ? [{ id: "maps" as const, name: "MAPS", desc: "Draw a stage to fight on" }] : []),
+      { id: "maps", name: "MAPS", desc: "Draw a stage to fight on" },
       { id: "settings", name: "SETTINGS", desc: "Change settings" },
     ];
   }

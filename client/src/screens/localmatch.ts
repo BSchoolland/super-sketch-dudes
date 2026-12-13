@@ -31,5 +31,5 @@ export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () =
     if (origin === "play" && you >= 0) v.reportEnd = (st, paid) => reportMatch(record.trace, "local", cfg, you, st, paid);
     return v;
   };
-  return new LoadingScreen(players.map((p) => p.fighter.bundleUrl), make, exit);
+  return new LoadingScreen(players.map((p) => p.fighter.bundleUrl), make, exit, setup.mapBundle ? { stage: setup.stage, bundle: setup.mapBundle } : undefined);
 }

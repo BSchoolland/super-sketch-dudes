@@ -46,11 +46,11 @@ ship with the game and stand in as CPU opponents and the forge's balance ladder:
 
 ## Maps
 
-Every player has a MAPS card on the title screen: they draw a map on the map pad, spending a map
+Every player has MAPS on the title screen: they draw a map on the map pad, spending a map
 generation (bounties pay them), the judges look at it, and the map generator builds it into a stage
-(docs/MAP-FORGE.md). A ready map can be played from MAPS, and a
-FAVORITE one sits next to the shipped stages in the stage picker, for bot matches and online; a
-host's pick names the map's bundle, which every client in the match loads.
+(docs/MAP-FORGE.md). A ready map can be played from MAPS, and every room offers its members' ready
+maps next to the shipped stages in the stage picker (VS BOTS too: a room of one), each card with its
+maker's name; the pick names the map's bundle, which every client in the match loads.
 
 ## Development
 

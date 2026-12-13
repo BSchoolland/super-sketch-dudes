@@ -219,6 +219,17 @@ function heardClock(res: Response): void {
 /** Now by the server's clock, ms: what server timestamps (a forge's `stageAt`) are measured against. */
 export const serverNow = (): number => Date.now() + (serverAhead ?? 0);
 
+/** An API call the server refused: `said` is its `{ error }`, written for the player, when it sent one. */
+export class ApiError extends Error {
+  readonly said: string | null;
+  constructor(path: string, readonly status: number, body: string) {
+    super(`${path}: HTTP ${status} ${body.slice(0, 200)}`);
+    // the site's refusals are JSON; a proxy's error page isn't, and says nothing for the player
+    const said: unknown = body.startsWith("{") ? (JSON.parse(body) as { error?: unknown }).error : null;
+    this.said = typeof said === "string" ? said : null;
+  }
+}
+
 /** fetch with the session header; throws on HTTP errors so callers never see a half result. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string> ?? {}), "x-trace-id": sessionTrace() };
@@ -227,7 +238,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${site.base}api${path}`, { ...init, headers });
   heardClock(res);
   if (res.status === 401) { signOut(); throw new Error("signed out"); }
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new ApiError(path, res.status, await res.text());
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
