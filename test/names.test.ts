@@ -10,6 +10,7 @@ import { reputationOf } from "../server/moderation";
 import { attachForge } from "../server/forge";
 import { attachCharacters } from "../server/characters";
 import { attachMapForge } from "../server/map-forge";
+import { loadBounties } from "../server/bounties";
 import { initLibrary, upsertCharacter } from "../server/library";
 import { initEvents } from "../server/events";
 import { GOOGLE_CLIENT_ID, type CommunityCharacter, type NameStanding, type Player } from "../shared/account";
@@ -61,7 +62,9 @@ beforeAll(async () => {
   attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachNameJudging(router, { token: TOKEN, rename: applyName });
   attachCharacters(router, TOKEN, dataDir);
-  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: true, resting: () => false });
+  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
+  // a dev server: anyone makes maps
+  loadBounties(dataDir, { devLogin: true });
   server = http.createServer(a);
   server.listen(0, "127.0.0.1");
   await new Promise<void>((r) => server.once("listening", () => r()));

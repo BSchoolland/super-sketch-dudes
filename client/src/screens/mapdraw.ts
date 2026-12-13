@@ -5,6 +5,8 @@ import { claimWheelZoom, consumeTaps, pointer, wheelScroll } from "../input/poin
 import { sfx } from "../audio/audio";
 import { MapPad, MAP_SIZES, TEXT_SIZES, type Layer, type MapTool } from "../mapforge/pad";
 import { mapForgeApi, refreshForgedMaps, type MapSource } from "../mapforge/api";
+import { refreshBounties } from "../bounties";
+import { drawMapBalance } from "./status";
 import { COLORS } from "./pad";
 import { bg, card, label, saveSettings, settings, title, type Screen, INK } from "./ui";
 import { ColorWheel } from "./colorwheel";
@@ -218,12 +220,16 @@ export class MapDrawScreen implements Screen {
     this.sending = true; this.problem = "";
     const p = this.pad;
     mapForgeApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
-      () => { sfx.menuConfirm(); void refreshForgedMaps(); this.next = this.nav.maps(); },
+      () => { sfx.menuConfirm(); void refreshForgedMaps(); void refreshBounties(); this.next = this.nav.maps(); },
       (error: unknown) => {
         this.sending = false;
         console.error("map submit failed", error);
+        // spent elsewhere meanwhile (another tab)
+        const none = error instanceof ApiError && error.status === 429;
+        if (none) void refreshBounties();
         // a refusal written for the player (a name the filter caught, too long a description) says why
-        this.problem = error instanceof ApiError && error.status < 500 && error.said ? `${error.said[0].toUpperCase()}${error.said.slice(1)}.` : "That didn't send. Try again in a moment.";
+        const said = error instanceof ApiError && error.status < 500 && error.said ? `${error.said[0].toUpperCase()}${error.said.slice(1)}.` : null;
+        this.problem = none ? "No map generations left: bounties earn them." : said ?? "That didn't send. Try again in a moment.";
       },
     );
   }
@@ -274,6 +280,7 @@ export class MapDrawScreen implements Screen {
       if (this.step === "name") {
         card(ctx, VIEW_W / 2 - 560, 130, 1120, 880, INK, false);
         title(ctx, "NAME AND DESCRIBE IT", VIEW_W / 2, 220, 60);
+        drawMapBalance(ctx, VIEW_W / 2 + 400, 200, 40);
         label(ctx, "NAME", VIEW_W / 2 - 480, 285, 26, PENCIL, "left", 800);
         card(ctx, VIEW_W / 2 - 480, 300, 960, 100, INK, document.activeElement === this.name?.el);
         this.name?.place(VIEW_W / 2 - 460, 312, 920, 76, 48);

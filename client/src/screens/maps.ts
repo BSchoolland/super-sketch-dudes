@@ -11,9 +11,16 @@ import { RED } from "./character";
 import { wrapped } from "./text";
 import type { Nav } from "./nav";
 import { ScrollView, type Rect } from "./scroll";
+import { canSendMap, refreshBounties } from "../bounties";
+import { drawMapBalance } from "./status";
+import { BountiesScreen } from "./bounties";
 
 const COLS = 4, W = 400, H = 340, GAP = 40, TOP = 140, BOTTOM = VIEW_H - 180;
 const X0 = (VIEW_W - (COLS * W + (COLS - 1) * GAP)) / 2;
+/** DRAW A MAP, or BOUNTIES in its place. */
+const NEW = { x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110 };
+/** Why there's no DRAW A MAP. */
+const EARN = "Bounties earn map generations";
 /** How often the list is asked again while a map is being made. */
 const POLL_S = 3;
 
@@ -59,7 +66,7 @@ export class MapsScreen implements Screen {
 
   constructor(private nav: Nav) {}
 
-  enter(): void { void refreshForgedMaps(); }
+  enter(): void { void refreshForgedMaps(); void refreshBounties(); }
 
   private get maps(): MapEntry[] { return myForgedMaps.maps ?? []; }
   private get selected(): MapEntry | null { return this.selectedId ? this.maps.find((m) => m.id === this.selectedId) ?? null : null; }
@@ -70,7 +77,8 @@ export class MapsScreen implements Screen {
 
   private gridButtons(): Button[] {
     const b: Button[] = this.maps.map((_, i) => this.scroll.button(`m${i}`, this.cell(i)));
-    b.push({ id: "new", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "DRAW A MAP", size: 44 });
+    // with no map generation to send one, the way to earn one
+    b.push(canSendMap() ? { id: "new", ...NEW, text: "DRAW A MAP", size: 44 } : { id: "bounties", ...NEW, text: "BOUNTIES", size: 44 });
     b.push(small() ? { id: "back", ...backRect(), text: "BACK", size: 40 } : { id: "back", x: 40, y: VIEW_H - 130, w: 240, h: 90, text: "BACK", size: 40 });
     return b;
   }
@@ -82,7 +90,7 @@ export class MapsScreen implements Screen {
     const w = 320;
     if (m.status === "ready") b.push({ id: "play", x: 0, y, w, h: 110, text: "PLAY", size: 44, disabled: this.busy });
     if (m.retryable) b.push({ id: "retry", x: 0, y, w, h: 110, text: "TRY AGAIN", size: 44 });
-    b.push({ id: "copy", x: 0, y, w, h: 110, text: "COPY & EDIT", size: 38, disabled: this.busy });
+    if (canSendMap()) b.push({ id: "copy", x: 0, y, w, h: 110, text: "COPY & EDIT", size: 38, disabled: this.busy });
     b.push({ id: "delete", x: 0, y, w, h: 110, text: armed ? "SURE?" : "DELETE", size: 44 });
     b.push({ id: "back", x: 0, y, w, h: 110, text: "BACK", size: 44 });
     const x0 = (VIEW_W - (b.length * w + (b.length - 1) * gap)) / 2;
@@ -114,6 +122,7 @@ export class MapsScreen implements Screen {
       if (f < this.maps.length) { const c = this.cell(f); this.scroll.reveal(c.y, c.y + H); }
     }
     if (pressed === "new") return this.nav.mapDraw();
+    if (pressed === "bounties") { sfx.menuConfirm(); return new BountiesScreen(() => this.nav.maps()); }
     if (pressed === "back" || m.back) { sfx.menuBack(); return this.nav.title(); }
     if (pressed?.startsWith("m")) {
       const picked = this.maps[Number(pressed.slice(1))];
@@ -195,7 +204,9 @@ export class MapsScreen implements Screen {
     title(ctx, "MAPS", VIEW_W / 2, 100, 72);
     const buttons = this.gridButtons();
     if (!myForgedMaps.maps) label(ctx, "…", VIEW_W / 2, 500, 60, PENCIL);
-    else if (!this.maps.length) label(ctx, "nothing here yet: draw your first map", VIEW_W / 2, 480, 40, PENCIL);
+    else if (!this.maps.length) label(ctx, canSendMap() ? "nothing here yet: draw your first map" : EARN, VIEW_W / 2, 480, 40, PENCIL);
+    else if (!canSendMap() && !this.problem && !myForgedMaps.error) label(ctx, EARN, VIEW_W / 2, NEW.y - 24, grow(26, 12), PENCIL);
+    drawMapBalance(ctx, NEW.x + NEW.w + 30, NEW.y + NEW.h / 2);
     const focus = this.menu.focus;
     this.scroll.draw(ctx, () => this.maps.forEach((m, i) => {
       const c = this.cell(i);

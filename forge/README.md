@@ -9,7 +9,7 @@ forge/
   forge.ts         runForge: a git worktree per job, `claude -p` (claude-opus-5-5) on PROMPT.md, reads back payload.json
   PROMPT.md        the agent's prompt
   cli.ts           runForge on one local drawing, no server
-  tools/           what the agent runs: sheet.ts, check.ts, preview.ts, deploy.ts
+  tools/           what the agent runs: sheet.ts, check.ts, preview.ts, deploy.ts (and the second pass's, below)
   sheet.ts         gpt-image-2.5-sunburst images.edit from the drawing, SHEET-PROMPT.md with the nine cell poses
   img/normalize.py sheet -> nine keyed, scaled, aligned cells + cells.json content boxes
   img/tile.py      the drawing itself as a sheet (sheet.ts --from-drawing)
@@ -38,6 +38,47 @@ forge/
 
 Progress strings (shown to players on the reveal screen) come from the agent's tool calls: "drawing the
 animation", "writing the fighter", "balance testing", "final checks and upload".
+
+## The second pass
+
+As soon as a character is made, the site queues its second pass (`server/polish.ts`, `<data>/polish-jobs.json`): its own
+sounds and a taunt, its gameplay untouched. The character plays meanwhile; its library entry carries `polishing`.
+
+```
+  polish-worker.ts   the loop: claim -> fetch the live bundle -> runPolish -> post the polished version (or failure). POLISH_CONCURRENCY (2) slots
+  polish.ts          runPolish: a worktree, `claude -p` on POLISH-PROMPT.md, the gate again on what it left
+  POLISH-RESUMED.md  the opening when it resumes the character's own first-pass session
+  POLISH-FRESH.md    the opening when it can't: a fresh session briefed from the live bundle
+  POLISH-PROMPT.md   the rest: sounds, the taunt, polish-deploy
+  polish-gate.ts     plays exactly like the live fighter (defs, a frame-for-frame match and every move, the CPU study),
+                     the taunt is a taunt, every declared sound is there and passes
+  sound.ts           fetching, cutting, levelling and describing sounds
+  tools/taunt.ts, tools/sound.ts, tools/polish-deploy.ts   what the agent runs
+```
+
+1. **Claim** `GET /api/forge/polish/next` (forge token): `{ id, fighterId, forgeJobId, attempts, bundleUrl, drawingUrl, name,
+   tagline, description, hint }`, 204 while a character waits in line or the generator rests. The worker downloads the
+   live bundle, its cells and the drawing (public /gen URLs) into `forge/runs/polish/<id>/live/`.
+2. **Mode.** Resumed when this machine still has the first pass: `forge/runs/<forgeJobId>/report.json` names its session and
+   `~/.claude/projects/<the worktree path, dashed>/<session>.jsonl` exists with that cwd; the worktree is recreated at the same
+   path (`../forge-worktrees/<forgeJobId>`) and the session continues as a fork (`--resume … --fork-session`). Claude Code
+   purges sessions after about a month, so a backfill mostly runs fresh: a new session told the name, tagline, description,
+   the player's words and where the fighter, cells and drawing are. The worker logs which, and why. `POLISH_MODE=fresh` on
+   the worker never resumes (a resumed session re-reads the whole first pass each turn: $5.80 against $0.81 fresh in the
+   first test).
+3. **Agent.** The work folder has the live fighter, its cells (with a cells.json rebuilt for them), the drawing and
+   `base/bundle.json`. It draws the taunt with `taunt.ts` (the sheets' image backend, `FORGE_SHEET_BACKEND`), adds a `taunt`
+   move, finds sounds with `sound.ts get/look/cut`, declares them in `sfx/sounds.json`, and runs `polish-deploy.ts`, which
+   writes `polish.json`: `{ source, cells: { taunt }, sounds: { <slot>: { file, on, gain } }, report }`.
+4. **Complete** `POST /api/forge/polish/:id/complete` with it: a new version of the character (its cells and sheet, the taunt
+   cells, `sfx/<slot>.mp3`, the same CPU study), refused if the defs play differently or the character was revised or
+   deleted meanwhile. `…/fail { error }` leaves the character as it was; `…/release { until, retryAt }` hands it back when the
+   agent's account is out of usage (the character loop pauses too); `…/progress { stage }` for the timeline. No answer
+   after POLISH_JOB_MINUTES (shared/config.ts, 20; `POLISH_TIMEOUT_MIN` on the worker) + 2 and it goes back in line once.
+
+Backfill: `POST /api/forge/polish/queue { fighterId, forgeJob?, again? }`, or `npx tsx scripts/polish-queue.ts <id>...`
+(`--unpolished` lists the characters without sounds or a taunt). forge/live/update.sh waits for running second passes, and
+leaves `~/.local/state/sketch-forge/update-waiting` so the worker claims no new one until it has moved.
 
 ## A name
 

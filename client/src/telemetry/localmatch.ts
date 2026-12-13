@@ -18,6 +18,7 @@ export class LocalMatchRecord {
   private readonly event: WideEvent;
   private finished = false;
   private replaySent = false;
+  get trace(): string { return this.event.trace; }
 
   /**
    * `names`: per slot, the person's name, or null for a CPU; `bundles`: per slot, the fighter bundle; `recorder`: the

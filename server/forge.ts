@@ -14,6 +14,7 @@ import type { WideEvent } from "../shared/wide";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
 import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob } from "./budget";
+import { dayOf, heldOf } from "./bounties";
 import { checkForge, initForgeWatch, workerPolled, workerState, workerUnavailable, type Alert } from "./forge-watch";
 import type { ForgeStanding } from "../shared/account";
 import { forgetStrokes, storeStrokes } from "./strokes";
@@ -90,6 +91,19 @@ function restore(): void {
 }
 
 export const jobOf = (id: string): ForgeJob | undefined => jobs.get(id);
+/** The job that made this character, once it's made. */
+export const madeJobOf = (fighterId: string): ForgeJob | undefined => [...jobs.values()].find((j) => j.fighterId === fighterId && j.status === "done");
+
+/** Told of every character the forge finishes (server/polish.ts queues its second pass). */
+const madeListeners: ((job: ForgeJob) => void)[] = [];
+export const onCharacterMade = (fn: (job: ForgeJob) => void): void => void madeListeners.push(fn);
+
+/** Why the generator can't take on a second pass now (characters come first, and nothing runs while it rests), or null. */
+export function busyForPolish(now = Date.now()): string | null {
+  if ([...jobs.values()].some((j) => j.status === "queued")) return "a character is waiting in line";
+  const resting = restingOf(jobs.values(), now, workerState(now));
+  return resting ? `the generator is resting (${resting.kind})` : null;
+}
 export const drawingUrlOf = (fighterId: string): string => `${genBase}/drawings/${fighterId}.png`;
 
 export function charStatusOf(job: ForgeJob): CharStatus {
@@ -180,7 +194,7 @@ export const forgeResting = (now = Date.now()): ForgeStanding["resting"] => rest
 
 /** Where a player stands with the forge budget; `ip` is their address (the per-network cap on guests). */
 export function standingOf(player: Player, ip: string, now = Date.now()): ForgeStanding {
-  return { ...standing(player, ip, [...jobs.values()], now, workerState(now)), gift: giftOf(player.id) };
+  return { ...standing(player, ip, [...jobs.values()], now, workerState(now), heldOf(player.id, now), dayOf(now)), gift: giftOf(player.id) };
 }
 
 /**
@@ -471,6 +485,10 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
       const error = e instanceof Error ? e.message : String(e);
       setStatus(job, "failed", "", error.slice(0, 300));
       res.status(400).json({ error });
+      return;
+    }
+    for (const made of madeListeners) {
+      try { made(job); } catch (e) { console.error(`forge: after ${job.fighterId} was made: ${e instanceof Error ? e.stack : String(e)}`); }
     }
   });
   api.get("/forge/health", (req, res) => { if (!forgeAuth(req, res)) return; res.json({ ok: true, queued: queue.length, jobs: jobs.size }); });

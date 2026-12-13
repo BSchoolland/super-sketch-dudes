@@ -72,7 +72,7 @@ export class UpdateCard {
     label(ctx, `v${r.version}`, X + W - 30, Y + 44, grow(24, 10), PENCIL, "right", 700);
 
     const n = this.lineup.length;
-    if (r.image) drawPicture(ctx, `${site.base}${r.image}`, VIEW_W / 2, (Y + 150 + FLOOR + 50) / 2, W - 260, FLOOR + 50 - (Y + 150));
+    if (r.image) drawPicture(ctx, `${site.base}${r.image}`, VIEW_W / 2, (Y + 180 + FLOOR + 60) / 2, W - 260, FLOOR + 60 - (Y + 180));
     else inkLine(ctx, X + 30, FLOOR, X + W - 30, FLOOR + 3, INK, 2.4);
     if (n && !r.image) {
       const x0 = VIEW_W / 2 - (n * SLOT) / 2;
@@ -84,7 +84,7 @@ export class UpdateCard {
       });
     }
 
-    let y = r.image ? FLOOR + 90 : Y + 410;
+    let y = r.image ? FLOOR + 115 : Y + 410;
     for (const p of r.note) y += wrapped(ctx, p.replace("{made}", this.made === null ? "…" : String(this.made)), VIEW_W / 2, y, W - 200, grow(28, 11), INK, 4, "center", 600) + 12;
 
     const over = hover(GO.x, GO.y, GO.w, GO.h);

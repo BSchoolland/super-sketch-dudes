@@ -16,35 +16,39 @@ import { giftWords } from "../client/src/screens/gift-words";
 const A = Date.parse("2026-12-11T18:00:00Z"), H = 3_600_000;
 const UP = { offline: null, unavailable: null };
 const NOTE = "Dec 10-11 forge outage";
-const b = { ...DEFAULT_BUDGET, perPlayerPerDay: 2 };
+const b = DEFAULT_BUDGET;
 const who = (id: string) => ({ id, name: "Fixture", avatar: null });
 const grants = (id: string, characters: number): Map<string, BonusGrant> => new Map([[id, { characters, fighterIds: [], note: NOTE, grantedAt: "2026-12-11T12:00:00Z" }]]);
-const none = new Set<string>(), noResets = new Map<string, number>();
+const none = new Set<string>();
+const dayAt = (t: number) => ({ start: t - (t % DAY_MS), end: t - (t % DAY_MS) + DAY_MS });
 
 describe("bonus characters", () => {
-  it("are spent only once the day's allowance is, and don't use up the next day's", () => {
+  it("are spent only once the pile is empty, and don't take from the pile", () => {
     const g = grants("dev-a", 3);
     const jobs: BudgetJob[] = [];
+    let held = 2;
+    const st = (t: number) => standing(who("dev-a"), "", jobs, t, UP, held, dayAt(t), b, none, g);
     const send = (t: number): string => {
-      const st = standing(who("dev-a"), "", jobs, t, UP, b, none, noResets, g);
-      const a = admit(st);
+      const a = admit(st(t));
       if ("refused" in a) return "refused";
       jobs.push({ owner: "dev-a", status: "done", createdAt: t, claims: [t], allowance: a.allowance, ipKey: null });
+      if (a.allowance !== "bonus") held--;
       return a.allowance;
     };
-    expect(standing(who("dev-a"), "", jobs, A, UP, b, none, noResets, g)).toMatchObject({ left: 2, bonus: 3, wall: null });
+    expect(st(A)).toMatchObject({ left: 2, bonus: 3, wall: null });
     expect([send(A), send(A + 1)]).toEqual(["player", "player"]);
-    expect(standing(who("dev-a"), "", jobs, A + 2, UP, b, none, noResets, g)).toMatchObject({ left: 0, bonus: 3, wall: null });
+    expect(st(A + 2)).toMatchObject({ left: 0, bonus: 3, wall: null });
     expect([send(A + 2), send(A + 3)]).toEqual(["bonus", "bonus"]);
-    // the next day the day's allowance comes back whole, and is spent first again
-    expect(standing(who("dev-a"), "", jobs, A + DAY_MS + 4, UP, b, none, noResets, g)).toMatchObject({ left: 2, bonus: 1 });
+    // the pile filled again (the next day's gift): it is spent first again
+    held = 2;
+    expect(st(A + DAY_MS + 4)).toMatchObject({ left: 2, bonus: 1 });
     expect([send(A + DAY_MS + 4), send(A + DAY_MS + 5), send(A + DAY_MS + 6), send(A + DAY_MS + 7)]).toEqual(["player", "player", "bonus", "refused"]);
-    expect(standing(who("dev-a"), "", jobs, A + DAY_MS + 8, UP, b, none, noResets, g)).toMatchObject({ left: 0, bonus: 0, wall: "day" });
+    expect(st(A + DAY_MS + 8)).toMatchObject({ left: 0, bonus: 0, wall: "empty" });
   });
 
-  it("work for a guest, after the guest's one", () => {
+  it("work for a guest, once the guest's pile is empty", () => {
     const g = grants("guest-1", 2);
-    const st = standing(who("guest-1"), "", [{ owner: "guest-1", status: "done", createdAt: A, claims: [A], allowance: "guest", ipKey: "k" }], A + H, UP, b, none, noResets, g);
+    const st = standing(who("guest-1"), "", [{ owner: "guest-1", status: "done", createdAt: A, claims: [A], allowance: "guest", ipKey: "k" }], A + H, UP, 0, dayAt(A + H), b, none, g);
     expect(st).toMatchObject({ kind: "guest", left: 0, bonus: 2, wall: null });
     expect(admit(st)).toEqual({ allowance: "bonus" });
   });

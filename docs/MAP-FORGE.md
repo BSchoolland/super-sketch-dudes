@@ -3,10 +3,10 @@
 A map maker draws a map on two layers, writes notes on the second, and submits it. The same two judges that look at
 characters look at it; then a forge agent (Opus, medium effort, a session with full tools like the character forge)
 turns it into a playable stage: the floors traced from the strokes, a stage script for what the map does, and its
-own drawing code for how it looks. It replaces the staff map editor. Every player has MAPS; who may send a new map
-is the server's gate (`map-makers.json`). Each room offers its members' ready maps (ARCHITECTURE.md, "Player-made
-maps"). Map jobs spend the character forge's weekly budget, two forges a claim, and are claimed only while it isn't
-resting (ARCHITECTURE.md, "The forge budget").
+own drawing code for how it looks. It replaces the staff map editor. Sending a map spends one of the player's map
+generations (server/bounties.ts; bounties pay them); staff and a DEV_LOGIN server's players don't need one. Each room
+offers its members' ready maps (ARCHITECTURE.md, "Player-made maps"). Map jobs spend the character forge's weekly
+budget, two forges a claim, and are claimed only while it isn't resting (ARCHITECTURE.md, "The forge budget").
 
 Payload limits are generous on purpose (a map can be big) and say so where they are set.
 
@@ -36,14 +36,15 @@ interface MapStrokes {
 
 ## Client and server
 
-All under `/api`, signed in; the maps are the caller's own (404 otherwise).
+All under `/api`, signed in; a map that isn't the caller's is a 404.
 
 - `GET /map-forge` → `{ maps: MapEntry[] }`, the caller's maps, newest first.
-- `POST /map-forge` `{ name, description, drawing, markup, strokes }` → `{ id }`; 403 `{ error }` past the gate.
+- `POST /map-forge` `{ name, description, drawing, markup, strokes }` → `{ id }`, spending a map generation (429
+  `{ error }` with none).
   `drawing`: data-URL PNG of the drawing layer alone on paper, at pad size. `markup`: data-URL PNG of the markup
   layer (strokes and text) over the drawing at 35% opacity, at pad size: what the judges and the agent look at.
   Name: the usual name filter; `MAP_NAME_MAX` 28.
-- `POST /map-forge/:id/retry` (a failed one, once: `retryable`), `DELETE /map-forge/:id`,
+- `POST /map-forge/:id/retry` (a failed one, once: `retryable` on its entry), `DELETE /map-forge/:id`,
   `GET /map-forge/:id/source` (what it was drawn and written with, for COPY & EDIT), `GET /map-forge/:id/drawing.png`.
 - `GET /map-forge/:id/thumb.webp`: its card picture, 640x400, anyone's for an offerable map (made, not held or
   blocked), and the maker's own for a held one.
@@ -59,6 +60,7 @@ interface MapEntry {
   createdAt: number; updatedAt: number;
   drawingUrl: string;            // owner-only (served through /api, not public)
   bundleUrl: string | null;      // when ready: public <base>map-gen/<id>/<version>/bundle.json
+  retryable: boolean;            // failed through no fault of the maker's, not yet sent back
 }
 ```
 

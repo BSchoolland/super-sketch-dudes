@@ -9,7 +9,8 @@ import { initEvents } from "../server/events";
 import { attachLobby } from "../server/lobby";
 import { initLibrary } from "../server/library";
 import { attachAuth, playerFromSession } from "../server/auth";
-import { attachMapForge } from "../server/map-forge";
+import { attachMapForge, isReadyMap } from "../server/map-forge";
+import { loadBounties } from "../server/bounties";
 import { attachModeration } from "../server/moderation";
 import { MAP_PAD } from "../shared/map-strokes";
 import { rollStage } from "../shared/lobby";
@@ -72,7 +73,8 @@ beforeAll(async () => {
   const app = express(), api = express.Router();
   api.use(express.json({ limit: "8mb" }));
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: true, resting: () => false });
+  loadBounties(dataDir, { devLogin: true });
+  attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
   app.use("/api", api);
   server = http.createServer(app);
   attachLobby(new WebSocketServer({ server, path: "/ws" }), playerFromSession);
@@ -102,6 +104,8 @@ describe("a room's maps", () => {
     const both = await bob.expect("room", (m) => m.maps.length === 3);
     expect(ids(both)).toEqual([a2, a1, b1]);
     expect(both.maps[2].maker).toBe("Rooms Bob");
+    // a match on one is played on a player-made map, for that bounty: its stage is the map's id
+    expect(both.maps.every((m: any) => isReadyMap(m.id))).toBe(true);
 
     // a map deleted while they're in the room leaves the offer at once
     await call("DELETE", `/map-forge/${a1}`, undefined, ann.headers);

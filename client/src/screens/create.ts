@@ -113,7 +113,7 @@ export class CreateScreen implements Screen {
   private padButtons(): Button[] {
     const c = this.col;
     if (this.walled) return [
-      ...(myLibrary.forge?.kind === "staff" && myLibrary.forge.wall === "day" ? [{ id: "reset", x: c.x, y: c.reset, w: c.w, h: 110, text: "RESET (ADMIN)", size: 32 }] : []),
+      ...(myLibrary.forge?.kind === "staff" && myLibrary.forge.wall === "empty" ? [{ id: "reset", x: c.x, y: c.reset, w: c.w, h: 110, text: "REFILL (ADMIN)", size: 32 }] : []),
       { id: "community", x: c.x, y: c.community.y, w: c.w, h: c.community.h, text: "COMMUNITY", size: c.done.size },
       { id: "back", x: c.x, y: c.back.y + (c === TOUCH ? 140 : 0), w: c.w, h: c.back.h, text: "BACK", size: c.back.size },
     ];

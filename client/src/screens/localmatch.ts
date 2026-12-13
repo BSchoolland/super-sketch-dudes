@@ -7,6 +7,7 @@ import { VersusScreen } from "./versus";
 import { LocalMatchRecord, type LocalOrigin } from "../telemetry/localmatch";
 import { account } from "../account";
 import { LocalMatch } from "../match";
+import { reportMatch } from "../bounties";
 
 /** `team`: their side, when the match is a team battle. */
 export interface LocalPlayer { fighter: FighterChoice; source: SlotSource; team?: number }
@@ -25,6 +26,9 @@ export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () =
     const leave = (next: () => Screen) => (): Screen => { record.finish(driver.state, driver.state.ended ? "done" : "quit"); return next(); };
     const v: VersusScreen = new VersusScreen(cfg, driver.sources, leave(exit), leave(make), false, driver);
     v.record = record;
+    // the signed-in player is the first person at the keyboard
+    const you = players.findIndex((p) => !p.source.cpu);
+    if (origin === "play" && you >= 0) v.reportEnd = (st, paid) => reportMatch(record.trace, "local", cfg, you, st, paid);
     return v;
   };
   return new LoadingScreen(players.map((p) => p.fighter.bundleUrl), make, exit, setup.mapBundle ? { stage: setup.stage, bundle: setup.mapBundle } : undefined);

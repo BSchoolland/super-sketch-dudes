@@ -10,6 +10,8 @@ import { settings } from "./ui";
 import type { Nav } from "./nav";
 import type { Screen } from "./ui";
 import { TitleScreen } from "./title";
+import { BountiesScreen } from "./bounties";
+import { forgetBounties } from "../bounties";
 import { SignInScreen } from "./signin";
 import { SettingsScreen } from "./settings";
 import { FeedbackScreen } from "./classtime";
@@ -38,8 +40,9 @@ export function menus(): Nav {
       if (mode === "create") return nav.create();
       if (mode === "library") return nav.library();
       if (mode === "maps") return nav.maps();
+      if (mode === "bounties") return new BountiesScreen(() => nav.title());
       if (mode === "feedback") return new FeedbackScreen(() => nav.title());
-      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetForgedMaps(); return activity ? signInScreen(nav) : nav.guest(); });
+      return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetBounties(); forgetForgedMaps(); return activity ? signInScreen(nav) : nav.guest(); });
     }, (id) => nav.community(id), () => (crazyGames ? new WaitScreen(crazyGamesLogin(), () => nav.title(), (error) => signInScreen(nav, error)) : signInScreen(nav))),
     // inside CrazyGames a lost session goes back to the CrazyGames user, if there is one
     guest: () => new WaitScreen(crazyGames ? crazyGamesPlayer() : guestSignIn(), () => nav.title(), (error) => signInScreen(nav, error)),
