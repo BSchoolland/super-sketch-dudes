@@ -2,76 +2,107 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { boardOf, checkLevels, checkPool, claimWaiting, convertWaiting, countMatch, dayOf, deal, factsOf, heldOf, levelOf, loadBounties, moveBounties, refillDrawings, spendDrawing } from "../server/bounties";
-import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, DAILY_GIFT, DRAWING_CAP, LEVELS, XP_PER_DRAWING } from "../server/progression";
-import { progressOf, type MatchFacts, type MatchReport } from "../shared/bounties";
+import { boardOf, checkLevels, checkPool, claimWaiting, convertWaiting, countMatch, countSave, dayOf, deal, factsOf, heldOf, levelOf, loadBounties, mapsHeldOf, moveBounties, refillDrawings, spendDrawing, spendMap } from "../server/bounties";
+import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, DAILY_GIFT, DRAWING_CAP, LEVELS, MAP_CAP, XP_PER_DRAWING, XP_PER_MAP } from "../server/progression";
+import { progressOf, type BountyDef, type BountyGoal, type MatchFacts, type MatchReport } from "../shared/bounties";
 
-const facts = (over: Partial<MatchFacts> = {}): MatchFacts => ({ won: true, kos: 2, online: false, cpu: true, using: "house", againstCommunity: false, ...over });
+const facts = (over: Partial<MatchFacts> = {}): MatchFacts => ({ won: true, kos: 2, using: "house", community: false, fighters: 2, stage: "proving", playerMap: false, ...over });
+const sum = (d: BountyDef[], k: "draws" | "maps") => d.reduce((n, b) => n + (b.reward[k] ?? 0), 0);
 
 describe("the pool and the levels in server/progression.ts", () => {
-  it("can be dealt, and every deal pays within the range", () => {
+  it("can be dealt, and every deal pays within both ranges: map generations on 1 or 2, most days 1", () => {
     expect(() => checkPool(BOUNTY_POOL, BOUNTY_RULES)).not.toThrow();
     expect(() => checkLevels(LEVELS, AFTER_LAST)).not.toThrow();
     let seed = 1;
     const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 200; i++) {
-      const d = deal(BOUNTY_POOL, BOUNTY_RULES, random);
-      const draws = d.reduce((n, b) => n + (b.reward.draws ?? 0), 0);
-      expect(draws).toBeGreaterThanOrEqual(BOUNTY_RULES.drawRange[0]);
-      expect(draws).toBeLessThanOrEqual(BOUNTY_RULES.drawRange[1]);
+    const mapDays = [0, 0, 0];
+    for (let i = 0; i < 2000; i++) {
+      const d = deal(BOUNTY_POOL, BOUNTY_RULES, random, { map: i % 2 === 0 });
+      expect(sum(d, "draws")).toBeGreaterThanOrEqual(BOUNTY_RULES.drawRange[0]);
+      expect(sum(d, "draws")).toBeLessThanOrEqual(BOUNTY_RULES.drawRange[1]);
+      mapDays[sum(d, "maps")]++;
       expect(new Set(d.map((b) => b.id)).size).toBe(d.length);
+      // a bounty that needs a map of your own is dealt only to someone with one
+      if (i % 2) expect(d.some((b) => b.needs)).toBe(false);
     }
+    expect(mapDays[0]).toBe(0);
+    expect(mapDays[1]).toBeGreaterThan(mapDays[2] * 3);
+    expect(mapDays[2]).toBeGreaterThan(0);
+  });
+  it("pays map generations from bounties alone: no level does", () => {
+    expect([...LEVELS.map((l) => l.reward), AFTER_LAST.reward].some((r) => "maps" in r)).toBe(false);
+    expect(() => checkLevels([{ xp: 50, reward: { maps: 1 } }], AFTER_LAST)).toThrow(/only bounties/);
   });
   it("refuses a pool that can't be dealt", () => {
     expect(() => checkPool(BOUNTY_POOL.filter((b) => b.tier !== "hard"), BOUNTY_RULES)).toThrow(/hard/);
     expect(() => checkPool([...BOUNTY_POOL, BOUNTY_POOL[0]], BOUNTY_RULES)).toThrow(/twice/);
-    expect(() => checkPool(BOUNTY_POOL, { ...BOUNTY_RULES, drawRange: [90, 99] })).toThrow(/drawRange/);
+    expect(() => checkPool(BOUNTY_POOL, { ...BOUNTY_RULES, drawRange: [90, 99] })).toThrow(/characters/);
+    expect(() => checkPool(BOUNTY_POOL.map(({ reward: { maps: _, ...reward }, ...b }) => ({ ...b, reward })), BOUNTY_RULES)).toThrow(/map generations/);
     expect(() => checkLevels([{ xp: 50, reward: { draws: 1 } }, { xp: 40, reward: { draws: 1 } }], AFTER_LAST)).toThrow(/level 3/);
   });
 });
 
 describe("a goal", () => {
-  it("counts only the matches it asks about", () => {
-    expect(progressOf({ count: 3, of: "win", where: "online" }, facts())).toBe(0);
-    expect(progressOf({ count: 3, of: "win", where: "online" }, facts({ online: true }))).toBe(1);
-    expect(progressOf({ count: 3, of: "ko" }, facts({ kos: 4 }))).toBe(4);
-    expect(progressOf({ count: 1, of: "play", using: "own" }, facts({ using: "community" }))).toBe(0);
-    expect(progressOf({ count: 1, of: "win", against: "community" }, facts({ againstCommunity: true, won: false }))).toBe(0);
+  const match = (over: Partial<MatchFacts> = {}) => ({ kind: "match" as const, facts: facts(over) });
+  const by = (goal: BountyGoal, e: Parameters<typeof progressOf>[1], seen?: string[]) => progressOf(goal, e, seen).by;
+  it("counts only the battles it asks about, whatever kind they were", () => {
+    expect(by({ count: 3, of: "play" }, match())).toBe(1);
+    expect(by({ count: 3, of: "ko" }, match({ kos: 4 }))).toBe(4);
+    expect(by({ count: 3, of: "win" }, match({ won: false }))).toBe(0);
+    expect(by({ count: 1, of: "play", using: "own" }, match({ using: "community" }))).toBe(0);
+    expect(by({ count: 1, of: "play", using: "own" }, match({ using: "own" }))).toBe(1);
+    expect(by({ count: 1, of: "play", featuring: "community" }, match())).toBe(0);
+    expect(by({ count: 1, of: "play", featuring: "community" }, match({ community: true }))).toBe(1);
+    expect(by({ count: 1, of: "play", fighters: 4 }, match({ fighters: 3 }))).toBe(0);
+    expect(by({ count: 1, of: "play", fighters: 4 }, match({ fighters: 4 }))).toBe(1);
+    expect(by({ count: 1, of: "play", on: "player-map" }, match())).toBe(0);
+    expect(by({ count: 1, of: "play", on: "player-map" }, match({ playerMap: true }))).toBe(1);
+  });
+  it("counts different stages, and different saved characters, once each", () => {
+    expect(progressOf({ count: 2, of: "stages" }, match({ stage: "moon" }))).toEqual({ by: 1, saw: "moon" });
+    expect(by({ count: 2, of: "stages" }, match({ stage: "moon" }), ["moon"])).toBe(0);
+    expect(progressOf({ count: 1, of: "save" }, { kind: "save", character: "gen-a" })).toEqual({ by: 1, saw: "gen-a" });
+    expect(by({ count: 1, of: "save" }, { kind: "save", character: "gen-a" }, ["gen-a"])).toBe(0);
+    expect(by({ count: 1, of: "save" }, match())).toBe(0);
+    expect(by({ count: 1, of: "play" }, { kind: "save", character: "gen-a" })).toBe(0);
   });
 });
 
 describe("a reported match", () => {
   const report = (over: Partial<MatchReport> = {}): MatchReport => ({
-    trace: "l-x", kind: "online", slot: 0, winner: 0, teams: false, frames: 3600,
+    trace: "l-x", kind: "online", slot: 0, winner: 0, teams: false, frames: 3600, stage: "fmap-0123456789",
     slots: [{ fighter: "mine", cpu: false, team: null, kos: 2 }, { fighter: "theirs", cpu: false, team: null, kos: 0 }, { fighter: "rocket", cpu: true, team: null, kos: 1 }], ...over,
   });
   const owners = (f: string) => (f === "mine" ? "p1" : f === "theirs" ? "p2" : null);
-  it("is read from the player's side", () => {
-    expect(factsOf("p1", report(), owners)).toEqual({ won: true, kos: 2, online: true, cpu: true, using: "own", againstCommunity: true });
-    expect(factsOf("p1", report({ kind: "local" }), owners)).toMatchObject({ online: false });
-    expect(factsOf("p1", report({ winner: 1 }), owners)).toMatchObject({ won: false });
+  const maps = (stage: string) => stage === "fmap-0123456789";
+  it("is read from the player's side, the same whatever kind of battle", () => {
+    expect(factsOf("p1", report(), owners, maps)).toEqual({ won: true, kos: 2, using: "own", community: true, fighters: 3, stage: "fmap-0123456789", playerMap: true });
+    expect(factsOf("p1", report({ kind: "local" }), owners, maps)).toEqual(factsOf("p1", report(), owners, maps));
+    expect(factsOf("p1", report({ winner: 1 }), owners, maps)).toMatchObject({ won: false });
+    expect(factsOf("p2", report({ slot: 1 }), owners, maps)).toMatchObject({ using: "own", community: true });
+    expect(factsOf("p1", report({ stage: "moon", slots: [{ fighter: "mine", cpu: false, team: null, kos: 0 }, { fighter: "mine", cpu: true, team: null, kos: 0 }] }), owners, maps)).toMatchObject({ community: false, fighters: 1, playerMap: false });
   });
   it("counts a team's win for everyone on it", () => {
     const teams = report({ teams: true, winner: 1, slots: [{ fighter: "mine", cpu: false, team: 1, kos: 0 }, { fighter: "rocket", cpu: true, team: 1, kos: 2 }, { fighter: "theirs", cpu: false, team: 0, kos: 1 }] });
-    expect(factsOf("p1", teams, owners)).toMatchObject({ won: true, againstCommunity: true, cpu: false });
+    expect(factsOf("p1", teams, owners, maps)).toMatchObject({ won: true, community: true });
   });
   it("doesn't count a CPU's slot, a match too short, or one with nobody to fight", () => {
-    expect(factsOf("p1", report({ slot: 2 }), owners)).toMatch(/slot/);
-    expect(factsOf("p1", report({ frames: 100 }), owners)).toMatch(/short/);
-    expect(factsOf("p1", report({ teams: true, slots: [{ fighter: "mine", cpu: false, team: 0, kos: 0 }, { fighter: "rocket", cpu: true, team: 0, kos: 0 }] }), owners)).toMatch(/nobody/);
+    expect(factsOf("p1", report({ slot: 2 }), owners, maps)).toMatch(/slot/);
+    expect(factsOf("p1", report({ frames: 100 }), owners, maps)).toMatch(/short/);
+    expect(factsOf("p1", report({ teams: true, slots: [{ fighter: "mine", cpu: false, team: 0, kos: 0 }, { fighter: "rocket", cpu: true, team: 0, kos: 0 }] }), owners, maps)).toMatch(/nobody/);
   });
 });
 
 describe("a player's drawings, bounties and levels", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-"));
-  loadBounties(dir);
+  loadBounties(dir, { devLogin: false });
   const noon = Date.parse("2026-12-06T18:00:00Z"), tomorrow = noon + 86_400_000;
-  const big = facts({ kos: 30, online: true, using: "own", againstCommunity: true });
+  const big = facts({ kos: 30, using: "own", community: true, fighters: 4 });
   const logged = (player: string) => fs.readFileSync(path.join(dir, "bounties.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.player === player);
 
   it("gives the day's drawings and deals the bounties at the first look of the day, once", () => {
     const first = boardOf("p-a", noon);
-    expect(first).toMatchObject({ held: DAILY_GIFT.player, cap: DRAWING_CAP, gift: DAILY_GIFT.player, waiting: [] });
+    expect(first).toMatchObject({ held: DAILY_GIFT.player, cap: DRAWING_CAP, gift: DAILY_GIFT.player, maps: 0, mapCap: MAP_CAP, mapsUnlimited: false, waiting: [] });
     expect(first.cards).toHaveLength(6);
     const later = boardOf("p-a", noon + 3_600_000);
     expect(later.cards.map((c) => c.id)).toEqual(first.cards.map((c) => c.id));
@@ -110,13 +141,13 @@ describe("a player's drawings, bounties and levels", () => {
     expect(heldOf("p-c", noon)).toBe(DRAWING_CAP);
     const xp = boardOf("p-c", noon).level.xp;
     expect(convertWaiting("p-c", second.id, noon)).toBeNull();
-    expect(boardOf("p-c", noon).level.xp).toBeGreaterThanOrEqual(xp + second.draws * XP_PER_DRAWING);
+    expect(boardOf("p-c", noon).level.xp).toBeGreaterThanOrEqual(xp + second.draws * XP_PER_DRAWING + second.maps * XP_PER_MAP);
     expect(boardOf("p-c", noon).waiting.find((w) => w.id === second.id)).toBeUndefined();
     // what's still waiting at midnight turns into XP by itself, and a full pile gets tomorrow's gift as waiting too
     const left = boardOf("p-c", noon);
     const next = boardOf("p-c", tomorrow);
-    expect(next.level.xp).toBeGreaterThanOrEqual(left.level.xp + left.waiting.reduce((n, w) => n + w.draws, 0) * XP_PER_DRAWING);
-    expect(next.waiting).toContainEqual(expect.objectContaining({ from: "Showed up today", draws: DAILY_GIFT.player }));
+    expect(next.level.xp).toBeGreaterThanOrEqual(left.level.xp + left.waiting.reduce((n, w) => n + w.draws * XP_PER_DRAWING + w.maps * XP_PER_MAP, 0));
+    expect(next.waiting).toContainEqual(expect.objectContaining({ from: "Showed up today", draws: DAILY_GIFT.player, maps: 0 }));
     expect(next.held).toBe(DRAWING_CAP);
     expect(logged("p-c").filter((l) => l.what === "converted").some((l) => l.auto)).toBe(true);
   });
@@ -129,6 +160,89 @@ describe("a player's drawings, bounties and levels", () => {
     // the guest's XP can reach the account a level, which pays drawings too
     expect(boardOf("p-d", noon).held).toBeGreaterThanOrEqual(before.held + g.held);
     expect(boardOf("p-d", noon).level.xp).toBeGreaterThanOrEqual(before.level.xp + g.level.xp);
+  });
+
+  it("pays map generations from bounties, holds at most MAP_CAP, and the rest waits like drawings", () => {
+    // a day whose deal pays maps on every finished bounty: easy to finish, and past the cap
+    const p = "p-maps";
+    expect(mapsHeldOf(p, noon)).toBe(0);
+    let maps = 0;
+    for (let i = 0; i < 30 && maps < MAP_CAP + 1; i++) {
+      const pay = countMatch(p, `m-${i}`, facts({ kos: 30, using: "own", community: true, fighters: 4, stage: `s${i}` }), noon);
+      if (typeof pay === "string") throw new Error(pay);
+      maps += pay.maps + pay.waiting.maps;
+      expect(pay.maps + pay.waiting.maps).toBe(pay.bounties.reduce((n, b) => n + (b.reward.maps ?? 0), 0));
+    }
+    const dealt = boardOf(p, noon).cards.filter((c) => c.done).reduce((n, c) => n + (c.reward.maps ?? 0), 0);
+    expect(maps).toBe(dealt);
+    expect(dealt).toBeGreaterThanOrEqual(BOUNTY_RULES.mapRange[0]);
+    expect(dealt).toBeLessThanOrEqual(BOUNTY_RULES.mapRange[1]);
+    expect(spendMap(p, noon)).toBe(true);
+    expect(mapsHeldOf(p, noon)).toBe(dealt - 1);
+    expect(spendMap(p, noon)).toBe(dealt > 1);
+    expect(spendMap(p, noon)).toBe(false);
+    expect(mapsHeldOf(p, noon)).toBe(0);
+  });
+
+  it("past MAP_CAP, a map generation waits: CLAIM once there's room, or XP", () => {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-cap-"));
+    const day = dayOf(noon).key;
+    const card = (id: string) => ({ id, progress: 0, done: false });
+    fs.writeFileSync(path.join(dir2, "bounties.json"), JSON.stringify({ "p-full": { day, cards: [card("stages-4"), card("own-win-3"), card("play-3")], held: 0, maps: MAP_CAP, waiting: [], xp: 0, matches: [], seq: 0 } }));
+    loadBounties(dir2, { devLogin: false });
+    let pay;
+    for (let i = 0; i < 4; i++) pay = countMatch("p-full", `m-${i}`, facts({ using: "own", stage: `stage-${i}` }), noon);
+    if (typeof pay !== "object" || !pay) throw new Error(String(pay));
+    const b = boardOf("p-full", noon);
+    expect(b.maps).toBe(MAP_CAP);
+    const waiting = b.waiting.filter((w) => w.maps);
+    expect(waiting.map((w) => [w.from, w.maps])).toEqual([["Win 3 battles with a character you drew", 1], ["Battle on 4 different stages", 1]]);
+    expect(claimWaiting("p-full", waiting[0].id, noon)).toMatch(/map generations/);
+    spendMap("p-full", noon);
+    expect(claimWaiting("p-full", waiting[0].id, noon)).toBeNull();
+    expect(boardOf("p-full", noon).maps).toBe(MAP_CAP);
+    const xp = boardOf("p-full", noon).level.xp;
+    expect(convertWaiting("p-full", waiting[1].id, noon)).toBeNull();
+    expect(boardOf("p-full", noon).level.xp).toBeGreaterThanOrEqual(xp + XP_PER_MAP);
+    loadBounties(dir, { devLogin: false });
+  });
+
+  it("counts a saved character toward a save bounty, once per character", () => {
+    const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-save-"));
+    fs.writeFileSync(path.join(dir3, "bounties.json"), JSON.stringify({ "p-s": { day: dayOf(noon).key, cards: [{ id: "save-1", progress: 0, done: false }, { id: "stages-2", progress: 0, done: false }], held: 0, maps: 0, waiting: [], xp: 0, matches: [], seq: 0 } }));
+    loadBounties(dir3, { devLogin: false });
+    expect(countSave("p-s", "gen-a", noon).bounties.map((b) => b.id)).toEqual(["save-1"]);
+    expect(heldOf("p-s", noon)).toBe(1);
+    countMatch("p-s", "m-1", facts({ stage: "moon" }), noon);
+    countMatch("p-s", "m-2", facts({ stage: "moon" }), noon);
+    expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-2")).toMatchObject({ progress: 1, done: false });
+    countMatch("p-s", "m-3", facts({ stage: "snow" }), noon);
+    expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-2")).toMatchObject({ progress: 2, done: true });
+    loadBounties(dir, { devLogin: false });
+  });
+
+  it("takes a guest's map generations along when they sign in", () => {
+    const dir4 = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-move-"));
+    const day = dayOf(noon).key;
+    fs.writeFileSync(path.join(dir4, "bounties.json"), JSON.stringify({
+      "guest-m": { day, cards: [], held: 1, maps: 2, waiting: [{ id: "w1", from: "Battle on 4 different stages", draws: 0, maps: 1 }], xp: 40, matches: [], seq: 1 },
+      "p-m": { day, cards: [], held: 3, maps: 2, waiting: [], xp: 0, matches: [], seq: 0 },
+    }));
+    loadBounties(dir4, { devLogin: false });
+    moveBounties("guest-m", "p-m", noon);
+    const b = boardOf("p-m", noon);
+    expect(b).toMatchObject({ held: 4, maps: MAP_CAP });
+    expect(b.waiting.map((w) => [w.from, w.draws, w.maps])).toEqual([["Battle on 4 different stages", 0, 1], ["What you had as a guest", 0, 1]]);
+    expect(b.level.xp).toBe(40);
+    loadBounties(dir, { devLogin: false });
+  });
+
+  it("reads a board kept before map generations", () => {
+    const dir5 = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-old-"));
+    fs.writeFileSync(path.join(dir5, "bounties.json"), JSON.stringify({ "p-old": { day: dayOf(noon).key, cards: [], held: 15, waiting: [{ id: "w1", from: "Level 4", draws: 2 }], xp: 400, matches: [], seq: 1 } }));
+    loadBounties(dir5, { devLogin: false });
+    expect(boardOf("p-old", noon)).toMatchObject({ held: 15, maps: 0, waiting: [{ id: "w1", draws: 2, maps: 0 }] });
+    loadBounties(dir, { devLogin: false });
   });
 
   it("climbs levels past the table at a steady step", () => {

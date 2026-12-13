@@ -9,6 +9,7 @@ import { attachAuth } from "../server/auth";
 import { initLibrary, upsertCharacter } from "../server/library";
 import { initEvents } from "../server/events";
 import { attachMapForge } from "../server/map-forge";
+import { loadBounties } from "../server/bounties";
 import { attachCharacters } from "../server/characters";
 import { crazyGamesPlayerId, verifyCrazyGamesToken, type Jwk } from "../server/crazygames";
 import { isCrazyGames, isGuest, type LibraryEntry, type Player } from "../shared/account";
@@ -35,7 +36,9 @@ async function gameServer(gameId: string | null, jwks = fake.jwks): Promise<Game
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks, gameId } });
-  attachMapForge(api, { token: "t0k", dataDir, genBase: "/map-gen", devLogin: true });
+  attachMapForge(api, { token: "t0k", dataDir, genBase: "/map-gen" });
+  // a dev server: anyone makes maps
+  loadBounties(dataDir, { devLogin: true });
   attachCharacters(api, "t0k", dataDir);
   app.use("/api", api);
   const server = app.listen(0, "127.0.0.1");

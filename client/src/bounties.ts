@@ -29,7 +29,7 @@ export function forgetBounties(): void {
 export function reportMatch(trace: string, kind: MatchReport["kind"], cfg: MatchConfig, slot: number, state: State, paid: (p: Payout) => void): void {
   if (!account.session) return;
   const report: MatchReport = {
-    trace, kind, slot, winner: state.winner, teams: !!state.rules.teams, frames: state.frame,
+    trace, kind, slot, winner: state.winner, teams: !!state.rules.teams, frames: state.frame, stage: cfg.stage,
     slots: cfg.players.map((p, i) => ({ fighter: p.fighter, cpu: !!p.cpu, team: p.team ?? null, kos: state.fighters[i]?.kos ?? 0 })),
   };
   api<{ payout: Payout | null; skipped: string | null; board: BountyBoard }>("/bounties/match", { method: "POST", body: JSON.stringify(report) }).then(

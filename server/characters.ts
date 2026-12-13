@@ -8,7 +8,7 @@ import type { LibraryEntry } from "../shared/account";
 import { drawingUrlOf, enqueueJob, entryOf, jobOf, newFighterId, retryJob, reviseCharacter, standingOf, storeCharacter } from "./forge";
 import { admit, staffIds } from "./budget";
 import { closeGift, giftOf } from "./bonus";
-import { refillDrawings, spendDrawing } from "./bounties";
+import { countSave, refillDrawings, spendDrawing } from "./bounties";
 import { clientIp } from "./school";
 import { favoritesOf, setFavorite, isListed, communityCharacters, rankedCommunity, bestIds, lookOf, saveCount, setBest, setLooks, dummyEntry, everyCharacter, findCharacter, libraryOf, removeCharacter, saveCharacter, savedOf, setDummy, setPublic, setStarters, starterEntries, starterIds, setHeld, takeDown, unsaveCharacter, upsertCharacter } from "./library";
 import { HOUSE_ROSTER } from "../shared/house";
@@ -30,7 +30,7 @@ export function attachCharacters(api: express.Router, forgeToken = "", dataDir =
     const listed = communityCharacters().find((c) => c.entry.id === id);
     if (!listed) return res.status(404).json({ error: "no such public character" });
     if (listed.entry.owner === player.id) return res.status(400).json({ error: "that one's yours" });
-    saveCharacter(player.id, id);
+    if (saveCharacter(player.id, id)) countSave(player.id, id);
     res.json({ saved: true });
   });
   api.delete("/library/saved/:id", (req, res) => {
