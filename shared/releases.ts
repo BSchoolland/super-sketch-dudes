@@ -1,5 +1,6 @@
-/** What a release adds that's worth a NEW sticker: the title's CHARACTERS button and the COMMUNITY tab inside it. */
-export type Fresh = "characters" | "community";
+/** What a release adds that's worth a NEW sticker: a title button (CHARACTERS, BOUNTIES, MAPS) or CHARACTERS' COMMUNITY tab. */
+export const FRESH = ["characters", "community", "bounties", "maps"] as const;
+export type Fresh = (typeof FRESH)[number];
 
 /** A version that shows returning players a card the first time they play it. */
 export interface Release {
@@ -34,7 +35,7 @@ export const RELEASES: Release[] = [
       "You can draw your own maps now too, and when you battle with friends, everyone's maps are in the stage picker.",
       "Bounties give out new characters and maps every day for playing the game. Maps only come from bounties, so get battling!",
     ],
-    fresh: [],
+    fresh: ["bounties", "maps"],
     image: "news/0.3.0.jpg",
   },
 ];

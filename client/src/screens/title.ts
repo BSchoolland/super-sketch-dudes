@@ -186,6 +186,7 @@ export class TitleScreen implements Screen {
   private pick(mode: Mode): Screen {
     sfx.menuConfirm();
     if (mode === "library") seeNews("characters");
+    if (mode === "bounties" || mode === "maps") seeNews(mode);
     return this.onPick(mode);
   }
   update(dt: number, m: MenuInput): Screen | null {
@@ -228,7 +229,8 @@ export class TitleScreen implements Screen {
       // the forge's word on the card itself, not only under it when it's picked: resting, or none left
       const st = myLibrary.forge;
       if (it.id === "create" && st && (st.wall || st.resting)) label(ctx, st.resting ? restWords(st.resting).tag : "none left", x + w - 14, y + h - 12, grow(20, 10), PENCIL, "right");
-      if (it.id === "library" && isNew("characters")) drawNewSticker(ctx, x + w - 20, y + 8);
+      const fresh = it.id === "library" ? "characters" : it.id === "bounties" || it.id === "maps" ? it.id : null;
+      if (fresh && isNew(fresh)) drawNewSticker(ctx, x + w - 20, y + 8);
       const bb = myBounties.board;
       if (it.id === "bounties" && bb) {
         label(ctx, `LV ${bb.level.level}`, x + 16, y + h - 12, grow(20, 10), PENCIL, "left", 800);

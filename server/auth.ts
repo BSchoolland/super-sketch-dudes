@@ -5,6 +5,7 @@ import type express from "express";
 import { DISCORD_APP_ID, GOOGLE_CLIENT_ID, SESSION_HEADER, isCrazyGames, isGuest, type LastPlayed, type NameStanding, type News, type Player } from "../shared/account";
 import type { WideEvent } from "../shared/wide";
 import { markPlayed, nameOf, renamePlayer, seeNews } from "./library";
+import { FRESH } from "../shared/releases";
 import { adoptGuest, newGuest } from "./guests";
 import { clientIp } from "./school";
 import { randomName, typedName } from "./names";
@@ -310,8 +311,8 @@ export function attachAuth(api: express.Router, opts: AuthOptions): void {
   api.post("/me/news/:what", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
-    const what = req.params.what;
-    if (what !== "characters" && what !== "community") return res.status(400).json({ error: `no such news: ${what}` });
+    const what = FRESH.find((f) => f === req.params.what);
+    if (!what) return res.status(400).json({ error: `no such news: ${req.params.what}` });
     res.json({ news: seeNews(player.id, what) });
   });
 

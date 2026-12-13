@@ -61,7 +61,7 @@ describe("news", () => {
   it("a returning player on an older version gets NEW stickers, kept on later visits until opened", async () => {
     const first = await signIn("Old");
     expect(first.lastPlayed?.version).toBe("0.1.2");
-    expect(first.news).toMatchObject({ fresh: ["characters", "community"], seen: [] });
+    expect(first.news).toMatchObject({ fresh: ["characters", "community", "bounties", "maps"], seen: [] });
     const H = { "x-session": first.session };
     expect((await json<{ news: News }>("/me/news/community", { method: "POST", headers: H })).news.seen).toEqual(["community"]);
     const again = await json<SignedIn>("/me/played", { method: "POST", headers: H });
@@ -76,7 +76,7 @@ describe("news", () => {
   });
   it("rejects news that doesn't exist", async () => {
     const H = { "x-session": (await signIn("Old")).session };
-    expect(await json("/me/news/maps", { method: "POST", headers: H })).toEqual({ error: "no such news: maps" });
+    expect(await json("/me/news/swords", { method: "POST", headers: H })).toEqual({ error: "no such news: swords" });
   });
 });
 
