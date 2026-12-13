@@ -37,6 +37,11 @@ export function sheetPrompt(): string {
 export async function drawSheet(drawingPath: string, outPath: string, note = ""): Promise<SheetResult> {
   const prompt = note ? `${sheetPrompt()}\n\nAbout this particular drawing: ${note}` : sheetPrompt();
   fs.writeFileSync(path.join(path.dirname(outPath), "sheet-prompt.txt"), prompt);
+  return drawFromDrawing(drawingPath, outPath, prompt);
+}
+
+/** One image edited from the drawing by `prompt`, through the backend the sheets use (FORGE_SHEET_BACKEND). */
+export async function drawFromDrawing(drawingPath: string, outPath: string, prompt: string): Promise<SheetResult> {
   const backend = process.env.FORGE_SHEET_BACKEND ?? "api";
   if (backend === "api") return drawSheetApi(drawingPath, outPath, prompt);
   if (backend !== "codex") throw new Error(`FORGE_SHEET_BACKEND must be api or codex, not ${backend}`);

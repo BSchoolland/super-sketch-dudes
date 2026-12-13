@@ -11,7 +11,7 @@ import { sourceProblem } from "./source";
  * from the client or the server.
  */
 export type EventLevel = "info" | "warn" | "error";
-export type EventKind = "session" | "match" | "localmatch" | "draw" | "request" | "connection" | "room" | "forge" | "process";
+export type EventKind = "session" | "match" | "localmatch" | "draw" | "request" | "connection" | "room" | "forge" | "polish" | "process";
 export const CLIENT_KINDS: readonly EventKind[] = ["session", "match", "localmatch", "draw"];
 const LEVEL_RANK: Record<EventLevel, number> = { info: 0, warn: 1, error: 2 };
 

@@ -1,5 +1,5 @@
-// The forge worker: polls the site for forge jobs, runs the forge, posts the fighter back; and for names players
-// asked for, which its judges decide.
+// The forge worker: polls the site for forge jobs, runs the forge, posts the fighter back; for names players asked
+// for, which its judges decide; for maps; and for made characters' second passes (their sounds and taunt).
 // Usage: npx tsx forge/worker.ts   (SITE, FORGE_TOKEN, OPENAI_API_KEY from the env, forge/.env or ~/.config/sketch-forge/env)
 import { reach } from "./reach";
 import fs from "node:fs";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadForgeEnv } from "./env";
 import { pollMaps } from "./map-worker";
+import { pollPolish } from "./polish-worker";
 import { abandonForge, prepareForge, runForge, stopSheet, type JobSpec, type PreparedForge } from "./forge";
 import { ClaimPause, endUnmade } from "./claim-pause";
 import { moderate, moderateName, ModerationUnavailable } from "./moderate";
@@ -153,9 +154,10 @@ async function pollNames(): Promise<void> {
 
 let running = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-log("forge", `polling ${SITE} with ${CONCURRENCY} slots, and for names and maps`);
+log("forge", `polling ${SITE} with ${CONCURRENCY} slots, and for names, maps and second passes`);
 void pollNames();
 void pollMaps({ api, post, log, runs: RUNS });
+void pollPolish({ site: SITE, api, post, log, runs: RUNS, pause });
 for (;;) {
   if (running >= CONCURRENCY || !pause.open(Date.now())) { await sleep(500); continue; }
   let job: Claimed | null = null;
