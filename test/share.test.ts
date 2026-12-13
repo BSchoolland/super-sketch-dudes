@@ -89,7 +89,8 @@ describe("a character's page", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-cache");
       const html = await res.text();
-      expect(html).toContain(`<title>&#60;b&#62;&#34;ANN&#34; &#38; CO&#60;/b&#62; · Super Sketch Dudes</title>`);
+      expect(html).toContain(`<title>&#60;b&#62;&#34;ANN&#34; &#38; CO&#60;/b&#62; drawing · Super Sketch Dudes</title>`);
+      expect(html).toContain(`<meta property="og:title" content="&#60;b&#62;&#34;ANN&#34; &#38; CO&#60;/b&#62; · Super Sketch Dudes" />`);
       expect(html).toContain(`<meta property="og:description" content="gen-ann-ok hits hard" />`);
       expect(html).toContain(`<link rel="canonical" href="https://supersketchdudes.com/c/gen-ann-ok" />`);
       expect(html).toMatch(/<meta property="og:image" content="https:\/\/supersketchdudes.com\/c\/gen-ann-ok\/card.png\?v=[0-9a-f]{10}" \/>/);
@@ -145,7 +146,7 @@ describe("a character's page", () => {
     expect(before).toHaveLength(0);
     expect(first).toHaveLength(1);
     upsertCharacter({ ...findCharacter("gen-ann-later")!, name: "RENAMED" });
-    expect(await (await get("/c/gen-ann-later")).text()).toContain("<title>RENAMED · Super Sketch Dudes</title>");
+    expect(await (await get("/c/gen-ann-later")).text()).toContain("<title>RENAMED drawing · Super Sketch Dudes</title>");
     expect((await get("/c/gen-ann-later/card.png")).status).toBe(200);
     const second = fs.readdirSync(path.join(dataDir, "cards")).filter((f) => f.startsWith("gen-ann-later-"));
     expect(second).toHaveLength(1);
