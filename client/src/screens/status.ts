@@ -126,7 +126,7 @@ export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: num
   const done = `${b.cards.filter((c) => c.done).length}/${b.cards.length}`;
   const itemW = items.map((it) => icon + 10 + measure(it.text, size));
   const word = measure("BOUNTIES", head, 700) + 12 + measure(done, note, 800);
-  const w = pad + itemW.reduce((a, n) => a + n + pad, 0) + pad * 0.6 + word + pad;
+  const w = pad + itemW.reduce((a, n) => a + n + pad, 0) + pad * 0.5 + word + pad;
   const box = { x: right - w, y: cy - h / 2, w, h };
   const over = hover(box.x, box.y, box.w, box.h);
   card(ctx, box.x, box.y, box.w, box.h, "", selected || over);
@@ -140,8 +140,8 @@ export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: num
     if (it.waiting) waitingDot(ctx, x + icon * 0.95, cy - h * 0.34, it.waiting);
     x += itemW[i] + pad;
   });
-  inkLine(ctx, x - pad * 0.5, cy - h * 0.3, x - pad * 0.5, cy + h * 0.3, INK, 1.4);
-  x += pad * 0.1;
+  inkLine(ctx, x - pad * 0.1, cy - h * 0.3, x - pad * 0.1, cy + h * 0.3, INK, 1.4);
+  x += pad * 0.5;
   title(ctx, "BOUNTIES", x, cy + head * 0.36, head, INK, "left");
   label(ctx, done, box.x + box.w - pad, cy + note * 0.36, note, PENCIL, "right", 800);
   if (over) document.body.style.cursor = "pointer";
