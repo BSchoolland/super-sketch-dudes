@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import type express from "express";
 import type { LibraryEntry } from "../shared/account";
-import { buildGenerated, type GeneratedBundle, type SoundCue } from "../shared/gen/load";
+import { buildGenerated, soundSlot, SOUND_SLOT_WORDS, type GeneratedBundle, type SoundCue } from "../shared/gen/load";
 import { playChanges } from "../shared/gen/same-play";
 import { POLISH_JOB_MINUTES } from "../shared/config";
 import type { WideEvent } from "../shared/wide";
@@ -148,7 +148,7 @@ export async function polishCharacter(job: PolishJob, body: unknown): Promise<{ 
   if (sounds.length > SOUNDS_MAX) throw new Error(`${sounds.length} sounds: ${SOUNDS_MAX} at most`);
   const files: Record<string, Buffer> = {};
   for (const [slot, s] of sounds) {
-    if (!/^\w+$/.test(slot)) throw new Error(`sound slot ${slot} isn't a move id or event`);
+    if (!soundSlot(slot)) throw new Error(`sound slot ${slot}: not ${SOUND_SLOT_WORDS}`);
     const f = Buffer.from(typeof s?.file === "string" ? s.file : "", "base64");
     if (!isMp3(f)) throw new Error(`sound ${slot} isn't an MP3`);
     if (f.length > SOUND_MAX_BYTES) throw new Error(`sound ${slot} is ${f.length} bytes: ${SOUND_MAX_BYTES} at most`);

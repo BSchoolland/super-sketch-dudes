@@ -427,9 +427,12 @@ export function resolveHits(state: State): void {
       // hits come from the projectile's position and direction, not the owner's
       owner.moveFacing = p.facing;
       owner.x = p.x; owner.y = p.y;
+      const at = state.events.length;
       const hit = tryHit(state, owner, v, p.hb, cap, key, p.hitLog, p.hb.rehit, state.frame);
       owner.moveFacing = saveFacing; owner.x = saveX; owner.y = saveY;
       if (hit) {
+        // the hit names its projectile's kind, for the owner's sound for it
+        for (let i = at; i < state.events.length; i++) { const e = state.events[i]; if (e.t === "hit" && e.attacker === owner.slot && e.victim === v.slot) e.proj = p.kind; }
         // projectiles don't freeze their owner, but hitlag the owner is already in (with a knockback
         // waiting on it) must run out on its own, or that knockback is never applied
         owner.hitlag = saveLag;

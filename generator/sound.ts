@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { SOUND_EVENTS } from "../shared/gen/load";
+import { soundSlot, SOUND_SLOT_WORDS } from "../shared/gen/load";
 
 /** The level every fighter's sound is cut to (the game's 1.0 gain), in LUFS. */
 export const SOUND_LUFS = -16;
@@ -142,7 +142,7 @@ export function fetchSound(url: string, rawDir: string, section?: string): strin
  * or clipped.
  */
 export function cutSound(src: string, sfxDir: string, slot: string, o: { keepSilence?: boolean } = {}): SoundStats {
-  if (!/^\w+$/.test(slot)) throw new Error(`slot ${slot}: a move id, or ${[...SOUND_EVENTS, "taunt"].join(", ")}`);
+  if (!soundSlot(slot)) throw new Error(`slot ${slot}: ${SOUND_SLOT_WORDS}`);
   fs.mkdirSync(sfxDir, { recursive: true });
   const tmp = path.join(sfxDir, `.${slot}.wav`), out = path.join(sfxDir, `${slot}.mp3`);
   const trim = "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.01";

@@ -45,6 +45,19 @@ describe("the taunt and sounds in a bundle", () => {
     expect(p).toMatch(/fsmash.gain must be a number above 0/);
     expect(p).toMatch(/win.on must be "start": win is an event/);
   });
+
+  it("takes a sound at a later frame of a move and a projectile's own hit sound", async () => {
+    const def = await buildGenerated(bundle(withTaunt(source, TAUNT), ["taunt"]));
+    const total = def.moves.fsmash.total;
+    expect(validateSounds({ "fsmash@5": { url: "/a.mp3", on: "start", gain: 1 }, "blade@hit": { url: "/b.mp3", on: "hit", gain: 1 } }, def)).toEqual([]);
+    const p = validateSounds({ "fsmash@0": { url: "/a.mp3", on: "start", gain: 1 }, [`fsmash@${total}`]: { url: "/a.mp3", on: "start", gain: 1 }, "walk@3": { url: "/a.mp3", on: "start", gain: 1 }, "fsmash@4": { url: "/a.mp3", on: "hit", gain: 1 }, "blade@hit": { url: "/b.mp3", on: "start", gain: 1 }, "a b": { url: "/c.mp3", on: "start", gain: 1 } }, def).join("\n");
+    expect(p).toMatch(/sounds.fsmash@0: fsmash runs frames/);
+    expect(p).toMatch(new RegExp(`sounds.fsmash@${total}: fsmash runs frames`));
+    expect(p).toMatch(/no move walk/);
+    expect(p).toMatch(/fsmash@4.on must be "start"/);
+    expect(p).toMatch(/blade@hit.on must be "hit"/);
+    expect(p).toMatch(/sounds.a b: not a sound slot/);
+  });
 });
 
 describe("whether the second pass left the gameplay alone", () => {

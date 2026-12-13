@@ -101,6 +101,22 @@ export interface SoundCue { url: string; on: "start" | "hit"; gain: number }
 /** Sound slots that aren't moves: this fighter is KO'd, this fighter wins the match. */
 export const SOUND_EVENTS = ["ko", "win"] as const;
 
+/**
+ * What a sound slot names: a move (or an event, by its name), `<move>@<frame>` (that move reaching that frame: a
+ * charge's release, a second phase) or `<projectile kind>@hit` (one of the fighter's projectiles of that kind hitting
+ * someone). Null for a name that's none of them.
+ */
+export type SoundSlot = { kind: "move"; move: string } | { kind: "frame"; move: string; frame: number } | { kind: "shot"; projectile: string };
+export const SOUND_SLOT = /^(\w+)(?:@(\d+))?$|^([\w-]+)@hit$/;
+export function soundSlot(slot: string): SoundSlot | null {
+  const m = SOUND_SLOT.exec(slot);
+  if (!m) return null;
+  if (m[3] !== undefined) return { kind: "shot", projectile: m[3] };
+  return m[2] === undefined ? { kind: "move", move: m[1] } : { kind: "frame", move: m[1], frame: Number(m[2]) };
+}
+/** The slot's words for a problem: what a slot may be. */
+export const SOUND_SLOT_WORDS = `a move id, ${SOUND_EVENTS.join(" or ")}, <move>@<frame> (the move reaching that frame) or <projectile kind>@hit`;
+
 export interface GeneratedBundle {
   id: string;
   source: string;
@@ -108,7 +124,7 @@ export interface GeneratedBundle {
   description: string;
   /** The character generator's study of it for the CPU (cpu-study.ts). */
   cpu?: CpuStudy;
-  /** Keyed by a move id the fighter defines (the taunt's too), "ko" (it's KO'd) or "win" (it wins the match). */
+  /** Keyed by a move id the fighter defines (the taunt's too), "ko" (it's KO'd), "win" (it wins the match), "<move>@<frame>" or "<projectile kind>@hit" (soundSlot). */
   sounds?: Record<string, SoundCue>;
 }
 
@@ -135,20 +151,29 @@ function withoutStandInTaunt(def: FighterDef): FighterDef {
   return { ...def, moves: def.moves && drop(def.moves), ...(forms ? { forms } : {}) };
 }
 
-/** Problems with a bundle's sounds: each names a move the fighter (or one of its forms) has, or an event. */
+/** Problems with a bundle's sounds: each slot names a move the fighter (or one of its forms) has, a frame of one, an event or a projectile kind. */
 export function validateSounds(sounds: unknown, def: FighterDef): string[] {
   if (sounds === undefined) return [];
   if (!sounds || typeof sounds !== "object" || Array.isArray(sounds)) return ["sounds must be an object of { url, on, gain } by move id"];
-  const moves = new Set([...Object.keys(def.moves ?? {}), ...Object.values(def.forms ?? {}).flatMap((o) => Object.keys(o?.moves ?? {}))]);
+  const moves = new Map([...Object.entries(def.moves ?? {}), ...Object.values(def.forms ?? {}).flatMap((o) => Object.entries(o?.moves ?? {}))]);
   const p: string[] = [];
   for (const [slot, cue] of Object.entries(sounds as Record<string, Partial<SoundCue>>)) {
     const at = `sounds.${slot}`;
-    const event = (SOUND_EVENTS as readonly string[]).includes(slot);
-    if (!event && !moves.has(slot)) p.push(`${at}: the fighter has no move ${slot} (a sound is for one of its moves, or ${SOUND_EVENTS.join(" or ")})`);
+    const named = soundSlot(slot);
+    const event = named?.kind === "move" && (SOUND_EVENTS as readonly string[]).includes(named.move);
+    const must = named?.kind === "shot" ? { on: "hit", why: "it plays when the projectile hits" }
+      : named?.kind === "frame" ? { on: "start", why: "it plays when the move reaches the frame" }
+      : event ? { on: "start", why: `${slot} is an event, not a move that hits` } : null;
+    if (!named) p.push(`${at}: not a sound slot (${SOUND_SLOT_WORDS})`);
+    else if (named.kind !== "shot" && !event && !moves.has(named.move)) p.push(`${at}: the fighter has no move ${named.move} (a sound is for ${SOUND_SLOT_WORDS})`);
+    else if (named.kind === "frame") {
+      const total = moves.get(named.move)!.total;
+      if (named.frame < 1 || named.frame >= total) p.push(`${at}: ${named.move} runs frames 0 to ${total - 1}; a frame sound is for frame 1 to ${total - 1} (frame 0 is the move's own sound)`);
+    }
     if (!cue || typeof cue !== "object") { p.push(`${at} must be an object`); continue; }
     if (typeof cue.url !== "string" || !cue.url) p.push(`${at}.url must be a string`);
     if (cue.on !== "start" && cue.on !== "hit") p.push(`${at}.on must be "start" or "hit"`);
-    else if (event && cue.on !== "start") p.push(`${at}.on must be "start": ${slot} is an event, not a move that hits`);
+    else if (must && cue.on !== must.on) p.push(`${at}.on must be "${must.on}": ${must.why}`);
     if (typeof cue.gain !== "number" || !isFinite(cue.gain) || cue.gain <= 0 || cue.gain > 2) p.push(`${at}.gain must be a number above 0, at most 2`);
   }
   return p;

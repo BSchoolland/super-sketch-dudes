@@ -483,7 +483,7 @@ export interface Rules {
 
 export type GameEvent =
   /** `move`: the attacker's move, when its own hitbox made the contact (not a projectile, a throw or the stage). */
-  | { t: "hit"; frame: number; attacker: number; victim: number; damage: number; kb: number; x: number; y: number; fx: string; angle: number; facing: number; move?: string }
+  | { t: "hit"; frame: number; attacker: number; victim: number; damage: number; kb: number; x: number; y: number; fx: string; angle: number; facing: number; move?: string; proj?: string }
   | { t: "shieldHit"; frame: number; victim: number; x: number; y: number; damage: number }
   | { t: "parry"; frame: number; slot: number; x: number; y: number }
   /** Two fighters' attacks met (`a`, `b` the slots): both cancelled. */
