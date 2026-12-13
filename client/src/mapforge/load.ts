@@ -33,20 +33,23 @@ export function loadPickableMaps(): void {
   }
 }
 
-const made = new Map<string, "loading" | "ready" | "failed">();
+export interface MapLoad { state: "loading" | "ready" | "failed"; error: string }
+const made = new Map<string, MapLoad>();
 /**
- * Whether a made map (a maker's favorite, or one a host picked) is loaded under its id, starting the load the first
- * time it's asked. One that fails is said once in the console and stays unavailable for the session.
+ * A player's map (one a room offers) loading under its id, started the first time it's asked for. One that fails is
+ * said once in the console and stays failed for the session.
  */
-export function madeMapReady(id: string, bundleUrl: string): boolean {
-  const key = `${id} ${bundleUrl}`, at = made.get(key);
-  if (at) return at === "ready";
-  made.set(key, "loading");
+export function mapLoad(id: string, bundleUrl: string): MapLoad {
+  const key = `${id} ${bundleUrl}`;
+  let load = made.get(key);
+  if (load) return load;
+  const l: MapLoad = { state: "loading", error: "" };
+  made.set(key, (load = l));
   loadForgedMap(bundleUrl, id).then(
-    () => { made.set(key, "ready"); },
-    (error: unknown) => { made.set(key, "failed"); console.error(`map ${id} (${bundleUrl}) failed to load`, error); },
+    () => { l.state = "ready"; },
+    (error: unknown) => { l.state = "failed"; l.error = error instanceof Error ? error.message : String(error); console.error(`map ${id} (${bundleUrl}) failed to load`, error); },
   );
-  return false;
+  return load;
 }
 
 /** Whether shipped map `id` is ready to be picked. */

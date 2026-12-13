@@ -27,5 +27,5 @@ export function localMatch(players: LocalPlayer[], setup: MatchSetup, exit: () =
     v.record = record;
     return v;
   };
-  return new LoadingScreen(players.map((p) => p.fighter.bundleUrl), make, exit);
+  return new LoadingScreen(players.map((p) => p.fighter.bundleUrl), make, exit, setup.mapBundle ? { stage: setup.stage, bundle: setup.mapBundle } : undefined);
 }

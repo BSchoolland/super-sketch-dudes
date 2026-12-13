@@ -27,3 +27,13 @@ export function fightBlock(room: LobbySlots): FightBlock | null {
  * their name; `thumbUrl` is its card picture under the API root; `bundleUrl` is what every client loads to play it.
  */
 export interface RoomMap { id: string; name: string; maker: string; bundleUrl: string; thumbUrl: string }
+
+/**
+ * RANDOM on the stage screen: the room's maps (choices with a `map`) together come up as often as their share of the
+ * cards, at most half the time, so a room full of them still lands on the game's own stages.
+ */
+export function rollStage<T extends { map?: unknown }>(choices: readonly T[], random: () => number): T {
+  const maps = choices.filter((c) => c.map), own = choices.filter((c) => !c.map);
+  const pool = maps.length && (!own.length || random() < Math.min(0.5, maps.length / choices.length)) ? maps : own;
+  return pool[Math.floor(random() * pool.length)];
+}

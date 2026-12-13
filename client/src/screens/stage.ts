@@ -3,12 +3,12 @@ import { hatch, ICE, inkLine, inkRect, PAD, PAPER, PENCIL } from "../render/pape
 import { platformMotion } from "../../../shared/physics";
 import type { MenuInput } from "../input/devices";
 import { sfx } from "../audio/audio";
-import { account } from "../account";
 import { bg, card, grow, keyHint, label, small, title, hover, clicked, arrows, button, backButton, goTo, type Screen, INK, settings, saveSettings } from "./ui";
 import { ART_THEMES, drawStageArtThumb, stageArt, stageArtThumb } from "../render/stageart";
 import { ScrollView } from "./scroll";
-import { madeMapReady, PICKABLE_MAPS, pickable, shippedThumb } from "../mapforge/load";
-import { madeThumb, myForgedMaps, refreshForgedMaps } from "../mapforge/api";
+import { mapLoad, PICKABLE_MAPS, pickable, shippedThumb } from "../mapforge/load";
+import { roomThumb } from "../mapforge/api";
+import { rollStage, type RoomMap } from "../../../shared/lobby";
 import { drawStageDecor } from "../render/stagedecor";
 import { stageList, stages } from "../../../shared/stages/index";
 import type { Stage } from "../../../shared/types";
@@ -25,24 +25,14 @@ const COLS = 4, GAP = 30, TOP = 150;
 const PICKED = "#c8402c";
 const CARD_W = (VIEW_W - 2 * 160 - (COLS - 1) * GAP) / COLS;
 
-/**
- * A stage someone can pick. `bundle`: a made map's bundle (the maker's favorite or the host's pick), which every
- * client in the match loads.
- */
-interface StageChoice { stage: Stage; bundle?: string }
+/** A stage someone can pick: a built-in or shipped one, or one of the room's members' maps (`map`), loaded when picked. */
+interface StageChoice { id: string; name: string; stage?: Stage; map?: RoomMap }
 
-/**
- * `art`: the stages drawn from art too (the EXTRA STAGES setting, or someone else's pick being shown). `made`: a made
- * map a host picked, which this player may not have.
- */
-function stageChoices(art: boolean, made: { stage: string; bundle: string } | null): StageChoice[] {
-  const out: StageChoice[] = stageList.filter((stage) => art || !ART_THEMES.has(stage.theme)).map((stage) => ({ stage }));
-  for (const id of PICKABLE_MAPS) if (pickable(id)) out.push({ stage: stages[id] });
-  // the maker's favorites, once loaded
-  for (const m of myForgedMaps.maps ?? []) {
-    if (m.favorite && m.bundleUrl && madeMapReady(m.id, m.bundleUrl)) out.push({ stage: stages[m.id], bundle: m.bundleUrl });
-  }
-  if (made && !out.some((c) => c.stage.id === made.stage) && madeMapReady(made.stage, made.bundle)) out.push({ stage: stages[made.stage], bundle: made.bundle });
+/** `art`: the stages drawn from art too (the EXTRA STAGES setting, or someone else's pick being shown). */
+function stageChoices(art: boolean, maps: readonly RoomMap[]): StageChoice[] {
+  const out: StageChoice[] = stageList.filter((stage) => art || !ART_THEMES.has(stage.theme)).map((stage) => ({ id: stage.id, name: stage.name, stage }));
+  for (const id of PICKABLE_MAPS) if (pickable(id)) out.push({ id, name: stages[id].name, stage: stages[id] });
+  for (const map of maps) out.push({ id: map.id, name: map.name, map });
   return out;
 }
 
@@ -53,7 +43,7 @@ function stageChoices(art: boolean, made: { stage: string; bundle: string } | nu
 export function drawStageThumb(ctx: CanvasRenderingContext2D, stage: Stage, x: number, y: number, w: number, h: number): void {
   ctx.save();
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.clip();
-  const drawn = shippedThumb(stage.id) ?? madeThumb(stage.id);
+  const drawn = shippedThumb(stage.id);
   const art = stageArtThumb(stage);
   if (drawn) {
     // the maker's drawing, filling the card
@@ -120,11 +110,11 @@ function drawPlatformDiagram(ctx: CanvasRenderingContext2D, stage: Stage, x: num
 /**
  * Stage, stocks and time before a match. Whoever owns it edits it (and it remembers their last
  * picks); a read-only picker shows someone else's choice as it changes, like an online guest's.
- * The stages on offer are the shipped ones and the player's favorite maps; a guest also sees the
- * map the host is showing them.
+ * The stages on offer are the game's and the room's members' maps (`maps`), each with its maker's name.
  */
 export class StagePicker {
-  private sel = 0;
+  /** The picked stage's id, or RANDOM: the room's maps can come and go under it. */
+  private picked = "";
   private stocks = settings.stocks;
   private minutes = settings.time;
   private row = 0; // 0 stage, 1 stocks, 2 time
@@ -132,46 +122,45 @@ export class StagePicker {
   /** The selection the scroll last followed: scrolling can take it out of view until it moves again. */
   private scrolledTo = -1;
   private drawnAt = -1;
-  private artSel = -1;
+  private artSel = "";
   private artSince = 0;
-  /** A made map a host picked, and the pick waiting for it to load. */
-  private made: { stage: string; bundle: string } | null = null;
-  private pending: MatchSetup | null = null;
 
-  constructor(private readOnly: boolean, private onChange: (setup: MatchSetup) => void = () => {}) {
-    // a maker's favorites come from their maps
-    if (account.player && myForgedMaps.maps === null) void refreshForgedMaps();
-  }
+  constructor(private readOnly: boolean, private onChange: (setup: MatchSetup) => void = () => {}, private maps: () => readonly RoomMap[] = () => []) {}
 
   private get choices(): StageChoice[] {
-    return stageChoices(this.readOnly || settings.extraStages, this.made);
+    return stageChoices(this.readOnly || settings.extraStages, this.maps());
+  }
+
+  /** Where the pick is among `choices` (their length is RANDOM); one that's gone moves the owner's pick to the first. */
+  private index(choices: StageChoice[]): number {
+    if (this.picked === RANDOM) return choices.length;
+    const i = choices.findIndex((c) => c.id === this.picked);
+    if (i >= 0 || this.readOnly) return i;
+    const was = this.picked;
+    this.picked = choices[0].id;
+    if (was) this.onChange(this.setup);
+    return 0;
   }
 
   /** What's picked so far, RANDOM included; mirrored to anyone watching. */
   get setup(): MatchSetup {
     const choices = this.choices;
-    const c = choices[this.sel];
-    return { stage: c ? c.stage.id : RANDOM, stocks: this.stocks, time: this.minutes * 60 * 60, ...(c?.bundle ? { mapBundle: c.bundle } : {}) };
+    const c = choices[this.index(choices)];
+    return { stage: c ? c.id : RANDOM, stocks: this.stocks, time: this.minutes * 60 * 60, ...(c?.map ? { mapBundle: c.map.bundleUrl } : {}) };
   }
 
   /** The setup to start a match with: RANDOM becomes one of the stages on offer. */
   rolled(): MatchSetup {
     const setup = this.setup;
     if (setup.stage !== RANDOM) return setup;
-    const choices = this.choices;
-    const c = choices[Math.floor(Math.random() * choices.length)];
-    return { ...setup, stage: c.stage.id, ...(c.bundle ? { mapBundle: c.bundle } : {}) };
+    const c = rollStage(this.choices, Math.random);
+    return { ...setup, stage: c.id, ...(c.map ? { mapBundle: c.map.bundleUrl } : {}) };
   }
 
-  /** Mirror a pick made elsewhere. */
+  /** Mirror a pick made elsewhere; a room's map not here yet shows once the room's next word lists it. */
   show(setup: MatchSetup): void {
-    if (setup.mapBundle) this.made = { stage: setup.stage, bundle: setup.mapBundle };
-    const i = setup.stage === RANDOM ? this.choices.length : this.choices.findIndex((c) => c.stage.id === setup.stage);
-    this.pending = null;
-    // a made map still loading here: shown once it has
-    if (i < 0 && setup.mapBundle) this.pending = setup;
-    else if (i < 0) throw new Error(`unknown stage ${setup.stage}`);
-    else this.sel = i;
+    if (setup.stage !== RANDOM && !setup.mapBundle && !this.choices.some((c) => c.id === setup.stage)) throw new Error(`unknown stage ${setup.stage}`);
+    this.picked = setup.stage;
     this.stocks = setup.stocks;
     this.minutes = Math.round(setup.time / 3600);
   }
@@ -185,8 +174,8 @@ export class StagePicker {
   }
 
   private step(row: number, d: number): void {
-    const n = this.choices.length + 1;
-    if (row === 0) this.sel = (this.sel + d + n) % n;
+    const choices = this.choices, n = choices.length + 1;
+    if (row === 0) { const i = (Math.max(0, this.index(choices)) + d + n) % n; this.picked = choices[i]?.id ?? RANDOM; }
     if (row === 1) this.stocks = Math.max(1, Math.min(10, this.stocks + d));
     if (row === 2) this.minutes = Math.max(0, Math.min(10, this.minutes + d));
     this.changed();
@@ -207,13 +196,16 @@ export class StagePicker {
     bg(ctx, t);
     title(ctx, "STAGE", VIEW_W / 2, 90, 64);
     const edit = !this.readOnly;
-    if (this.pending) this.show(this.pending);
     const choices = this.choices;
     const cards = choices.length + 1;
-    if (this.sel >= cards) this.sel = 0;
-    // the chosen stage's full art loads while they decide, so the match opens on it; not while they scroll past
-    if (this.sel !== this.artSel) { this.artSel = this.sel; this.artSince = t; }
-    if (t - this.artSince > 0.4 && choices[this.sel]) stageArt(choices[this.sel].stage);
+    const sel = this.index(choices);
+    // the chosen stage's full art (or a room's map) loads while they decide, so the match opens on it; not while they scroll past
+    if (this.picked !== this.artSel) { this.artSel = this.picked; this.artSince = t; }
+    const chosen = choices[sel];
+    if (t - this.artSince > 0.4 && chosen) {
+      if (chosen.map) mapLoad(chosen.id, chosen.map.bundleUrl);
+      else if (chosen.stage) stageArt(chosen.stage);
+    }
     const rowsShown = cards > COLS ? 2 : 1;
     const h = rowsShown === 1 ? 300 : 230;
     const rows = Math.ceil(cards / COLS);
@@ -223,17 +215,17 @@ export class StagePicker {
     scroll.view = { x: x0, y: TOP - GAP / 2, w: shown * CARD_W + (shown - 1) * GAP, h: rowsShown * (h + GAP) };
     scroll.tick(this.drawnAt < 0 ? 0 : Math.min(0.1, t - this.drawnAt), rows * (h + GAP));
     this.drawnAt = t;
-    if (this.sel !== this.scrolledTo) {
-      this.scrolledTo = this.sel;
-      scroll.reveal(rowTop(this.sel), rowTop(this.sel) + h, GAP / 2);
+    if (sel >= 0 && sel !== this.scrolledTo) {
+      this.scrolledTo = sel;
+      scroll.reveal(rowTop(sel), rowTop(sel) + h, GAP / 2);
     }
     scroll.draw(ctx, () => [...choices, null].forEach((c, i) => {
       if (!scroll.shows(rowTop(i), h)) return;
       const x = x0 + (i % COLS) * (CARD_W + GAP), y = scroll.at(rowTop(i));
       const hit = scroll.button("", { x, y: rowTop(i), w: CARD_W, h });
       if (edit && hover(hit.x, hit.y, hit.w, hit.h)) { this.row = 0; document.body.style.cursor = "pointer"; }
-      if (edit && clicked(hit.x, hit.y, hit.w, hit.h) && i !== this.sel) { this.sel = this.scrolledTo = i; this.artSel = i; this.artSince = -Infinity; this.changed(); }
-      const picked = i === this.sel;
+      if (edit && clicked(hit.x, hit.y, hit.w, hit.h) && i !== sel) { this.picked = c ? c.id : RANDOM; this.scrolledTo = i; this.artSel = this.picked; this.artSince = -Infinity; this.changed(); }
+      const picked = i === sel;
       card(ctx, x, y, CARD_W, h, INK, picked && (this.row === 0 || !edit), picked ? 1 : edit && this.row === 0 ? 0.75 : 0.5);
       const nameInk = picked ? PICKED : INK;
       if (!c) {
@@ -241,9 +233,10 @@ export class StagePicker {
         title(ctx, "RANDOM", x + CARD_W / 2, y + h - 18, grow(30, 12), nameInk, "center", CARD_W - 30);
         return;
       }
-      drawStageThumb(ctx, c.stage, x + 12, y + 12, CARD_W - 24, h - 70);
-      title(ctx, c.stage.name, x + CARD_W / 2, y + h - 18, grow(30, 12), nameInk, "center", CARD_W - 30);
-      if (c.bundle) label(ctx, myForgedMaps.maps?.some((m) => m.id === c.stage.id) ? "your map" : "host's map", x + CARD_W - 14, y + 30, grow(18, 10), PENCIL, "right");
+      if (c.map) drawMapThumb(ctx, c.map, x + 12, y + 12, CARD_W - 24, h - 70);
+      else if (c.stage) drawStageThumb(ctx, c.stage, x + 12, y + 12, CARD_W - 24, h - 70);
+      title(ctx, c.name, x + CARD_W / 2, y + h - 18, grow(30, 12), nameInk, "center", CARD_W - 30);
+      if (c.map) makerTag(ctx, c.map.maker, x + CARD_W - 18, y + 22, CARD_W - 60);
     }));
     const rowY = TOP + rowsShown * (h + GAP) + 20;
     // a small screen sets the two side by side, taller, each arrow's target its half of the value
@@ -272,6 +265,30 @@ export class StagePicker {
     keyHint(ctx, edit ? "click a stage, then FIGHT · keyboard: up/down, left/right, Enter · Esc: back" : "");
     return out;
   }
+}
+
+/** A room's map on its card: the maker's drawing, filling it, once it has loaded. */
+function drawMapThumb(ctx: CanvasRenderingContext2D, map: RoomMap, x: number, y: number, w: number, h: number): void {
+  const img = roomThumb(map);
+  if (!img) return;
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.clip();
+  const sc = Math.max(w / img.width, h / img.height);
+  ctx.drawImage(img, x + (w - img.width * sc) / 2, y + (h - img.height * sc) / 2, img.width * sc, img.height * sc);
+  ctx.restore();
+}
+
+/** Whose map it is, over the drawing's top right corner on a scrap of paper so it reads on any drawing. */
+function makerTag(ctx: CanvasRenderingContext2D, maker: string, right: number, top: number, maxW: number): void {
+  const size = grow(20, 10);
+  ctx.save();
+  ctx.font = `${size}px "Patrick Hand", sans-serif`;
+  const w = Math.min(maxW, ctx.measureText(maker).width + 20), h = size + 10;
+  ctx.fillStyle = PAPER;
+  ctx.globalAlpha = 0.9;
+  ctx.beginPath(); ctx.roundRect(right - w, top, w, h, 6); ctx.fill();
+  ctx.restore();
+  label(ctx, maker, right - 10, top + h - 8, size, PENCIL, "right", 500, maxW - 20);
 }
 
 /** The stage pick as its own screen, for matches on this device. */

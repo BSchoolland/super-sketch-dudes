@@ -13,6 +13,7 @@ import { ButtonMenu, inside, type Button } from "./buttons";
 import { RED } from "./character";
 import { TextField } from "./textfield";
 import { MAP_NAME_MAX } from "../../../shared/map-strokes";
+import { ApiError } from "../account";
 /** The server's MAP_DESCRIPTION_MAX. */
 const DESCRIPTION_MAX = 2000;
 import type { Nav } from "./nav";
@@ -221,7 +222,8 @@ export class MapDrawScreen implements Screen {
       (error: unknown) => {
         this.sending = false;
         console.error("map submit failed", error);
-        this.problem = "That didn't send. Try again in a moment.";
+        // a refusal written for the player (a name the filter caught, too long a description) says why
+        this.problem = error instanceof ApiError && error.status < 500 && error.said ? `${error.said[0].toUpperCase()}${error.said.slice(1)}.` : "That didn't send. Try again in a moment.";
       },
     );
   }

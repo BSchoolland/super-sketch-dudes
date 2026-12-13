@@ -8,7 +8,6 @@ import { activity } from "../activity";
 import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
 import { forgeWords, restWords } from "./character";
-import { myForgedMaps, refreshForgedMaps } from "../mapforge/api";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
 import { pointer } from "../input/pointer";
 import { drawAvatar } from "./images";
@@ -134,13 +133,12 @@ export class TitleScreen implements Screen {
   t = 0;
   /** A menu row, or FEEDBACK. */
   sel = 0;
-  /** MAPS is only offered to accounts that may make them. */
   get items(): { id: Mode; name: string; desc: string }[] {
     return [
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
       { id: "create", name: "NEW CHARACTER", desc: this.forgeNote || "Draw a new character" },
       { id: "library", name: "CHARACTERS", desc: "Yours, and everyone else's to save" },
-      ...(myForgedMaps.canMake ? [{ id: "maps" as const, name: "MAPS", desc: "Draw a stage to fight on" }] : []),
+      { id: "maps", name: "MAPS", desc: "Draw a stage to fight on" },
       { id: "settings", name: "SETTINGS", desc: "Change settings" },
     ];
   }
@@ -162,7 +160,6 @@ export class TitleScreen implements Screen {
   constructor(private onPick: (m: Mode) => Screen, private onInspect: (id: string) => Screen, private onSignIn: () => Screen) {}
   enter(): void {
     void refreshLibrary();
-    void refreshForgedMaps();
     unseenResponses().then(
       (items) => { if (items.length) this.responses = new FeedbackResponseCard(items); },
       (error: unknown) => console.error("feedback responses failed", error),

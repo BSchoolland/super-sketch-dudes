@@ -12,6 +12,7 @@ import { attachAuth, playerFromSession } from "../server/auth";
 import { attachMapForge } from "../server/map-forge";
 import { attachModeration } from "../server/moderation";
 import { MAP_PAD } from "../shared/map-strokes";
+import { rollStage } from "../shared/lobby";
 
 /** The room's map offer through the real lobby: every member's made maps, gone when they leave or delete one. */
 const TOKEN = "room-maps-token";
@@ -134,4 +135,25 @@ describe("a room's maps", () => {
     expect((await bob.expect("start")).config.mapBundle).toBe(annMap.bundleUrl);
     ann.ws.close(); bob.ws.close();
   }, 15_000);
+});
+
+describe("RANDOM with the room's maps", () => {
+  const roll = (choices: { id: string; map?: true }[], n = 4000) => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const counts = new Map<string, number>();
+    for (let i = 0; i < n; i++) { const c = rollStage(choices, random).id; counts.set(c, (counts.get(c) ?? 0) + 1); }
+    return counts;
+  };
+  const own = Array.from({ length: 6 }, (_, i) => ({ id: `stage${i}` }));
+  const maps = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `fmap-${i}`, map: true as const }));
+  const share = (counts: Map<string, number>) => [...counts].filter(([id]) => id.startsWith("fmap")).reduce((n, [, k]) => n + k, 0) / 4000;
+
+  it("lands on the room's maps as often as their share of the cards, at most half the time", () => {
+    expect(share(roll(own))).toBe(0);
+    expect(share(roll([...own, ...maps(2)]))).toBeCloseTo(2 / 8, 1);
+    expect(share(roll([...own, ...maps(40)]))).toBeCloseTo(0.5, 1);
+    expect(share(roll(maps(3)))).toBe(1);
+    expect(roll([...own, ...maps(40)]).size).toBe(46);
+  });
 });
