@@ -4,7 +4,7 @@ import type { MenuInput } from "../input/devices";
 import { rumble } from "../input/devices";
 import { armTouch, pad, touchLive, touchShown } from "../input/touch";
 import { drawTouchControls } from "../render/touchcontrols";
-import { viewBleed, viewScale } from "../input/pointer";
+import { consumeTaps, viewBleed, viewScale } from "../input/pointer";
 import { noteTouchMatch } from "../telemetry/events";
 import { LocalMatch, type MatchDriver, type SlotSource } from "../match";
 import { PracticeKey } from "../input/practicekey";
@@ -24,14 +24,23 @@ import type { LocalMatchRecord } from "../telemetry/localmatch";
 import type { State } from "../../../shared/types";
 import type { Payout } from "../../../shared/bounties";
 import { drawPayout } from "./payout";
+import { Celebration } from "../render/celebration";
+import { celebrantsOf } from "../render/celebration-plan";
+import { cellImages } from "../render/sprite";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
 const STEP = 1000 / 60;
 /** On touch, the HUD's percent and names are drawn at least this many CSS pixels per view pixel's worth. */
 const HUD_CSS = 0.48;
-/** Seconds after the match ends before the touch REMATCH / MENU take a tap. */
-const END_TAPS_AFTER = 2;
+/** Seconds after the result screen comes up before the touch REMATCH / MENU take a tap. */
+const END_TAPS_AFTER = 0.8;
+/** Seconds after it comes up before a key or a click on it counts. */
+const END_KEYS_AFTER = 0.4;
+/** Seconds of GAME! before the winner's celebration. */
+const CELEBRATE_AT = 1.2;
+/** Seconds into the celebration before a press skips it: a thumb still mashing from the last hit isn't a skip. */
+const SKIP_AFTER = 0.35;
 
 export class VersusScreen implements Screen {
   match: MatchDriver;
@@ -64,6 +73,11 @@ export class VersusScreen implements Screen {
   private payout: { p: Payout; t: number } | null = null;
   /** This match shows the touch controls (keyboard 1 plays in it and is on the touchscreen). */
   protected touchView = false;
+  /** The winner's celebration, between GAME! and the result screen; null before and after it. */
+  celebration: Celebration | null = null;
+  private celebrated = false;
+  /** How long the result screen has been up; null before it is. */
+  private resultFor: number | null = null;
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
     this.match = driver ?? new LocalMatch(cfg, sources);
     prepareFighterSounds(this.match.state.fighters.map((f) => f.id));
@@ -71,6 +85,8 @@ export class VersusScreen implements Screen {
     const names = sources.map((s, i) => (s.cpu ? "CPU" : `P${i + 1}`));
     this.renderer = new Renderer(this.match.state, names);
     this.renderer.showHitboxes = training;
+    // the celebration's taunt drawing, which a fighter that never taunted hasn't loaded
+    for (const f of this.match.state.fighters) { const taunt = roster[f.id].sprite.cells.taunt; if (taunt) cellImages(taunt); }
     if (training) {
       if (!(this.match instanceof LocalMatch)) throw new Error("practice is a local match");
       this.match.practiceKey = new PracticeKey();
@@ -108,8 +124,18 @@ export class VersusScreen implements Screen {
       this.record?.ended(st);
       if (!this.reported && this.reportEnd) { this.reported = true; this.reportEnd(st, (p) => (this.payout = { p, t: 0 })); }
       this.endedFor += dt;
-      if (this.endedFor > 1.2 && (m.confirm || m.start)) { return this.onRematch(); }
-      if (this.endedFor > 1.2 && m.back) { return this.onExit(); }
+      if (!this.celebrated && this.endedFor >= CELEBRATE_AT) { this.celebrated = true; this.celebration = this.celebrate(st); }
+      const c = this.celebration;
+      if (c) {
+        c.update(dt);
+        const taps = consumeTaps().length > 0;
+        if (c.t > SKIP_AFTER && (m.any || taps)) c.skip();
+        if (c.done) this.celebration = null;
+      } else if (this.celebrated) {
+        this.resultFor = (this.resultFor ?? 0) + dt;
+        if (this.resultFor > END_KEYS_AFTER && (m.confirm || m.start)) { return this.onRematch(); }
+        if (this.resultFor > END_KEYS_AFTER && m.back) { return this.onExit(); }
+      }
     }
     if (this.match.paused) {
       const items = this.pauseItems();
@@ -176,6 +202,22 @@ export class VersusScreen implements Screen {
     music.muffle(this.match.paused || st.ended);
     return null;
   }
+  /** The winner (or winning team) celebrating; null for a draw. Only a picture: nothing of it reaches the match. */
+  private celebrate(st: State): Celebration | null {
+    const who = celebrantsOf(st);
+    if (!who) return null;
+    const defs = who.slots.map((slot) => roster[st.fighters[slot].id]);
+    const team = who.team;
+    return new Celebration({
+      fighters: defs,
+      title: team === null ? defs[0].name : `${TEAM_NAMES[team]} TEAM`,
+      sub: team === null ? this.renderer.names[who.voice] : defs.map((d) => d.name).join(" & "),
+      ring: team === null ? null : TEAM_COLORS[team],
+      inkOnly: this.renderer.colors[who.voice],
+      voice: roster[st.fighters[who.voice].id],
+    });
+  }
+
   /**
    * The pause menu. On touch, practice's helpers live here: there is no practice key on a touchscreen.
    * An item's act returns the screen to go to, if it leaves.
@@ -241,6 +283,8 @@ export class VersusScreen implements Screen {
 
   paint(ctx: CanvasRenderingContext2D, dt: number): void {
     const st = this.match.state;
+    const c = this.celebration;
+    if (c && c.cover >= 1) { c.draw(ctx, { x: 0, y: 0, w: VIEW_W, h: VIEW_H }, this.renderer.cam.seen(), true); return; }
     const alpha = this.alpha();
     const touch = touchLive();
     // on touch the HUD keeps between the controls, paused too, and is drawn up to a readable size on a small screen
@@ -272,7 +316,7 @@ export class VersusScreen implements Screen {
       const won = (f: Fighter): boolean => w >= 0 && (teams ? f.team === w : f.slot === w);
       const who = teams ? `${TEAM_NAMES[w]} TEAM` : this.renderer.names[w];
       drawBanner(ctx, w >= 0 ? "GAME!" : "DRAW", w >= 0 ? `${who} wins` : "", w >= 0 ? (teams ? TEAM_COLORS[w] : colors[w]) : INK, this.bannerT);
-      if (this.endedFor > 1.2) {
+      if (this.celebrated) {
         // results; on touch bigger, as wide as six cards allow
         const y = VIEW_H / 2 + 90, n = st.fighters.length;
         const k = this.touchView ? Math.min(1.35, (VIEW_W - 80) / (n * 220)) : 1, cw = 200 * k, step = 220 * k;
@@ -285,8 +329,9 @@ export class VersusScreen implements Screen {
           label(ctx, `dealt ${Math.round(f.dealt)}%`, x + cw / 2, y + 112 * k, 18 * k, INK);
         });
         if (this.payout) { this.payout.t += dt; drawPayout(ctx, this.payout.p, VIEW_W / 2, VIEW_H / 2 - 150, this.payout.t); }
-        if (this.endButtons) this.drawEndButtons(ctx);
+        if (this.endButtons && !c) this.drawEndButtons(ctx);
       }
+      c?.draw(ctx, { x: 0, y: 0, w: VIEW_W, h: VIEW_H }, this.renderer.cam.seen(), true);
     } else if (this.match.paused) {
       const items = this.pauseItems();
       drawBanner(ctx, "PAUSED", "", INK, 1);
@@ -318,7 +363,7 @@ export class VersusScreen implements Screen {
       if (button(ctx, menu.x, menu.y, menu.w, menu.h, "MENU", { key: "Esc", size: 28 })) goTo(this.onExit());
       return;
     }
-    const disabled = this.endedFor < END_TAPS_AFTER;
+    const disabled = (this.resultFor ?? 0) < END_TAPS_AFTER;
     if (button(ctx, rematch.x, rematch.y, rematch.w, rematch.h, "REMATCH", { size: 52, disabled })) goTo(this.onRematch());
     if (button(ctx, menu.x, menu.y, menu.w, menu.h, "MENU", { size: 52, disabled })) goTo(this.onExit());
   }

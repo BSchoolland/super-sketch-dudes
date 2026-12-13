@@ -65,12 +65,12 @@ export const music = {
     muffled = on;
     ramp(player.c, player.tone.frequency, on ? MUFFLED : OPEN, 0.35, true);
   },
-  /** A KO: the song ducks under the boom and comes back. */
-  duck(): void {
+  /** A KO: the song ducks under the boom and comes back. `hold`: seconds it stays down (a voice over it). */
+  duck(hold = 0.5, level = 0.3): void {
     if (!owner || !player) return;
     const g = player.duck.gain, t = player.c.currentTime;
-    ramp(player.c, g, 0.3, 0.04);
-    g.setValueAtTime(0.3, t + 0.5);
-    g.linearRampToValueAtTime(1, t + 1.8);
+    ramp(player.c, g, level, 0.04);
+    g.setValueAtTime(level, t + hold);
+    g.linearRampToValueAtTime(1, t + hold + 1.3);
   },
 };

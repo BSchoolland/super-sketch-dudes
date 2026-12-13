@@ -52,21 +52,56 @@ function cueOf(state: State, slot: number, name: string): SoundCue | null {
   return (f && defOf(f).sounds?.[name]) ?? null;
 }
 
-function sound(cue: SoundCue, x: number, owner?: { slot: number; move: string }): void {
-  const buffer = buffers.get(cue.url);
-  if (!buffer) return;
+/** Starts a cue's buffer on the sfx bus; `plan` stops it early, fading out over its last stretch. */
+function start(cue: SoundCue, buffer: AudioBuffer, at: { x?: number; pan?: number }, plan: { stop: number; fadeFrom: number | null } | null, onEnded: (source: AudioBufferSourceNode) => void, started: (source: AudioBufferSourceNode, gain: GainNode) => void): void {
   play((v) => {
     const source = v.c.createBufferSource(); source.buffer = buffer;
     const gain = v.c.createGain(); gain.gain.value = cue.gain;
     source.connect(gain); gain.connect(v.out);
     source.start(v.t);
-    v.end = v.t + buffer.duration;
-    source.onended = () => {
-      source.disconnect(); gain.disconnect();
-      if (owner && playing.get(owner.slot)?.source === source) playing.delete(owner.slot);
-    };
-    if (owner) playing.set(owner.slot, { move: owner.move, source, gain });
-  }, { x, vary: 0 });
+    v.end = v.t + (plan?.stop ?? buffer.duration);
+    if (plan) {
+      if (plan.fadeFrom !== null) { gain.gain.setValueAtTime(cue.gain, v.t + plan.fadeFrom); gain.gain.linearRampToValueAtTime(0, v.t + plan.stop); }
+      source.stop(v.t + plan.stop);
+    }
+    source.onended = () => { source.disconnect(); gain.disconnect(); onEnded(source); };
+    started(source, gain);
+  }, { ...at, vary: 0 });
+}
+
+function sound(cue: SoundCue, x: number, owner?: { slot: number; move: string }): void {
+  const buffer = buffers.get(cue.url);
+  if (!buffer) return;
+  start(cue, buffer, { x }, null,
+    (source) => { if (owner && playing.get(owner.slot)?.source === source) playing.delete(owner.slot); },
+    (source, gain) => { if (owner) playing.set(owner.slot, { move: owner.move, source, gain }); });
+}
+
+/** A cue's length in seconds, once it has loaded. */
+export function cueSeconds(cue: SoundCue): number | null {
+  return buffers.get(cue.url)?.duration ?? null;
+}
+
+/** A cue played outside a match's events (the win celebration, the character card's demo), which its owner can fade. */
+export interface CueVoice { fade(secs: number): void }
+
+/** Plays a cue centred; `plan` (celebration-plan.ts clipPlan) stops it early with a fade. Null when it hasn't loaded. */
+export function playCue(cue: SoundCue, plan: { stop: number; fadeFrom: number | null } | null = null): CueVoice | null {
+  const buffer = buffers.get(cue.url);
+  if (!buffer) return null;
+  let voice: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  let ended = false;
+  start(cue, buffer, { pan: 0 }, plan, () => { ended = true; }, (source, gain) => { voice = { source, gain }; });
+  return {
+    fade(secs) {
+      if (!voice || ended) return;
+      const { source, gain } = voice, t = gain.context.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setValueAtTime(gain.gain.value, t);
+      gain.gain.linearRampToValueAtTime(0, t + secs);
+      source.stop(t + secs);
+    },
+  };
 }
 
 /** The fighters' own sounds for one batch of sim events. */
@@ -93,12 +128,6 @@ export function playFighterSounds(state: State, events: readonly GameEvent[]): v
         if (cue) sound(cue, e.x);
         break;
       }
-      case "end":
-        if (e.winner >= 0) for (const f of state.fighters) {
-          const cue = defOf(f).sounds?.win;
-          if (cue && f.stocks > 0 && (state.rules.teams ? f.team : f.slot) === e.winner) sound(cue, f.x);
-        }
-        break;
     }
   }
   for (const slot of playing.keys()) if (KNOCKED.has(state.fighters[slot]?.action)) cut(slot);

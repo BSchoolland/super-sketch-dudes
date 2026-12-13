@@ -359,7 +359,7 @@ flashes fill it; the camera still frames the fight for the view, so a wider phon
 controls sit at the screen's real edges (`touchLayout`'s `edges`), inside the safe-area insets (`stageInsets`, turn.ts,
 turned with the stage), so the thumbs rest where they naturally do and the right thumb's buttons cover less of the
 fight. On touch the pause menu and the result screen are finger-sized with no keys written on them; REMATCH and MENU
-sit under ATTACK and the stick and take a tap only 2 s after the result is up, so a thumb still mashing ATTACK as the
+sit under ATTACK and the stick and take a tap only 0.8 s after the result is up, so a thumb still mashing ATTACK as the
 last stock goes doesn't rematch. Practice has no practice key on touch: its reset and dummy toggle are in the pause
 menu.
 
@@ -422,6 +422,23 @@ and is redrawn. `render/canvasloss.ts` rebuilds them on the main canvas's `conte
 registers with `onCanvasReset`, an object's own cache compares `canvasEpoch()`. A new cache of canvas pixels needs one
 or the other.
 
+### The win celebration
+
+A match with a winner goes GAME! (1.2 s), then the winner's celebration, then the result screen
+(`client/src/render/celebration.ts`, timings and the pure parts in `celebration-plan.ts`; VersusScreen runs it, so local,
+online, VS BOTS and replays all have it). The idle drawing drops in over boiling speed lines (12 fps), a marker ring in
+its own colour (averaged from the idle cell's saturated pixels; the slot colour for an all-ink drawing) scribbles in,
+it snaps into its taunt cell with a tilt bounce (a fighter with no taunt cell hops), the name writes itself in over an
+underline with the player's name under it, and WINS! stamps down. A team win brings the whole team on in the team's
+colour, named "RED TEAM" with its fighters under it. 6 s, up to 8 s for a long win clip; any key, pad button, click or
+tap 0.35 s in skips to the result screen. Sound: the voice's `win` cue from the start, cut at the end and faded over its
+last 1.3 s when it plays that long, and its `taunt` cue at the pose with the music ducked under it; a voice with no
+win cue gets a landing thud and the GO sting at the stamp. With `prefers-reduced-motion` there's no shake, push-in,
+boil, drop or bounce. It reads nothing of the match but who won, so online every client plays it on its own clock;
+the host leaving the result screen still takes everyone back to the room, mid-celebration or not.
+`node scripts/winshots.mjs <base> <dir>` shoots it (`--phone`, `--upright`, `--record`, `--skip`), and
+`node scripts/onlinewin.mjs <base>` plays an online match to its end in two browsers.
+
 ## Audio
 
 Everything is synthesised in WebAudio (Kessler's approach): hits are noise bursts filtered by
@@ -431,7 +448,7 @@ loop per stage with an intensity input tied to the highest percent on screen.
 
 On top of that core, a fighter can have its own sounds (`client/src/audio/fighter-sounds.ts`): the bundle's `sounds`
 (the character generator's second pass finds them; files beside the bundle), which ride on the def as `def.sounds`. A
-cue is keyed by a move id, `ko` or `win`; `on: "start"` plays when the move starts (or the event happens), `on: "hit"`
+cue is keyed by a move id, `ko` or `win` (the win cue plays in the win celebration); `on: "start"` plays when the move starts (or the event happens), `on: "hit"`
 when the move's own hitbox connects (the sim's `hit` event names the move for a direct contact, not a shot or a throw).
 A move's start sound fades out fast when its fighter is knocked out of it (hitstun, tumble, grabbed, KO'd...) and the
 fighter's next move with a sound replaces it. There are no walk, jump, dash or hurt sounds: they'd play too often. A

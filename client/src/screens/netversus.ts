@@ -212,6 +212,8 @@ export class NetVersusScreen extends VersusScreen {
       return null;
     }
     if (this.opts.finished?.()) {
+      // the host moved on: a celebration still playing here goes quiet
+      this.celebration?.skip();
       this.cleanupMatch("done");
       return this.opts.exit("done");
     }

@@ -158,6 +158,8 @@ export function readMenu(devices: DeviceId[]): MenuInput {
       if (edge(B.PAUSE)) { m.start = true; hit = true; }
     }
     if (hit) { m.any = true; m.from = d; }
+    // any other button (shield, taunt...) is still a press, for "press anything"
+    else if (now.b & ~prev.b & ~B.DIGITAL) { m.any = true; m.from ??= d; }
     menuPrev.set(d, now);
   }
   // universal keyboard menu keys, whatever the fighter bindings say

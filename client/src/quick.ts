@@ -24,7 +24,7 @@ export async function loadFighters(ids: string[]): Promise<void> {
 
 /**
  * ?quick=1&p2=cpu&cpu=9&f=slugbert,woodstove&stage=rooftops&seed=3&boxes=1 skips the menus into a
- * match; &training=1 makes it training; cpu=showman is the CPU that fights for the camera (promo clips). No sign-in needed.
+ * match; &training=1 makes it training; &teams=1 a team battle; cpu=showman is the CPU that fights for the camera (promo clips). No sign-in needed.
  */
 export async function quickMatch(params: URLSearchParams, exit: () => Screen): Promise<VersusScreen> {
   const ids = (params.get("f") ?? "slugbert,woodstove").split(",").filter(Boolean);
@@ -42,7 +42,9 @@ export async function quickMatch(params: URLSearchParams, exit: () => Screen): P
   else await ensureStage(params.get("stage") ?? "proving");
   const training = params.get("training") === "1";
   const make = (): VersusScreen => {
-    const cfg = { stage: params.get("stage") ?? "proving", players: ids.map((id, i) => ({ fighter: id, cpu: sources[i].cpu })), rules: { stocks: Number(params.get("stocks") ?? 3), time: 0 }, seed: (Math.random() * 0xffffffff) >>> 0 };
+    // &teams=1: a team battle, red against blue in turn
+    const teams = params.get("teams") === "1";
+    const cfg = { stage: params.get("stage") ?? "proving", players: ids.map((id, i) => ({ fighter: id, cpu: sources[i].cpu, ...(teams ? { team: i % 2 } : {}) })), rules: { stocks: Number(params.get("stocks") ?? 3), time: 0, teams }, seed: (Math.random() * 0xffffffff) >>> 0 };
     return new VersusScreen(cfg, sources.map((s) => ({ ...s })), exit, make, training);
   };
   const v = make();
