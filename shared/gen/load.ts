@@ -110,11 +110,22 @@ export async function buildGenerated(b: GeneratedBundle): Promise<FighterDef> {
   const make = await instantiateGenerated(b.source);
   let def: FighterDef;
   try { def = make(generatedApi); } catch (e) { throw new Error(`generated fighter factory threw: ${e instanceof Error ? e.message : String(e)}`); }
-  def = { ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu };
+  def = withoutStandInTaunt({ ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu });
   if (!def.rig) def.rig = { anims: {}, loops: {} };
   const problems = validateGenerated(def);
   if (problems.length) throw new Error(`generated fighter ${b.id} invalid:\n${problems.join("\n")}`);
   return def;
+}
+
+/**
+ * A taunt comes with its own drawing (the sheet's `taunt` cell, from the character generator's second pass). Fighters
+ * made before that carry a stand-in `taunt` move from the old exemplar, a bob on an attack cell: it isn't playable.
+ */
+function withoutStandInTaunt(def: FighterDef): FighterDef {
+  if (def.sprite.cells.taunt) return def;
+  const drop = (moves: Record<string, Move>): Record<string, Move> => Object.fromEntries(Object.entries(moves).filter(([id]) => id !== "taunt"));
+  const forms = def.forms && Object.fromEntries(Object.entries(def.forms).map(([name, o]) => [name, o?.moves ? { ...o, moves: drop(o.moves) } : o]));
+  return { ...def, moves: def.moves && drop(def.moves), ...(forms ? { forms } : {}) };
 }
 
 const STAT_RANGES: Record<string, [number, number]> = {

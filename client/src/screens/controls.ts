@@ -23,6 +23,7 @@ const GROUPS: { name: string; note?: string; actions: KeyAction[] }[] = [
   { name: "SPECIAL", note: "up + special flies you back", actions: ["special"] },
   { name: "SHIELD", note: "+ a direction: dodge", actions: ["shield"] },
   { name: "SMASH", note: "+ a direction: smash right away", actions: ["smash"] },
+  { name: "TAUNT", note: "in practice, the helper key too", actions: ["taunt"] },
 ];
 const MARK: Partial<Record<KeyAction, string>> = { up: "▲", left: "◀", down: "▼", right: "▶" };
 
@@ -51,7 +52,7 @@ const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 /** The pad's fixed parts: the sticks, back and start. */
 const PAD_FIXED: { name: string; note?: string; x: number; y: number; parts: (keyof typeof PAD_PARTS)[] }[] = [
-  { name: "PRACTICE KEY", note: "only in practice", x: 850, y: 250, parts: ["back"] },
+  { name: "TAUNT", note: "in practice, the helper key too", x: 850, y: 250, parts: ["back"] },
   { name: "PAUSE", x: 1070, y: 250, parts: ["start"] },
   { name: "MOVE", note: "flick it with ATTACK: SMASH", x: 330, y: 500, parts: ["lstick", "dpad"] },
   { name: "SMASH", note: "in the air: air attacks", x: 1600, y: 715, parts: ["rstick"] },

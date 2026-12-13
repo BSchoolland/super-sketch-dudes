@@ -221,6 +221,14 @@ splashes belong there, so they also happen on a direct hit (the engine takes a p
 The training mode hitbox view and the pose sheet both read the same data, so what's
 documented is what ships.
 
+**The taunt.** A fighter whose sheet has a `taunt` cell (the character generator's second pass draws it) has a `taunt`
+move: no hitboxes, no gameplay. `B.TAUNT` (T, ', gamepad Back) starts it on the press, never buffered, when the fighter
+is standing free (idle, walk, dash, run, skid, crouch; not out of another move's end); a hit ends it like any move. A
+`taunt` move on a fighter without the cell is the old exemplar's stand-in and `buildGenerated` drops it. CPUs never
+press it and touch has no button for it. In practice the key is also the helper key (`client/src/input/practicekey.ts`):
+held with shield, special or up/down it's a helper and the sim never sees it; let go on its own, it reaches the sim as
+that frame's press.
+
 ### Rig conventions (get these right or every pose is wrong)
 
 - Bone angles are degrees relative to the parent bone. World angle 0 points **down**, 90 points

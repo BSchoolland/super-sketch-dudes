@@ -37,7 +37,7 @@ export type MoveId =
   | "nair" | "fair" | "bair" | "uair" | "dair"
   | "grab" | "dashGrab" | "pummel" | "fthrow" | "bthrow" | "uthrow" | "dthrow"
   | "nspecial" | "sspecial" | "uspecial" | "dspecial"
-  | "ledgeAttack" | "getupAttack"
+  | "ledgeAttack" | "getupAttack" | "taunt"
   | (string & {});
 
 export interface Hitbox {
