@@ -91,6 +91,19 @@ function restore(): void {
 }
 
 export const jobOf = (id: string): ForgeJob | undefined => jobs.get(id);
+/** The job that made this character, once it's made. */
+export const madeJobOf = (fighterId: string): ForgeJob | undefined => [...jobs.values()].find((j) => j.fighterId === fighterId && j.status === "done");
+
+/** Told of every character the forge finishes (server/polish.ts queues its second pass). */
+const madeListeners: ((job: ForgeJob) => void)[] = [];
+export const onCharacterMade = (fn: (job: ForgeJob) => void): void => void madeListeners.push(fn);
+
+/** Why the generator can't take on a second pass now (characters come first, and nothing runs while it rests), or null. */
+export function busyForPolish(now = Date.now()): string | null {
+  if ([...jobs.values()].some((j) => j.status === "queued")) return "a character is waiting in line";
+  const resting = restingOf(jobs.values(), now, workerState(now));
+  return resting ? `the generator is resting (${resting.kind})` : null;
+}
 export const drawingUrlOf = (fighterId: string): string => `${genBase}/drawings/${fighterId}.png`;
 
 export function charStatusOf(job: ForgeJob): CharStatus {
@@ -469,6 +482,10 @@ export function attachForge(api: express.Router, opts: ForgeOptions): void {
       const error = e instanceof Error ? e.message : String(e);
       setStatus(job, "failed", "", error.slice(0, 300));
       res.status(400).json({ error });
+      return;
+    }
+    for (const made of madeListeners) {
+      try { made(job); } catch (e) { console.error(`forge: after ${job.fighterId} was made: ${e instanceof Error ? e.stack : String(e)}`); }
     }
   });
   api.get("/forge/health", (req, res) => { if (!forgeAuth(req, res)) return; res.json({ ok: true, queued: queue.length, jobs: jobs.size }); });

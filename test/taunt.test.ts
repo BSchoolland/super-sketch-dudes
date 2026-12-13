@@ -169,7 +169,10 @@ describe("loading a fighter", () => {
     const lamp = houseBundle("rocket");
     expect(lamp.source).toContain('taunt: mv("taunt"');
     expect((await buildGenerated(lamp)).moves.taunt).toBeUndefined();
-    const drawn = await buildGenerated({ ...lamp, id: "rocket-drawn", sprite: { ...lamp.sprite, cells: { ...lamp.sprite.cells, taunt: lamp.sprite.cells.idle } } });
+    const source = lamp.source.replace(/(taunt: mv\("taunt".*)\{ cell: "atk-up" \}/, '$1{ cell: "taunt" }');
+    const sprite = { ...lamp.sprite, cells: { ...lamp.sprite.cells, taunt: lamp.sprite.cells.idle } };
+    const drawn = await buildGenerated({ ...lamp, id: "rocket-drawn", source, sprite });
     expect(drawn.moves.taunt).toBeDefined();
+    await expect(buildGenerated({ ...lamp, id: "rocket-drawn", sprite })).rejects.toThrow('taunt.cell must be "taunt"');
   });
 });

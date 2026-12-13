@@ -50,8 +50,8 @@ function traces(def: FighterDef, opponents: HouseId[]): Trace[] {
   return out;
 }
 
-/** Empty when the two play identically; otherwise one line per place they part ways. */
-export async function sameGame(before: GeneratedBundle, after: GeneratedBundle): Promise<string[]> {
+/** Empty when the two play identically; otherwise one line per place they part ways. `added`: moves `after` may have that `before` doesn't (the second pass's taunt). */
+export async function sameGame(before: GeneratedBundle, after: GeneratedBundle, added: readonly string[] = []): Promise<string[]> {
   const opponents = HOUSE_ROSTER.map((h) => h.id).filter((h) => h !== before.id) as HouseId[];
   for (const h of opponents) await loadHouse(h);
   const a = await build(before, before.cpu);
@@ -60,7 +60,8 @@ export async function sameGame(before: GeneratedBundle, after: GeneratedBundle):
   const ta = traces(await build(before, cpu), opponents);
   const b = await build(after, cpu);
   const problems: string[] = [];
-  const movesA = Object.keys(a.moves).sort().join(","), movesB = Object.keys(b.moves).sort().join(",");
+  const keys = (d: FighterDef) => Object.keys(d.moves).filter((m) => !added.includes(m)).sort().join(",");
+  const movesA = keys(a), movesB = keys(b);
   if (movesA !== movesB) problems.push(`the moves changed: before ${movesA}; after ${movesB}`);
   if (JSON.stringify(a.stats) !== JSON.stringify(b.stats)) problems.push("the stats changed");
   const tb = traces(b, opponents);

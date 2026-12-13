@@ -208,6 +208,23 @@ deal, completion, level-up, claim, conversion and spend to `<data>/bounties.json
 - `node scripts/bountyshots.mjs` screenshots every state above on a desktop and a phone both ways, from a fresh
   data dir.
 
+## The character generator's second pass
+
+Making a character stays one session (forge/PROMPT.md); its sounds and taunt come after, in a second pass, so they add
+nothing to the wait. `server/polish.ts` queues one for every character the forge finishes (`onCharacterMade`) and hands
+it to the worker only while no character is waiting in line and the forge isn't resting (`busyForPolish`): it never takes
+the generator from making characters, and it isn't counted against the budget. While it's queued or running the library
+entry has `polishing: true` and the character plays as it is. The pass ends in a new immutable version: the same cells,
+sheet and CPU study, the taunt cells, a `sounds` map (`SoundCue` in shared/gen/load.ts: `{ url, on: "start" | "hit", gain }`
+by move id, `ko` or `win`, files under `sfx/`) and a module with a `taunt` move; the entry's bundleUrl moves to it. The
+server refuses one whose defs play differently (`playChanges`, shared/gen/same-play.ts) and fails a pass whose character
+was revised or deleted meanwhile, rather than overwrite it. A failed pass is logged (its own `polish` wide event), never
+shown: the character keeps playing without. How the worker runs it: forge/README.md.
+
+A taunt is a move that only poses: no hitboxes, hook or anything else that plays, 45 to 150 frames, on its own drawing
+(`cell: "taunt"`; a form may have `taunt-<form>`), checked in `validateGenerated`. Fighters made before October define a
+`taunt` move from when the game had one; with no taunt cell it's dropped on load, so only a second pass's taunt exists.
+
 ## Determinism (non-negotiable; rollback depends on it)
 
 - `shared/` never touches `Math.sin/cos/tan/atan2/pow/exp/log/random`, `Date`, `performance`,

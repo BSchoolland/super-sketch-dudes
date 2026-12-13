@@ -316,6 +316,15 @@ export function setHeld(id: string, held: boolean): boolean {
   return true;
 }
 
+/** The generator's second pass is on a character (queued or running), or no longer is. False if there's no such character. */
+export function setPolishing(id: string, on: boolean): boolean {
+  const e = findCharacter(id);
+  if (!e) return false;
+  if (on) e.polishing = true; else delete e.polishing;
+  write(e.owner);
+  return true;
+}
+
 /** A moderator pulling a character: gone from its owner's library and from everyone who saved it. False if there's no such character. */
 export function takeDown(id: string): boolean {
   const e = findCharacter(id);

@@ -15,6 +15,7 @@ import { applyName, attachAuth, playerFromSession } from "./auth";
 import { attachNameJudging } from "./name-requests";
 import { initLibrary } from "./library";
 import { attachForge } from "./forge";
+import { attachPolish } from "./polish";
 import { webhookAlert } from "./forge-watch";
 import { attachCharacters } from "./characters";
 import { attachBounties, loadBounties } from "./bounties";
@@ -80,6 +81,7 @@ attachAuth(api, {
   crazygames: { jwks: process.env.CRAZYGAMES_JWKS ?? CRAZYGAMES_JWKS, gameId: CRAZYGAMES_GAME_ID },
 });
 attachForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen`, alert: FORGE_ALERT_WEBHOOK ? webhookAlert(FORGE_ALERT_WEBHOOK) : null });
+attachPolish(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/gen` });
 // typed names wait for the moderator's judges, which the forge worker runs
 attachNameJudging(api, { token: FORGE_TOKEN, rename: applyName });
 // before the characters: their GET /characters/:id would take /characters/shared

@@ -1,0 +1,1 @@
+The fighter you built here shipped, and players are fighting with it. This is a second pass on it, in a fresh checkout of the game: `{{WORK}}` has the fighter exactly as it's live now (`{{ID}}.fighter.js`), its cells and the drawing. This pass has its own deploy, below; don't run deploy.ts.

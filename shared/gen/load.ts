@@ -98,6 +98,8 @@ function toBase64(s: string): string {
 
 /** A fighter's own sound for one of its moves or one event; files live beside the bundle (/gen/<id>/<ver>/sfx/<slot>.<ext>). */
 export interface SoundCue { url: string; on: "start" | "hit"; gain: number }
+/** Sound slots that aren't moves: this fighter is KO'd, this fighter wins the match. */
+export const SOUND_EVENTS = ["ko", "win"] as const;
 
 export interface GeneratedBundle {
   id: string;
@@ -117,7 +119,7 @@ export async function buildGenerated(b: GeneratedBundle): Promise<FighterDef> {
   try { def = make(generatedApi); } catch (e) { throw new Error(`generated fighter factory threw: ${e instanceof Error ? e.message : String(e)}`); }
   def = withoutStandInTaunt({ ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu, sounds: b.sounds });
   if (!def.rig) def.rig = { anims: {}, loops: {} };
-  const problems = validateGenerated(def);
+  const problems = [...validateGenerated(def), ...validateSounds(b.sounds, def)];
   if (problems.length) throw new Error(`generated fighter ${b.id} invalid:\n${problems.join("\n")}`);
   return def;
 }
@@ -131,6 +133,40 @@ function withoutStandInTaunt(def: FighterDef): FighterDef {
   const drop = (moves: Record<string, Move>): Record<string, Move> => Object.fromEntries(Object.entries(moves).filter(([id]) => id !== "taunt"));
   const forms = def.forms && Object.fromEntries(Object.entries(def.forms).map(([name, o]) => [name, o?.moves ? { ...o, moves: drop(o.moves) } : o]));
   return { ...def, moves: def.moves && drop(def.moves), ...(forms ? { forms } : {}) };
+}
+
+/** Problems with a bundle's sounds: each names a move the fighter (or one of its forms) has, or an event. */
+export function validateSounds(sounds: unknown, def: FighterDef): string[] {
+  if (sounds === undefined) return [];
+  if (!sounds || typeof sounds !== "object" || Array.isArray(sounds)) return ["sounds must be an object of { url, on, gain } by move id"];
+  const moves = new Set([...Object.keys(def.moves ?? {}), ...Object.values(def.forms ?? {}).flatMap((o) => Object.keys(o?.moves ?? {}))]);
+  const p: string[] = [];
+  for (const [slot, cue] of Object.entries(sounds as Record<string, Partial<SoundCue>>)) {
+    const at = `sounds.${slot}`;
+    const event = (SOUND_EVENTS as readonly string[]).includes(slot);
+    if (!event && !moves.has(slot)) p.push(`${at}: the fighter has no move ${slot} (a sound is for one of its moves, or ${SOUND_EVENTS.join(" or ")})`);
+    if (!cue || typeof cue !== "object") { p.push(`${at} must be an object`); continue; }
+    if (typeof cue.url !== "string" || !cue.url) p.push(`${at}.url must be a string`);
+    if (cue.on !== "start" && cue.on !== "hit") p.push(`${at}.on must be "start" or "hit"`);
+    else if (event && cue.on !== "start") p.push(`${at}.on must be "start": ${slot} is an event, not a move that hits`);
+    if (typeof cue.gain !== "number" || !isFinite(cue.gain) || cue.gain <= 0 || cue.gain > 2) p.push(`${at}.gain must be a number above 0, at most 2`);
+  }
+  return p;
+}
+
+/** How long a taunt lasts, in frames. */
+export const TAUNT_FRAMES = { min: 45, max: 150 } as const;
+/** What a taunt move may set: how it looks, never how it plays. */
+const TAUNT_KEYS = new Set(["id", "total", "hitboxes", "poses", "cell", "cells", "cellFlip", "draw", "fx", "sfx", "canTurn"]);
+
+/** The taunt shows its own drawing (`taunt`, or `taunt-<form>` in a form) and does nothing to anyone. */
+function checkTaunt(mv: Move, at: string, inForm: boolean, p: string[]): void {
+  for (const k of Object.keys(mv)) if (!TAUNT_KEYS.has(k)) p.push(`${at}taunt.${k}: a taunt can't set ${k} (it may only pose, draw and show its taunt cell)`);
+  if (Array.isArray(mv.hitboxes) && mv.hitboxes.length) p.push(`${at}taunt has hitboxes: a taunt hits nobody`);
+  if (Number.isInteger(mv.total) && (mv.total < TAUNT_FRAMES.min || mv.total > TAUNT_FRAMES.max)) p.push(`${at}taunt.total must be ${TAUNT_FRAMES.min}..${TAUNT_FRAMES.max} frames`);
+  const tauntCell = (c: unknown) => c === "taunt" || (inForm && typeof c === "string" && /^taunt-[\w-]+$/.test(c));
+  if (!tauntCell(mv.cell)) p.push(`${at}taunt.cell must be "taunt"${inForm ? ' (or a form\'s own "taunt-<form>")' : ""}`);
+  for (const [, c] of mv.cells ?? []) if (!tauntCell(c)) p.push(`${at}taunt.cells may only name taunt cells, not "${c}"`);
 }
 
 const STAT_RANGES: Record<string, [number, number]> = {
@@ -213,6 +249,7 @@ export function validateGenerated(def: FighterDef, { strict = false } = {}): str
   for (const c of SPRITE_CELLS) if (!cells.has(c)) p.push(`sprite is missing cell ${c}`);
   if (def.looks !== undefined) checkLooks(def.looks, cells, def.sprite?.px ?? 512, p);
   checkMoves(def.moves, def, cells, p, "", strict);
+  if (def.moves.taunt) checkTaunt(def.moves.taunt, "", false, p);
   checkAnims(def.sprite?.anims ?? {}, cells, p, "sprite.anims", strict);
   if (def.forms !== undefined || def.form !== undefined) {
     if (!def.forms || typeof def.forms !== "object") p.push("forms must be an object of form overlays");
@@ -226,6 +263,7 @@ export function validateGenerated(def: FighterDef, { strict = false } = {}): str
         else if (v < lo || v > hi) p.push(`forms.${name}.stats.${k}=${v} outside ${lo}..${hi}`);
       }
       if (o.moves) checkMoves(o.moves, merged, cells, p, `forms.${name}.`, strict);
+      if (o.moves?.taunt) checkTaunt(o.moves.taunt, `forms.${name}.`, true, p);
       checkAnims(o.anims ?? {}, cells, p, `forms.${name}.anims`, strict);
     }
   }
