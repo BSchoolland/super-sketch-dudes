@@ -14,6 +14,7 @@ import type { WideEvent } from "../shared/wide";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
 import { claimsBetween, claimsOf, currentBudget, ipKeyOf, loadBudget, restingOf, standing, weekOf, type Allowance, type BudgetJob } from "./budget";
+import { dayOf, heldOf } from "./bounties";
 import { checkForge, initForgeWatch, workerPolled, workerState, workerUnavailable, type Alert } from "./forge-watch";
 import type { ForgeStanding } from "../shared/account";
 import { forgetStrokes, storeStrokes } from "./strokes";
@@ -177,7 +178,7 @@ function nextFairJob(): ForgeJob | null {
 
 /** Where a player stands with the forge budget; `ip` is their address (the per-network cap on guests). */
 export function standingOf(player: Player, ip: string, now = Date.now()): ForgeStanding {
-  return { ...standing(player, ip, [...jobs.values()], now, workerState(now)), gift: giftOf(player.id) };
+  return { ...standing(player, ip, [...jobs.values()], now, workerState(now), heldOf(player.id, now), dayOf(now)), gift: giftOf(player.id) };
 }
 
 /**

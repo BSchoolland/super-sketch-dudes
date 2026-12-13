@@ -9,6 +9,7 @@ import { drawBanner } from "../render/hud";
 import type { DeviceId, MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import type { MatchTelemetry } from "../telemetry/match";
+import { reportMatch } from "../bounties";
 import { RollbackMatch } from "../net/match";
 import { RollbackSession, type SessionHandoff } from "../net/rollback";
 import { swap } from "../handoff";
@@ -137,6 +138,7 @@ export class NetVersusScreen extends VersusScreen {
     this.renderer.names = names;
     if (opts.resume) this.countdown = 0;
     telemetry.attach(session, this.renderer, link);
+    this.reportEnd = (st, paid) => reportMatch(telemetry.trace, "online", opts.config, opts.localSlot, st, paid);
     this.unsubscribers.push(
       opts.transport.onLobby((message) => {
         opts.onLobby?.(message);

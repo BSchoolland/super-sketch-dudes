@@ -6,12 +6,14 @@ import path from "node:path";
 import type { Server } from "node:http";
 import { attachAuth } from "../server/auth";
 import { initLibrary } from "../server/library";
-import { attachMapForge } from "../server/map-forge";
+import { attachMapForge, NO_MAPS } from "../server/map-forge";
+import { boardOf, dayOf, loadBounties } from "../server/bounties";
+import { loadBudget } from "../server/budget";
 import { attachModeration } from "../server/moderation";
 import { MAP_PAD, parseMapStrokes } from "../shared/map-strokes";
 import { isForgedBundlePath } from "../shared/gen/map-load";
 
-/** The map forge's server side: the maker's endpoints behind map-makers.json, the worker's behind the forge token. */
+/** The map forge's server side: the maker's endpoints paid for with map generations, the worker's behind the forge token. */
 const TOKEN = "test-forge-token";
 const servers: Server[] = [];
 const dirs: string[] = [];
@@ -29,17 +31,22 @@ const files = (extra: Record<string, string> = {}) => ({
   ...extra,
 });
 
-async function site(makers: string[] | "dev") {
+/** `maps`: map generations each player holds; `staff`: staff.json; `devLogin`: a dev server, where anyone makes maps. */
+async function site(opts: { maps?: Record<string, number>; staff?: string[]; devLogin?: boolean } = {}) {
   const app = express();
   const api = express.Router();
   api.use(express.json({ limit: "80mb" }));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "map-forge-"));
   dirs.push(dataDir);
-  if (makers !== "dev") fs.writeFileSync(path.join(dataDir, "map-makers.json"), JSON.stringify(makers));
+  const day = dayOf(Date.now()).key;
+  fs.writeFileSync(path.join(dataDir, "bounties.json"), JSON.stringify(Object.fromEntries(Object.entries(opts.maps ?? {}).map(([id, maps]) => [id, { day, cards: [], held: 0, maps, waiting: [], xp: 0, matches: [], seq: 0 }]))));
+  fs.writeFileSync(path.join(dataDir, "staff.json"), JSON.stringify(opts.staff ?? []));
+  loadBudget(dataDir);
+  loadBounties(dataDir, { devLogin: !!opts.devLogin });
   initLibrary(dataDir);
   attachModeration(dataDir);
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  const genDir = attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: makers === "dev" });
+  const genDir = attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen" });
   app.use("/api", api);
   app.use("/map-gen", express.static(genDir));
   const server = app.listen(0, "127.0.0.1");
@@ -72,7 +79,7 @@ describe("map strokes", () => {
 
 describe("map forge", () => {
   it("the forge token's holder can put a map back on a maker's account from its files", async () => {
-    const s = await site(["dev-ben"]);
+    const s = await site();
     const body = { owner: "dev-ben", ownerName: "Ben", name: "default", description: "keep it boring", drawing: PNG, markup: PNG, strokes };
     const ben = await s.signIn("Ben");
     expect((await s.call("POST", "/forge/map-jobs/import", body, ben)).status).toBe(401);
@@ -83,27 +90,30 @@ describe("map forge", () => {
     expect((await s.call("DELETE", `/map-forge/${id}`, undefined, ben)).status).toBe(204);
   });
 
-  it("only map makers may submit; a map goes through judging and making to served files", async () => {
-    const s = await site(["dev-ben"]);
+  it("a map spends a map generation, and a player without one can't send it; it goes through judging and making to served files", async () => {
+    const s = await site({ maps: { "dev-ben": 1 } });
     const kid = await s.signIn("Kid");
     // a description longer than the (generous) cap is refused
     const ben0 = await s.signIn("Ben");
     expect((await s.call("POST", "/map-forge", { name: "X", description: "x".repeat(2001), drawing: PNG, markup: PNG, strokes }, ben0)).status).toBe(400);
-    expect((await s.call("POST", "/map-forge", { name: "X", drawing: PNG, markup: PNG, strokes }, kid)).status).toBe(403);
-    expect(await (await s.call("GET", "/map-forge", undefined, kid)).json()).toEqual({ canMake: false, maps: [] });
+    const refused = await s.call("POST", "/map-forge", { name: "X", drawing: PNG, markup: PNG, strokes }, kid);
+    expect([refused.status, (await refused.json()).error]).toEqual([429, NO_MAPS]);
+    expect(await (await s.call("GET", "/map-forge", undefined, kid)).json()).toEqual({ canMake: true, maps: [] });
 
     const ben = await s.signIn("Ben");
     const made = await s.call("POST", "/map-forge", { name: "sky island", description: "a floating island; the tree can be chopped", drawing: PNG, markup: PNG, strokes }, ben);
     expect(made.status).toBe(200);
     const { id } = await made.json();
     expect(id).toMatch(/^fmap-[0-9a-f]{10}$/);
+    expect(boardOf("dev-ben").maps).toBe(0);
+    expect((await s.call("POST", "/map-forge", { name: "AGAIN", drawing: PNG, markup: PNG, strokes }, ben)).status).toBe(429);
     // what it was drawn and written with comes back for a copy, to its maker only
     const src = await (await s.call("GET", `/map-forge/${id}/source`, undefined, ben)).json();
     expect(src).toMatchObject({ name: "SKY ISLAND", description: "a floating island; the tree can be chopped", strokes: { texts: [{ text: "this flies past" }] } });
-    expect((await s.call("GET", `/map-forge/${id}/source`, undefined, kid)).status).toBe(403);
+    expect((await s.call("GET", `/map-forge/${id}/source`, undefined, kid)).status).toBe(404);
     // the drawing is the maker's alone
     expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, ben)).status).toBe(200);
-    expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, kid)).status).toBe(403);
+    expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, kid)).status).toBe(404);
 
     expect((await s.call("GET", "/forge/map-jobs/next")).status).toBe(401);
     const job = await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json();
@@ -132,7 +142,7 @@ describe("map forge", () => {
     expect((await served.json()).stage).toBe("stage.js");
 
     // its maker can star it (it's then in their stage select); nobody else can
-    expect((await s.call("POST", `/map-forge/${id}/favorite`, { on: true }, kid)).status).toBe(403);
+    expect((await s.call("POST", `/map-forge/${id}/favorite`, { on: true }, kid)).status).toBe(404);
     expect((await (await s.call("POST", `/map-forge/${id}/favorite`, { on: true }, ben)).json()).favorite).toBe(true);
     expect((await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0].favorite).toBe(true);
     expect(isForgedBundlePath(ready.bundleUrl, id)).toBe(true);
@@ -148,7 +158,7 @@ describe("map forge", () => {
   });
 
   it("a map both judges flag is blocked with the reason, and can't be tried again", async () => {
-    const s = await site(["dev-ben"]);
+    const s = await site({ maps: { "dev-ben": 1 } });
     const ben = await s.signIn("Ben");
     const { id } = await (await s.call("POST", "/map-forge", { name: "RUDE", drawing: PNG, markup: PNG, strokes }, ben)).json();
     await s.call("GET", "/forge/map-jobs/next", undefined, s.worker);
@@ -160,19 +170,43 @@ describe("map forge", () => {
     expect((await s.call("POST", `/map-forge/${id}/retry`, {}, ben)).status).toBe(409);
   });
 
-  it("a failed map shows the maker a plain sorry, and goes back in line on retry or the token's requeue", async () => {
-    const s = await site("dev");
+  it("a failed map shows the maker a plain sorry, goes back once on TRY AGAIN, and as often as the token's holder sends it", async () => {
+    const s = await site({ maps: { "dev-ben": 1 } });
     const ben = await s.signIn("Ben");
     const { id } = await (await s.call("POST", "/map-forge", { name: "OOPS", drawing: PNG, markup: PNG, strokes }, ben)).json();
-    await s.call("GET", "/forge/map-jobs/next", undefined, s.worker);
-    await s.call("POST", `/forge/map-jobs/${id}/fail`, { error: "agent stopped: stage.js lint line 3" }, s.worker);
-    const entry = (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0];
-    expect(entry.status).toBe("failed");
+    const fail = async () => {
+      await s.call("GET", "/forge/map-jobs/next", undefined, s.worker);
+      await s.call("POST", `/forge/map-jobs/${id}/fail`, { error: "agent stopped: stage.js lint line 3" }, s.worker);
+      return (await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0];
+    };
+    const entry = await fail();
+    expect(entry).toMatchObject({ status: "failed", retryable: true });
     expect(entry.error).not.toMatch(/lint/);
+    expect((await (await s.call("POST", `/map-forge/${id}/retry`, {}, ben)).json()).status).toBe("queued");
+    expect(await fail()).toMatchObject({ status: "failed", retryable: false });
+    expect((await s.call("POST", `/map-forge/${id}/retry`, {}, ben)).status).toBe(409);
+    expect(boardOf("dev-ben").maps).toBe(0);
     expect((await (await s.call("POST", `/forge/map-jobs/${id}/requeue`, {}, s.worker)).json()).status).toBe("queued");
     expect((await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json()).id).toBe(id);
     // and deleting it takes everything with it
     expect((await s.call("DELETE", `/map-forge/${id}`, undefined, ben)).status).toBe(204);
     expect(fs.existsSync(path.join(s.dataDir, "map-forge", id))).toBe(false);
+  });
+
+  it("staff and a dev server's players make maps without a map generation, spending the ones they hold first", async () => {
+    const clear = async (s: Awaited<ReturnType<typeof site>>, who: Record<string, string>) => {
+      for (const m of (await (await s.call("GET", "/map-forge", undefined, who)).json()).maps) await s.call("DELETE", `/map-forge/${m.id}`, undefined, who);
+    };
+    const staff = await site({ maps: { "dev-boss": 1 }, staff: ["dev-boss"] });
+    const boss = await staff.signIn("Boss");
+    for (let i = 0; i < 3; i++) expect((await staff.call("POST", "/map-forge", { name: `M${i}`, drawing: PNG, markup: PNG, strokes }, boss)).status).toBe(200);
+    expect(boardOf("dev-boss")).toMatchObject({ maps: 0, mapsUnlimited: true });
+    expect((await staff.call("POST", "/map-forge", { name: "NO", drawing: PNG, markup: PNG, strokes }, await staff.signIn("Kid"))).status).toBe(429);
+    await clear(staff, boss);
+    const dev = await site({ devLogin: true });
+    const kid = await dev.signIn("Kid");
+    expect((await dev.call("POST", "/map-forge", { name: "FREE", drawing: PNG, markup: PNG, strokes }, kid)).status).toBe(200);
+    expect(boardOf("dev-kid").mapsUnlimited).toBe(true);
+    await clear(dev, kid);
   });
 });

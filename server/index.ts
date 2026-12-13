@@ -17,6 +17,7 @@ import { initLibrary } from "./library";
 import { attachForge } from "./forge";
 import { webhookAlert } from "./forge-watch";
 import { attachCharacters } from "./characters";
+import { attachBounties, loadBounties } from "./bounties";
 import { attachMapForge } from "./map-forge";
 import { attachBrawlStats } from "./brawl-stats";
 import { attachEvents, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
@@ -72,6 +73,7 @@ const FORGE_ALERT_WEBHOOK = process.env.FORGE_ALERT_WEBHOOK || null;
 if (!FORGE_ALERT_WEBHOOK) console.warn("FORGE_ALERT_WEBHOOK unset: nobody is told when the forge worker stops polling");
 // sign-in, libraries, the forge queue, the creator
 initLibrary(DATA_DIR);
+loadBounties(DATA_DIR, { devLogin: process.env.DEV_LOGIN === "1" });
 attachAuth(api, {
   dataDir: DATA_DIR, devLogin: process.env.DEV_LOGIN === "1", botKey: process.env.BOT_LOGIN_KEY || null,
   discord: { api: process.env.DISCORD_API ?? "https://discord.com/api", clientSecret: DISCORD_CLIENT_SECRET },
@@ -83,8 +85,9 @@ attachNameJudging(api, { token: FORGE_TOKEN, rename: applyName });
 // before the characters: their GET /characters/:id would take /characters/shared
 attachShareApi(api, FORGE_TOKEN);
 attachCharacters(api, FORGE_TOKEN, DATA_DIR);
-// forged maps: drawings from the accounts in map-makers.json in, the forge worker's stages out, served under map-gen/
-const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, devLogin: process.env.DEV_LOGIN === "1" });
+attachBounties(api);
+// forged maps: drawings paid for with map generations in, the forge worker's stages out, served under map-gen/
+const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen` });
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {
   try {

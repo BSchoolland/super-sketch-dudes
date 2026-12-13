@@ -40,7 +40,7 @@ async function up(url, what) {
   fail(`${what} never came up at ${url}`);
 }
 const budget = (over) => fs.writeFileSync(path.join(data, "forge-budget.json"), JSON.stringify({
-  perWeek: 3, weekStartsAt: new Date(Date.now() - 3_600_000).toISOString(), paused: null, perPlayerPerDay: 2, waitingPerPlayer: 1, guest: { lifetime: 1, perIpPerDay: 2 }, ...over,
+  perWeek: 3, weekStartsAt: new Date(Date.now() - 3_600_000).toISOString(), paused: null, perPlayerPerDay: 2, waitingPerPlayer: 1, guest: { perDay: 1, perIpPerDay: 2 }, ...over,
 }));
 let api = null;
 /** A page that fetches while the server restarts logs a failed request; that's expected then, and only then. */

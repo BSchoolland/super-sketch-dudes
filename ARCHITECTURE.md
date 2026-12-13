@@ -33,7 +33,7 @@ sketch-battle/
     src/audio/       procedural WebAudio sfx + music
     src/telemetry/   wide events: the page session, each online match's view, sent to /api/events
   server/index.ts    static files, /api/health, /api/events, lobby + input relay over /ws
-  server/map-forge.ts  /api/map-forge: map makers' drawings in (gated by map-makers.json), forged stages out
+  server/map-forge.ts  /api/map-forge: drawings in (each spends a map generation), forged stages out
   server/events.ts   wide event store writer, request/process events; eventlog.ts reads it back
   scripts/           headless: ladder (CPU vs CPU matchups), frames (dump move data),
                      shots (Playwright screenshots of every screen), smoke, deploy.sh
@@ -132,18 +132,18 @@ stops the server; a change takes a restart, which hands off like a deploy):
 
 ```json
 { "perWeek": 100, "weekStartsAt": "2026-11-06T19:00:00Z", "paused": null,
-  "perPlayerPerDay": 3, "waitingPerPlayer": 1, "guest": { "lifetime": 1, "perIpPerDay": 3 } }
+  "waitingPerPlayer": 1, "guest": { "perIpPerDay": 3 } }
 ```
 
 - A forge counts against the week when the worker claims it (`claims` on the job in forge-jobs.json: the count
   is derived from the jobs, so it survives restarts and handoffs). Failed, moderator-blocked and retried forges
   count. Weeks are 7-day windows from `weekStartsAt`, in both directions, so moving the anchor moves every window.
-- A player's allowance is charged when they send a drawing: `perPlayerPerDay` in any 24 hours for a signed-in
-  player; a guest (`guest-…` id) gets `lifetime` ever, and guests from one address (`clientIp`, kept only as a
-  hash, `ipKey`) get `perIpPerDay` between them. Staff (`<data>/staff.json`) have no per-player limit.
+- Sending a drawing spends one of the drawings the player holds (below). Guests (`guest-…` ids) from one address
+  (`clientIp`, kept only as a hash, `ipKey`) may send `perIpPerDay` between them a day. Staff (`<data>/staff.json`)
+  spend like anyone and may fill their pile to the cap (REFILL on the creator's wall).
 - Bonus characters (`server/bonus.ts`, `<data>/bonus-grants.json`: player or guest id -> characters, fighterIds,
-  note, grantedAt) are spent only once a player's own allowance is used up and never expire; a job sent on one has
-  allowance "bonus" and doesn't use up the day. The player gets one card (the tour's card set in
+  note, grantedAt) are spent only once a player's pile is empty and never expire; a job sent on one has allowance
+  "bonus" and doesn't touch the pile. The player gets one card (the tour's card set in
   client/src/screens/tour.ts, words in gift-words.ts) naming the grant's characters as they're called now, closed
   with POST /characters/bonus/close and remembered in `<data>/bonus-seen.json`.
 - Resting: `paused` (the kill switch, with the reason players read), the worker offline, its agent unavailable, or
@@ -166,6 +166,47 @@ stops the server; a change takes a restart, which hands off like a deploy):
   resting. The title, the creator, the describe page, MY CHARACTERS and the forging screen word it
   (`forgeWords` in client/src/screens/character.ts). `npm run forge-budget` prints the week from the live data;
   `node scripts/budgetcheck.mjs` walks every state in a browser.
+
+## Drawings, map generations, bounties and levels
+
+A player holds a pile of drawings, at most `DRAWING_CAP`, and a few map generations, at most `MAP_CAP`; neither
+expires. The first look each day (midnight Central) adds the day's gift of drawings (`DAILY_GIFT`, fewer for
+guests) and deals bounties; bounties and levels add more drawings, and bounties alone pay map generations (no
+gift, no level). A reward that doesn't fit under its cap waits on the BOUNTIES board to be claimed once there's
+room, or turned into XP (`XP_PER_DRAWING`, `XP_PER_MAP` each); what is still waiting at the day's end turns into XP
+by itself. Every number is in `server/progression.ts`: the caps, the gift, the bounty pool (each an easy, medium or
+hard task, a goal and a reward of `draws`, `maps`, `xp`), how many of each tier a day deals and the range of
+drawings and of map generations a day's deal pays (redrawn until it does), the XP a match pays, and the level
+table. `npm test` checks the pool can always be dealt. `server/bounties.ts` keeps each player's pile, map
+generations, waiting rewards, today's deal and progress, and XP in `<data>/bounties.json`, and logs every gift,
+deal, completion, level-up, claim, conversion and spend to `<data>/bounties.jsonl`. A player with no record yet
+(everyone, the first day after this shipped) gets the day's gift and deal on their first look.
+
+- Bounties reward trying every part of the game, and every kind of finished battle counts the same: VS BOTS, here
+  and online. A goal (`BountyGoal`, shared/bounties.ts) counts battles played or won, KOs, different stages, or
+  other players' characters saved from COMMUNITY (`countSave`, from POST /library/saved/:id), over battles fought
+  as your own character or someone else's, with someone else's in it, with so many different characters in it, or
+  on a map a player drew. A bounty can need something to be dealt (`needs: "map"`: a finished map of your own).
+- A match counts when the client reports it (`POST /api/bounties/match`, from `reportMatch` in
+  client/src/bounties.ts when the result screen comes up): online and VS BOTS matches from NetVersusScreen, local
+  ones from localmatch.ts with the first person at the keyboard as the player; practice and map tests never. The
+  server works out what it was for that player (won, KOs, whose characters, by `findCharacter`'s owner, how many
+  different ones, the stage and whether it's a finished player map, `isReadyMap`), counts each match trace once,
+  ignores matches under 10 seconds and counts at most 60 a day. It takes the client's word for the result: the
+  daily ceiling, the caps, the guest network cap and the forge week bound what a forged report can get.
+- Sending a map spends a map generation (`spendMap`, from POST /map-forge; 429 with none). Staff and every player
+  on a DEV_LOGIN server (`mapsUnlimited`) make maps without one, spending what they hold first. A map that fails
+  through no fault of its maker goes back once, free (TRY AGAIN, `retries` on the job); a blocked one doesn't, and a
+  deleted one isn't paid back, as with characters.
+- The result screen shows what the match paid (`drawPayout`, screens/payout.ts); BOUNTIES on the title is the
+  board (screens/bounties.ts); the title's corner shows the pile (bonus characters with it), the map generations
+  once a player has one, one waiting or a map, and the level (screens/status.ts). MAPS shows the map generations
+  held, and with none, BOUNTIES where DRAW A MAP was. A guest who signs in brings their drawings, map generations,
+  waiting rewards and XP (`moveBounties`).
+- forge-budget.json from before the pile had `perPlayerPerDay` and `guest.lifetime`: `loadBudget` drops them,
+  rewrites the file once and logs it (`retireFields`). test/live-upgrade.test.ts starts a server on live-shaped data.
+- `node scripts/bountyshots.mjs` screenshots every state above on a desktop and a phone both ways, from a fresh
+  data dir.
 
 ## Determinism (non-negotiable; rollback depends on it)
 

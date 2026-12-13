@@ -12,6 +12,8 @@ export interface MapEntry {
   bundleUrl: string | null;
   /** Starred by its maker: in their stage select, and in online rooms they host. */
   favorite: boolean;
+  /** Failed through no fault of the maker: TRY AGAIN sends it back once, free. */
+  retryable: boolean;
 }
 
 /** What a map was made from: to start a copy with. */

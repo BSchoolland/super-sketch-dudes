@@ -14,6 +14,7 @@ import { checkForge, initForgeWatch, offlineAt, OFFLINE_MS, polled, SETTLE_MS, w
 
 const A = Date.parse("2026-11-29T02:02:00Z"); // 8:02 PM Central
 const MIN = 60_000;
+const DAY = { start: 0, end: Number.MAX_SAFE_INTEGER };
 const budget = (over: Partial<ForgeBudget> = {}): ForgeBudget => ({ ...DEFAULT_BUDGET, weekStartsAt: "2026-11-27T19:00:00Z", ...over });
 const who = (id: string) => ({ id, name: "Fixture", avatar: null });
 
@@ -71,19 +72,19 @@ describe("the forge watch", () => {
 
 describe("the forge standing while the worker is offline", () => {
   it("rests, saying it's offline, and still takes a player's drawing", () => {
-    const st = standing(who("dev-a"), "", [], A, { offline: A - 10 * MIN, unavailable: null }, budget());
-    expect(st).toMatchObject({ resting: { kind: "offline" }, wall: null, left: 3 });
+    const st = standing(who("dev-a"), "", [], A, { offline: A - 10 * MIN, unavailable: null }, 1, DAY, budget());
+    expect(st).toMatchObject({ resting: { kind: "offline" }, wall: null, left: 1 });
     expect(admit(st)).toEqual({ allowance: "player" });
-    const waiting = standing(who("dev-a"), "", [{ owner: "dev-a", status: "queued", createdAt: A, claims: [], allowance: "player", ipKey: null }], A, { offline: A - 10 * MIN, unavailable: null }, budget());
+    const waiting = standing(who("dev-a"), "", [{ owner: "dev-a", status: "queued", createdAt: A, claims: [], allowance: "player", ipKey: null }], A, { offline: A - 10 * MIN, unavailable: null }, 1, DAY, budget());
     expect(waiting).toMatchObject({ resting: { kind: "offline" }, wall: "waiting", waiting: 1 });
     expect(admit(waiting)).toEqual({ refused: "the forge is taking a break and your drawing is already saved for when it's back" });
   });
 
   it("gives Ben's pause first, then the outage, then the spent week", () => {
     const spent = Array.from({ length: 5 }, (_, i) => ({ owner: "dev-x", status: "done" as const, createdAt: A - i * MIN, claims: [A - i * MIN], allowance: "player" as const, ipKey: null }));
-    expect(standing(who("dev-a"), "", [], A, { offline: A - 10 * MIN, unavailable: null }, budget({ paused: "tune-up" })).resting).toEqual({ kind: "paused", reason: "tune-up" });
-    expect(standing(who("dev-a"), "", spent, A, { offline: A - 10 * MIN, unavailable: null }, budget({ perWeek: 5 })).resting).toEqual({ kind: "offline" });
-    expect(standing(who("dev-a"), "", spent, A, { offline: null, unavailable: null }, budget({ perWeek: 5 })).resting).toMatchObject({ kind: "week" });
+    expect(standing(who("dev-a"), "", [], A, { offline: A - 10 * MIN, unavailable: null }, 1, DAY, budget({ paused: "tune-up" })).resting).toEqual({ kind: "paused", reason: "tune-up" });
+    expect(standing(who("dev-a"), "", spent, A, { offline: A - 10 * MIN, unavailable: null }, 1, DAY, budget({ perWeek: 5 })).resting).toEqual({ kind: "offline" });
+    expect(standing(who("dev-a"), "", spent, A, { offline: null, unavailable: null }, 1, DAY, budget({ perWeek: 5 })).resting).toMatchObject({ kind: "week" });
   });
 });
 
