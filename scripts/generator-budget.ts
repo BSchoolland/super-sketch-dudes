@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { claimsOf, DEFAULT_BUDGET, parseBudget, parseStaff, restingOf, spendsTheWeekToo, weekOf, type BudgetJob } from "../server/budget";
+import { claimsOf, DEFAULT_BUDGET, parseBudget, retireFields, parseStaff, restingOf, spendsTheWeekToo, weekOf, type BudgetJob } from "../server/budget";
 import { MAP_CLAIM_COST } from "../server/map-jobs";
 
 const arg = (name: string): string | null => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
@@ -18,7 +18,7 @@ function read(file: string): string | null {
 }
 
 const budgetText = read("generator-budget.json");
-const budget = budgetText === null ? DEFAULT_BUDGET : parseBudget(JSON.parse(budgetText), "generator-budget.json");
+const budget = budgetText === null ? DEFAULT_BUDGET : parseBudget(retireFields(JSON.parse(budgetText)).raw, "generator-budget.json");
 const staffText = read("staff.json");
 const staff = staffText === null ? new Set<string>() : parseStaff(JSON.parse(staffText), "staff.json");
 const jobsText = read("character-jobs.json");

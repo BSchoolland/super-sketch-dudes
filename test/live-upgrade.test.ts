@@ -12,6 +12,7 @@ import { attachBounties, loadBounties } from "../server/bounties";
 import { initLibrary } from "../server/library";
 import { initEvents } from "../server/events";
 import { DAILY_GIFT } from "../server/progression";
+import { currentBudget } from "../server/budget";
 import { blankMap } from "./blank-map";
 
 /**
@@ -74,10 +75,11 @@ describe("the first start over live data", () => {
   });
   afterAll(() => { vi.restoreAllMocks(); vi.useRealTimers(); server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
-  it("rewrites the budget once without the retired fields, keeping the rest, and says so", () => {
+  it("ignores the budget's retired fields and says so, leaving the file as it was for a rollback", () => {
     const budget = JSON.parse(fs.readFileSync(path.join(dataDir, "generator-budget.json"), "utf8"));
-    expect(budget).toEqual({ perWeek: 250, weekStartsAt: "2026-12-05T19:00:00Z", paused: null, waitingPerPlayer: 1, guest: { perIpPerDay: 3 } });
-    expect(logs.some((l) => /dropped perPlayerPerDay, guest\.lifetime/.test(l))).toBe(true);
+    expect(budget).toMatchObject({ perWeek: 250, perPlayerPerDay: 10, guest: { perIpPerDay: 3, lifetime: 1 } });
+    expect(currentBudget()).toEqual({ perWeek: 250, weekStartsAt: "2026-12-05T19:00:00Z", paused: null, waitingPerPlayer: 1, guest: { perIpPerDay: 3 } });
+    expect(logs.some((l) => /ignoring perPlayerPerDay, guest\.lifetime/.test(l))).toBe(true);
   });
 
   it("gives each player their first day's gift and deal on their first look, once", async () => {

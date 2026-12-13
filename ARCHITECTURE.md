@@ -220,8 +220,9 @@ deal, completion, level-up, claim, conversion and spend to `<data>/bounties.json
   once a player has one, one waiting or a map, and the level (screens/status.ts). MAPS shows the map generations
   held, and with none, BOUNTIES where DRAW A MAP was. A guest who signs in brings their drawings, map generations,
   waiting rewards and XP (`moveBounties`).
-- generator-budget.json from before the pile had `perPlayerPerDay` and `guest.lifetime`: `loadBudget` drops them,
-  rewrites the file once and logs it (`retireFields`). test/live-upgrade.test.ts starts a server on live-shaped data.
+- generator-budget.json from before the pile has `perPlayerPerDay` and `guest.lifetime`: `loadBudget` (and
+  `npm run generator-budget`) ignore them and log it (`retireFields`), and leave them in the file, which the previous
+  build still needs to start. test/live-upgrade.test.ts starts a server on live-shaped data.
 - `node scripts/bountyshots.mjs` screenshots every state above on a desktop and a phone both ways, from a fresh
   data dir.
 

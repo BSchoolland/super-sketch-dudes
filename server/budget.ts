@@ -107,16 +107,13 @@ export function retireFields(raw: unknown): { raw: unknown; dropped: string[] } 
   return { raw: b, dropped };
 }
 
-/** Reads generator-budget.json (rewriting it once without retired fields) and staff.json; throws on a malformed one. */
+/** Reads generator-budget.json (retired fields ignored, left in the file for the previous build) and staff.json; throws on a malformed one. */
 export function loadBudget(dataDir: string): GeneratorBudget {
   const file = path.join(dataDir, "generator-budget.json");
   if (fs.existsSync(file)) {
     const { raw, dropped } = retireFields(JSON.parse(fs.readFileSync(file, "utf8")));
     budget = parseBudget(raw, file);
-    if (dropped.length) {
-      fs.writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`);
-      console.log(`${file}: dropped ${dropped.join(", ")}, retired by the pile of drawings (server/bounties.ts)`);
-    }
+    if (dropped.length) console.log(`${file}: ignoring ${dropped.join(", ")}, retired by the pile of drawings (server/bounties.ts); the previous build still needs them`);
   } else {
     budget = DEFAULT_BUDGET;
     console.warn(`no ${file}: the generator budget is the default, ${JSON.stringify(DEFAULT_BUDGET)}`);
