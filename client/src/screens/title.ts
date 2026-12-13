@@ -41,10 +41,10 @@ const NOTE = { x: 36, y: 24, w: 290, h: 120 };
 const FEEDBACK = -1, SIGN_IN = -2, BOUNTIES = -3;
 const signInBox = (): { x: number; y: number; w: number; h: number } => (small() ? { x: VIEW_W - 30 - 280, y: 24, w: 280, h: 110 } : { x: VIEW_W - 40 - 220, y: 30, w: 220, h: 76 });
 
-/** BOUNTIES, top right under what the player holds (what they earn). */
-const bountiesBox = (signIn: boolean): { x: number; y: number; w: number; h: number } => {
+/** BOUNTIES, on the row of what the player holds (what they earn), to its left. */
+const bountiesBox = (left: number, cy: number): { x: number; y: number; w: number; h: number } => {
   const w = small() ? 300 : 250, h = small() ? 96 : 70;
-  return { x: VIEW_W - 40 - w, y: (signIn ? (small() ? 180 : 150) : 150) + (small() ? 50 : 42), w, h };
+  return { x: left - 24 - w, y: cy - h / 2, w, h };
 };
 
 function drawBountiesCard(ctx: CanvasRenderingContext2D, b: { x: number; y: number; w: number; h: number }, done: string, sel: boolean): void {
@@ -257,11 +257,12 @@ export class TitleScreen implements Screen {
       if (live && !tapped && clicked(b.x, b.y, b.w, b.h)) { sfx.menuConfirm(); goTo(this.onSignIn()); }
     }
     drawPlayerBadge(ctx, this.sel === SIGN_IN);
-    const status = drawStatus(ctx, VIEW_W - 40, offerSignIn() ? (small() ? 180 : 150) : 150, dt, { level: offerSignIn(), bonus: myLibrary.standing?.bonus ?? 0, madeMaps: myMadeMaps.maps?.length ?? 0 });
+    const statusY = offerSignIn() ? (small() ? 180 : 150) : 150;
+    const status = drawStatus(ctx, VIEW_W - 40, statusY, dt, { level: offerSignIn(), bonus: myLibrary.standing?.bonus ?? 0, madeMaps: myMadeMaps.maps?.length ?? 0 });
     if (live && !under && !tapped && status?.clicked) goTo(this.pick("bounties"));
     const bb = myBounties.board;
-    if (bb) {
-      const b = bountiesBox(offerSignIn());
+    if (bb && status) {
+      const b = bountiesBox(status.left, statusY);
       if (live && !under && hover(b.x, b.y, b.w, b.h)) { this.sel = BOUNTIES; document.body.style.cursor = "pointer"; }
       if (live && !under && !tapped && clicked(b.x, b.y, b.w, b.h)) goTo(this.pick("bounties"));
       drawBountiesCard(ctx, b, `${bb.cards.filter((c) => c.done).length}/${bb.cards.length}`, this.sel === BOUNTIES);

@@ -102,9 +102,9 @@ let shownHeld = -1, bump = 0;
  * What the player holds: a pencil and the drawings (bonus characters with them), and, once they matter, a map and
  * the map generations, right-aligned to `right` and centered on `cy`; with `level`, the level badge in its XP ring
  * beside them (for a guest, who has no avatar to wear it). Rewards waiting on BOUNTIES are a numbered dot on their
- * icon. A click on it is `clicked`.
+ * icon. A click on it is `clicked`; `left` is where it starts.
  */
-export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: number, dt: number, opts: { level?: boolean; bonus?: number; madeMaps?: number } = {}): { clicked: boolean } | null {
+export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: number, dt: number, opts: { level?: boolean; bonus?: number; madeMaps?: number } = {}): { clicked: boolean; left: number } | null {
   const b = myBounties.board;
   if (!b) return null;
   const drawings = b.held + (opts.bonus ?? 0);
@@ -144,5 +144,5 @@ export function drawStatus(ctx: CanvasRenderingContext2D, right: number, cy: num
   }
   const box = { x: x + 14, y: cy - 32, w: right - x - 14, h: 64 };
   if (hover(box.x, box.y, box.w, box.h)) document.body.style.cursor = "pointer";
-  return { clicked: clicked(box.x, box.y, box.w, box.h) };
+  return { clicked: clicked(box.x, box.y, box.w, box.h), left: box.x };
 }
