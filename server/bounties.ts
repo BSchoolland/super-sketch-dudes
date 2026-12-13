@@ -304,7 +304,7 @@ export function factsOf(playerId: string, r: MatchReport, owners: (fighter: stri
   const me = r.slots[r.slot];
   if (!me || me.cpu) return "that slot isn't you";
   if (r.frames < MIN_MATCH_FRAMES) return "too short to count";
-  const foes = r.slots.filter((s, i) => i !== r.slot && (me.team === null || s.team !== me.team));
+  const foes = r.slots.filter((s, i) => i !== r.slot && (!r.teams || s.team !== me.team));
   if (!foes.length) return "nobody to fight";
   const ownerOf = (fighter: string): "own" | "community" | "house" => {
     const owner = owners(fighter);

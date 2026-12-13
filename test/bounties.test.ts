@@ -86,6 +86,10 @@ describe("a reported match", () => {
     const teams = report({ teams: true, winner: 1, slots: [{ fighter: "mine", cpu: false, team: 1, kos: 0 }, { fighter: "rocket", cpu: true, team: 1, kos: 2 }, { fighter: "theirs", cpu: false, team: 0, kos: 1 }] });
     expect(factsOf("p1", teams, owners, maps)).toMatchObject({ won: true, community: true });
   });
+  it("counts a free-for-all whose slots still carry the room's teams (VS BOTS with teams off)", () => {
+    const ffa = report({ teams: false, slots: [{ fighter: "mine", cpu: false, team: 0, kos: 3 }, { fighter: "woodstove", cpu: true, team: 0, kos: 1 }] });
+    expect(factsOf("p1", ffa, owners, maps)).toMatchObject({ won: true, kos: 3, using: "own" });
+  });
   it("doesn't count a CPU's slot, a match too short, or one with nobody to fight", () => {
     expect(factsOf("p1", report({ slot: 2 }), owners, maps)).toMatch(/slot/);
     expect(factsOf("p1", report({ frames: 100 }), owners, maps)).toMatch(/short/);
