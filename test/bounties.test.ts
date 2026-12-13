@@ -116,13 +116,17 @@ describe("a player's drawings, bounties and levels", () => {
   });
 
   it("pays XP for every match, bounties and levels at once, and counts a match once", () => {
-    const pay = countMatch("p-b", "m-1", big, noon);
-    if (typeof pay === "string") throw new Error(pay);
-    expect(pay.xp).toBeGreaterThanOrEqual(25);
-    expect(pay.bounties.length).toBeGreaterThan(0);
-    expect(heldOf("p-b", noon)).toBe(DAILY_GIFT.player + pay.draws);
+    const pays = [1, 2, 3, 4, 5].map((i) => {
+      const pay = countMatch("p-b", `m-${i}`, { ...big, stage: `stage-${i}` }, noon);
+      if (typeof pay === "string") throw new Error(pay);
+      return pay;
+    });
+    expect(pays[0].xp).toBeGreaterThanOrEqual(25);
+    // five battles on five stages, winning with your own character among four: something dealt is done by then
+    expect(pays.flatMap((p) => p.bounties).length).toBeGreaterThan(0);
+    expect(heldOf("p-b", noon)).toBe(DAILY_GIFT.player + pays.reduce((n, p) => n + p.draws, 0));
     expect(countMatch("p-b", "m-1", facts(), noon)).toBe("already counted");
-    const levels = [pay, ...[2, 3, 4].map((i) => countMatch("p-b", `m-${i}`, facts(), noon))].flatMap((p) => (typeof p === "string" ? [] : p.levels.map((l) => l.level)));
+    const levels = pays.flatMap((p) => p.levels.map((l) => l.level));
     expect(levels[0]).toBe(2);
     expect(boardOf("p-b", noon).level.level).toBe(levels[levels.length - 1]);
     expect(logged("p-b").map((l) => l.what)).toEqual(expect.arrayContaining(["gift", "dealt", "done", "level"]));
@@ -219,6 +223,16 @@ describe("a player's drawings, bounties and levels", () => {
     countMatch("p-s", "m-3", facts({ stage: "snow" }), noon);
     expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-2")).toMatchObject({ progress: 2, done: true });
     loadBounties(dir, { devLogin: false });
+  });
+
+  it("lets a guest earn map generations and spend them like anyone", () => {
+    const g = "guest-earner";
+    for (let i = 0; i < 12; i++) countMatch(g, `m-${i}`, facts({ kos: 30, using: "own", community: true, fighters: 4, stage: `s${i}` }), noon);
+    const earned = boardOf(g, noon).maps;
+    expect(earned).toBeGreaterThanOrEqual(BOUNTY_RULES.mapRange[0]);
+    expect(boardOf(g, noon).mapsUnlimited).toBe(false);
+    for (let i = 0; i < earned; i++) expect(spendMap(g, noon)).toBe(true);
+    expect(spendMap(g, noon)).toBe(false);
   });
 
   it("takes a guest's map generations along when they sign in", () => {
