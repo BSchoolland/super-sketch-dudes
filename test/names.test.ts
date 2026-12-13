@@ -61,7 +61,7 @@ beforeAll(async () => {
   attachForge(router, { token: TOKEN, dataDir, genBase: "/gen", alert: null });
   attachNameJudging(router, { token: TOKEN, rename: applyName });
   attachCharacters(router, TOKEN, dataDir);
-  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: true });
+  attachMapForge(router, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: true, resting: () => false });
   server = http.createServer(a);
   server.listen(0, "127.0.0.1");
   await new Promise<void>((r) => server.once("listening", () => r()));

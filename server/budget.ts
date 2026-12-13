@@ -128,11 +128,15 @@ export function weekOf(anchor: string, now: number): { start: number; end: numbe
   return { start, end: start + WEEK_MS };
 }
 
-export function claimsBetween(jobs: Iterable<BudgetJob>, start: number, end: number): number {
+export function claimsBetween(jobs: Iterable<Pick<BudgetJob, "claims">>, start: number, end: number): number {
   let n = 0;
   for (const j of jobs) for (const t of j.claims) if (t >= start && t < end) n++;
   return n;
 }
+
+let alsoSpent: () => Iterable<Pick<BudgetJob, "claims">> = () => [];
+/** Other claims that spend the forge's week: the map generator's (server/map-forge.ts), each as many as it costs. */
+export function spendsTheWeekToo(claims: () => Iterable<Pick<BudgetJob, "claims">>): void { alsoSpent = claims; }
 
 /** Why the forge isn't taking jobs, or null when it is. `worker`: whether it's there and able to work (forge-watch.ts). */
 export function restingOf(jobs: Iterable<BudgetJob>, now: number, worker: WorkerState, b = budget): ForgeStanding["resting"] {
@@ -140,7 +144,7 @@ export function restingOf(jobs: Iterable<BudgetJob>, now: number, worker: Worker
   if (worker.offline !== null) return { kind: "offline" };
   if (worker.unavailable && now < worker.unavailable.retryAt) return { kind: "unavailable", until: worker.unavailable.until };
   const week = weekOf(b.weekStartsAt, now);
-  return claimsBetween(jobs, week.start, week.end) >= b.perWeek ? { kind: "week", until: week.end } : null;
+  return claimsBetween([...jobs, ...alsoSpent()], week.start, week.end) >= b.perWeek ? { kind: "week", until: week.end } : null;
 }
 
 export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): ForgeStanding["kind"] =>

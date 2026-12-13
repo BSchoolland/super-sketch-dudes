@@ -157,7 +157,7 @@ const PER_PLAYER = 2, PER_PLAYER_QUIET = 3;
  */
 function nextFairJob(): ForgeJob | null {
   const now = Date.now();
-  if (restingOf(jobs.values(), now, workerState(now))) return null;
+  if (forgeResting(now)) return null;
   for (let i = queue.length - 1; i >= 0; i--) if (jobs.get(queue[i])?.status !== "queued") queue.splice(i, 1);
   const running = new Map<string, number>(), thisWeek = new Map<string, number>();
   const week = weekOf(currentBudget().weekStartsAt, now);
@@ -174,6 +174,9 @@ function nextFairJob(): ForgeJob | null {
   // a stable sort: queue order breaks ties
   return allowed.sort((a, b) => busy(a) - busy(b) || (thisWeek.get(a.owner) ?? 0) - (thisWeek.get(b.owner) ?? 0))[0] ?? null;
 }
+
+/** Why the forge isn't taking jobs now (budget.ts restingOf), or null; the map generator rests with it. */
+export const forgeResting = (now = Date.now()): ForgeStanding["resting"] => restingOf(jobs.values(), now, workerState(now));
 
 /** Where a player stands with the forge budget; `ip` is their address (the per-network cap on guests). */
 export function standingOf(player: Player, ip: string, now = Date.now()): ForgeStanding {

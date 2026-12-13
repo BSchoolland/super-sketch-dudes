@@ -35,7 +35,7 @@ async function gameServer(gameId: string | null, jwks = fake.jwks): Promise<Game
   initLibrary(dataDir);
   initEvents(dataDir);
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks, gameId } });
-  attachMapForge(api, { token: "t0k", dataDir, genBase: "/map-gen", devLogin: true });
+  attachMapForge(api, { token: "t0k", dataDir, genBase: "/map-gen", devLogin: true, resting: () => false });
   attachCharacters(api, "t0k", dataDir);
   app.use("/api", api);
   const server = app.listen(0, "127.0.0.1");

@@ -14,7 +14,7 @@ import { attachGames } from "./games";
 import { applyName, attachAuth, playerFromSession } from "./auth";
 import { attachNameJudging } from "./name-requests";
 import { initLibrary } from "./library";
-import { attachForge } from "./forge";
+import { attachForge, forgeResting } from "./forge";
 import { webhookAlert } from "./forge-watch";
 import { attachCharacters } from "./characters";
 import { attachMapForge } from "./map-forge";
@@ -83,8 +83,8 @@ attachNameJudging(api, { token: FORGE_TOKEN, rename: applyName });
 // before the characters: their GET /characters/:id would take /characters/shared
 attachShareApi(api, FORGE_TOKEN);
 attachCharacters(api, FORGE_TOKEN, DATA_DIR);
-// forged maps: drawings from the accounts in map-makers.json in, the forge worker's stages out, served under map-gen/
-const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, devLogin: process.env.DEV_LOGIN === "1" });
+// player-made maps: drawings in, the worker's stages out (only while the character generator isn't resting), served under map-gen/
+const mapGenDir = attachMapForge(api, { token: FORGE_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, devLogin: process.env.DEV_LOGIN === "1", resting: (now) => !!forgeResting(now) });
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {
   try {

@@ -6,12 +6,13 @@ import path from "node:path";
 import type { Server } from "node:http";
 import { attachAuth } from "../server/auth";
 import { initLibrary } from "../server/library";
-import { attachMapForge } from "../server/map-forge";
+import { attachMapForge, MAP_CLAIM_COST, roomMaps } from "../server/map-forge";
 import { attachModeration } from "../server/moderation";
+import { DEFAULT_BUDGET, restingOf } from "../server/budget";
 import { MAP_PAD, parseMapStrokes } from "../shared/map-strokes";
 import { isForgedBundlePath } from "../shared/gen/map-load";
 
-/** The map forge's server side: the maker's endpoints behind map-makers.json, the worker's behind the forge token. */
+/** The map generator's server side: the player's endpoints (sending behind map-makers.json), the worker's behind the forge token. */
 const TOKEN = "test-forge-token";
 const servers: Server[] = [];
 const dirs: string[] = [];
@@ -29,7 +30,7 @@ const files = (extra: Record<string, string> = {}) => ({
   ...extra,
 });
 
-async function site(makers: string[] | "dev") {
+async function site(makers: string[] | "dev", resting = { now: false }) {
   const app = express();
   const api = express.Router();
   api.use(express.json({ limit: "80mb" }));
@@ -39,7 +40,7 @@ async function site(makers: string[] | "dev") {
   initLibrary(dataDir);
   attachModeration(dataDir);
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  const genDir = attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: makers === "dev" });
+  const genDir = attachMapForge(api, { token: TOKEN, dataDir, genBase: "/map-gen", devLogin: makers === "dev", resting: () => resting.now });
   app.use("/api", api);
   app.use("/map-gen", express.static(genDir));
   const server = app.listen(0, "127.0.0.1");
@@ -53,7 +54,16 @@ async function site(makers: string[] | "dev") {
     return { "x-session": session as string };
   };
   const worker = { "x-forge-token": TOKEN };
-  return { call, signIn, worker, dataDir };
+  /** A map sent, judged `verdicts` (both pass by default) and, unless blocked, made: its id. */
+  const ready = async (who: Record<string, string>, name: string, verdicts: [string, string] = ["pass", "pass"]) => {
+    const { id } = await (await call("POST", "/map-forge", { name, drawing: PNG, markup: PNG, strokes }, who)).json();
+    expect((await (await call("GET", "/forge/map-jobs/next", undefined, worker)).json()).id).toBe(id);
+    const [harsh, lenient] = verdicts.map((verdict) => ({ verdict, reason: "r" }));
+    const d = await (await call("POST", `/forge/map-jobs/${id}/moderation`, { harsh, lenient }, worker)).json();
+    if (!d.blocked) expect((await call("POST", `/forge/map-jobs/${id}/complete`, { name, files: files(), report: {} }, worker)).status).toBe(204);
+    return id as string;
+  };
+  return { call, signIn, worker, dataDir, ready };
 }
 
 afterAll(() => {
@@ -90,7 +100,8 @@ describe("map forge", () => {
     const ben0 = await s.signIn("Ben");
     expect((await s.call("POST", "/map-forge", { name: "X", description: "x".repeat(2001), drawing: PNG, markup: PNG, strokes }, ben0)).status).toBe(400);
     expect((await s.call("POST", "/map-forge", { name: "X", drawing: PNG, markup: PNG, strokes }, kid)).status).toBe(403);
-    expect(await (await s.call("GET", "/map-forge", undefined, kid)).json()).toEqual({ canMake: false, maps: [] });
+    // everyone has a MAPS screen, empty until they make one
+    expect(await (await s.call("GET", "/map-forge", undefined, kid)).json()).toEqual({ maps: [] });
 
     const ben = await s.signIn("Ben");
     const made = await s.call("POST", "/map-forge", { name: "sky island", description: "a floating island; the tree can be chopped", drawing: PNG, markup: PNG, strokes }, ben);
@@ -100,10 +111,10 @@ describe("map forge", () => {
     // what it was drawn and written with comes back for a copy, to its maker only
     const src = await (await s.call("GET", `/map-forge/${id}/source`, undefined, ben)).json();
     expect(src).toMatchObject({ name: "SKY ISLAND", description: "a floating island; the tree can be chopped", strokes: { texts: [{ text: "this flies past" }] } });
-    expect((await s.call("GET", `/map-forge/${id}/source`, undefined, kid)).status).toBe(403);
+    expect((await s.call("GET", `/map-forge/${id}/source`, undefined, kid)).status).toBe(404);
     // the drawing is the maker's alone
     expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, ben)).status).toBe(200);
-    expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, kid)).status).toBe(403);
+    expect((await s.call("GET", `/map-forge/${id}/drawing.png`, undefined, kid)).status).toBe(404);
 
     expect((await s.call("GET", "/forge/map-jobs/next")).status).toBe(401);
     const job = await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json();
@@ -131,10 +142,10 @@ describe("map forge", () => {
     expect(served.status).toBe(200);
     expect((await served.json()).stage).toBe("stage.js");
 
-    // its maker can star it (it's then in their stage select); nobody else can
-    expect((await s.call("POST", `/map-forge/${id}/favorite`, { on: true }, kid)).status).toBe(403);
-    expect((await (await s.call("POST", `/map-forge/${id}/favorite`, { on: true }, ben)).json()).favorite).toBe(true);
-    expect((await (await s.call("GET", "/map-forge", undefined, ben)).json()).maps[0].favorite).toBe(true);
+    // its card picture is anyone's to see now: rooms show each member's maps
+    const thumb = await s.call("GET", `/map-forge/${id}/thumb.webp`);
+    expect(thumb.status).toBe(200);
+    expect(thumb.headers.get("content-type")).toBe("image/webp");
     expect(isForgedBundlePath(ready.bundleUrl, id)).toBe(true);
     expect(isForgedBundlePath(ready.bundleUrl, "fmap-0000000000")).toBe(false);
     expect(isForgedBundlePath("/map-gen/../secrets/bundle.json", id)).toBe(false);
@@ -174,5 +185,65 @@ describe("map forge", () => {
     // and deleting it takes everything with it
     expect((await s.call("DELETE", `/map-forge/${id}`, undefined, ben)).status).toBe(204);
     expect(fs.existsSync(path.join(s.dataDir, "map-forge", id))).toBe(false);
+  });
+
+  it("offers a room every member's made maps with the maker's name; held ones only to their maker alone, blocked and deleted ones never", async () => {
+    const s = await site("dev");
+    const ann = await s.signIn("Offer Ann"), bob = await s.signIn("Offer Bob");
+    const annIds = ["dev-offer-ann"], both = ["dev-offer-ann", "dev-offer-bob"];
+    const first = await s.ready(ann, "ANN ONE"), second = await s.ready(ann, "ANN TWO");
+    const held = await s.ready(ann, "ANN HELD", ["pass", "inappropriate"]);
+    await s.ready(ann, "ANN RUDE", ["gore", "gore"]);
+    const bobs = await s.ready(bob, "BOB ONE");
+    // still in line: not a map yet
+    const later = (await (await s.call("POST", "/map-forge", { name: "ANN LATER", drawing: PNG, markup: PNG, strokes }, ann)).json()).id;
+
+    const offer = roomMaps(both);
+    expect(offer.map((m) => [m.id, m.name, m.maker])).toEqual([[second, "ANN TWO", "Offer Ann"], [first, "ANN ONE", "Offer Ann"], [bobs, "BOB ONE", "Offer Bob"]]);
+    expect(offer[0].bundleUrl).toMatch(new RegExp(`^/map-gen/${second}/[0-9a-f]{8}/bundle\\.json$`));
+    expect(offer[0].thumbUrl).toBe(`/map-forge/${second}/thumb.webp`);
+    // alone (VS BOTS), Ann has her held map too; a player in a room twice counts once
+    expect(roomMaps(annIds).map((m) => m.id)).toEqual([held, second, first]);
+    expect(roomMaps([...annIds, ...annIds]).map((m) => m.id)).toEqual([second, first]);
+    // a held map's card is its maker's alone
+    expect((await s.call("GET", `/map-forge/${held}/thumb.webp`, undefined, bob)).status).toBe(404);
+    expect((await s.call("GET", `/map-forge/${held}/thumb.webp`, undefined, ann)).status).toBe(200);
+
+    // Ben releases it into rooms, or holds one by hand
+    expect((await s.call("POST", `/forge/map-jobs/${held}/release-hold`, {}, ann)).status).toBe(401);
+    await s.call("POST", `/forge/map-jobs/${held}/release-hold`, {}, s.worker);
+    expect(roomMaps(both).map((m) => m.id)).toContain(held);
+    await s.call("POST", `/forge/map-jobs/${first}/hold`, {}, s.worker);
+    expect(roomMaps(both).map((m) => m.id)).not.toContain(first);
+    // deleted: gone from every offer
+    await s.call("DELETE", `/map-forge/${second}`, undefined, ann);
+    expect(roomMaps(both).map((m) => m.id)).toEqual([held, bobs]);
+    expect((await s.call("GET", `/map-forge/${second}/thumb.webp`)).status).toBe(404);
+    await s.call("DELETE", `/map-forge/${later}`, undefined, ann);
+  });
+
+  it("claims maps only while the character generator isn't resting, and each claim spends MAP_CLAIM_COST of its week", async () => {
+    const resting = { now: true };
+    const s = await site("dev", resting);
+    const cat = await s.signIn("Claim Cat");
+    // the week starts now: earlier tests' claims (the module's jobs are shared) fall before it
+    const now = Date.now();
+    const week = { ...DEFAULT_BUDGET, weekStartsAt: new Date(now).toISOString(), perWeek: MAP_CLAIM_COST + 1 };
+    const up = { offline: null, unavailable: null };
+    expect(restingOf([], now, up, week)).toBeNull();
+    const { id } = await (await s.call("POST", "/map-forge", { name: "WAITS", drawing: PNG, markup: PNG, strokes }, cat)).json();
+    expect((await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).status).toBe(204);
+    expect((await (await s.call("GET", "/map-forge", undefined, cat)).json()).maps[0].status).toBe("queued");
+    resting.now = false;
+    expect((await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json()).id).toBe(id);
+    expect(restingOf([], Date.now(), up, week)).toBeNull();
+    expect(restingOf([], Date.now(), up, { ...week, perWeek: MAP_CLAIM_COST })).toMatchObject({ kind: "week" });
+    // handed back (its agent out of usage, or judges that couldn't run): unclaimed, first in line again
+    expect((await s.call("POST", `/forge/map-jobs/${id}/release`, { until: null, retryAt: "soon" }, s.worker)).status).toBe(400);
+    expect((await s.call("POST", `/forge/map-jobs/${id}/release`, {}, s.worker)).status).toBe(204);
+    expect(restingOf([], Date.now(), up, { ...week, perWeek: MAP_CLAIM_COST })).toBeNull();
+    const again = await (await s.call("GET", "/forge/map-jobs/next", undefined, s.worker)).json();
+    expect(again).toMatchObject({ id, attempts: 1 });
+    await s.call("DELETE", `/map-forge/${id}`, undefined, cat);
   });
 });

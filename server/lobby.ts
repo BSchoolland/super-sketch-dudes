@@ -11,6 +11,7 @@ import { recordPlays } from "./library";
 import { iceServers } from "./ice";
 import { CLOSE_CANNOT_RESUME, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../shared/resume";
 import { fightBlock } from "../shared/lobby";
+import { onMapsChanged, roomMaps } from "./map-forge";
 
 /**
  * Lobby and input relay. The server never simulates: it pairs clients into rooms,
@@ -21,6 +22,8 @@ export interface Client {
   ws: WebSocket;
   id: number;
   name: string;
+  /** The signed-in player behind it, once its page sent its session (see "name"): their maps are on offer in its room. */
+  player: string | null;
   room: Room | null;
   /** Relay slot. -1 = spectator: inputs from this client are dropped. */
   slot: number;
@@ -87,6 +90,10 @@ export const clients = new Map<number, Client>();
 export const rooms = new Map<string, Room>();
 const ROOM_SIZE = MAX_PLAYERS;
 export interface StagePick { stage: string; stocks: number; time: number; mapBundle?: string }
+/** Whether `stage` on `bundle` is one of the room's members' maps on offer now. */
+const offered = (room: Room, stage: string, bundle: string): boolean => mapsOf(room).some((m) => m.id === stage && m.bundleUrl === bundle);
+const mapsOf = (room: Room) => roomMaps(room.members.flatMap((m) => (m.player ? [m.player] : [])));
+
 function stagePick(v: unknown): StagePick | null {
   if (!v || typeof v !== "object") return null;
   const p = v as Record<string, unknown>;
@@ -314,6 +321,7 @@ function roomInfo(room: Room): unknown {
     game: room.game,
     // `ready` is for bundles from before picking was readying, still open until they swap
     members: room.members.map((m) => ({ id: m.id, name: m.name, slot: m.slot, fighter: m.fighter, bundleUrl: m.bundleUrl, ready: m.fighter !== "", team: m.team })),
+    maps: mapsOf(room),
     bots: room.bots,
     teams: room.teams,
     call: room.instance !== null,
@@ -456,6 +464,9 @@ export function catchUp(m: RelayMatch, own: number, final: number[]): unknown[] 
 /** `playerOf`: who a session token belongs to (auth.ts); a member is shown by that player's name, never one the client claims. */
 export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) => Player | null): void {
   const sweep = setInterval(dropSilentPlayers, 1000);
+  onMapsChanged((owner) => {
+    for (const room of rooms.values()) if (room.members.some((m) => m.player === owner)) broadcast(room, roomInfo(room));
+  });
   wss.on("close", () => clearInterval(sweep));
   wss.on("connection", (ws, req: IncomingMessage) => {
     const id = nextId++;
@@ -465,7 +476,7 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
     const msgs: Record<string, number> = {};
     event.set("connection", { id, ua: String(req.headers["user-agent"] ?? "").slice(0, 200) }).set("msgs", msgs);
     // `c` becomes another client if this socket resumes one mid-match
-    let c: Client = { ws, id, name: `guest${id}`, room: null, slot: 0, lastPing: Date.now(), rtt: null, fighter: "", bundleUrl: "", team: 0, event, peerRtt: new Map(), token: crypto.randomBytes(12).toString("base64url"), grace: null };
+    let c: Client = { ws, id, name: `guest${id}`, player: null, room: null, slot: 0, lastPing: Date.now(), rtt: null, fighter: "", bundleUrl: "", team: 0, event, peerRtt: new Map(), token: crypto.randomBytes(12).toString("base64url"), grace: null };
     clients.set(id, c);
     let pingAt = 0;
     ws.on("pong", () => {
@@ -490,6 +501,7 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           const player = playerOf(msg.session);
           if (!player) { event.issue("warn", "protocol", "a name without a session"); break; }
           c.name = player.name;
+          c.player = player.id;
           event.set("name", c.name);
           if (c.room) broadcast(c.room, roomInfo(c.room));
           break;
@@ -630,7 +642,10 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           // a token lifted while the host's FIGHT! was on its way: they stay in the lobby with everyone else
           const block = msg.pick === null ? null : fightBlock(room);
           if (block) { pushCapped(room.event.business, "fightRefused", { id: c.id, block, at: since(room.event) }); break; }
-          room.picking = msg.pick === null ? null : stagePick(msg.pick);
+          const pick = msg.pick === null ? null : stagePick(msg.pick);
+          // a map that left with its maker (or was deleted or held) as the host picked it: their picker moves off it
+          if (pick?.mapBundle && !offered(room, pick.stage, pick.mapBundle)) break;
+          room.picking = pick;
           broadcast(room, roomInfo(room));
           break;
         }
@@ -646,6 +661,9 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           if (requested.map !== undefined && requested.map !== null) { send(c, { t: "error", error: "invalid map" }); break; }
           if (requested.mapBundle !== undefined && (typeof requested.mapBundle !== "string" || !isForgedBundlePath(requested.mapBundle, String(requested.stage)))) {
             send(c, { t: "error", error: "invalid map" }); break;
+          }
+          if (requested.mapBundle !== undefined && !offered(room, String(requested.stage), requested.mapBundle as string)) {
+            send(c, { t: "error", error: "that map has left the room" }); break;
           }
           room.started = true;
           room.picking = null;
