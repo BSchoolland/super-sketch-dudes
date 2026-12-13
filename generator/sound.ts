@@ -141,21 +141,20 @@ export function fetchSound(url: string, rawDir: string, section?: string): strin
  * off both ends, levelled to SOUND_LUFS under a limiter, 96 kbps. Throws, leaving nothing, if the result is silent,
  * or clipped.
  */
-export function cutSound(src: string, sfxDir: string, slot: string, o: { from?: number; to?: number; speed?: number; keepSilence?: boolean } = {}): SoundStats {
+export function cutSound(src: string, sfxDir: string, slot: string, o: { keepSilence?: boolean } = {}): SoundStats {
   if (!/^\w+$/.test(slot)) throw new Error(`slot ${slot}: a move id, or ${[...SOUND_EVENTS, "taunt"].join(", ")}`);
   fs.mkdirSync(sfxDir, { recursive: true });
   const tmp = path.join(sfxDir, `.${slot}.wav`), out = path.join(sfxDir, `${slot}.mp3`);
   const trim = "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.01";
   const filters = [
     "aformat=channel_layouts=mono", "aresample=48000",
-    ...(o.speed && o.speed !== 1 ? [`asetrate=${Math.round(48000 * o.speed)}`, "aresample=48000"] : []),
     ...(o.keepSilence ? [] : [trim, "areverse", trim, "areverse"]),
     "afade=t=in:d=0.004", "areverse", "afade=t=in:d=0.02", "areverse",
   ];
   try {
-    run("ffmpeg", ["-v", "error", "-y", ...range(o.from, o.to), "-i", src, "-af", filters.join(","), tmp]);
+    run("ffmpeg", ["-v", "error", "-y", "-i", src, "-af", filters.join(","), tmp]);
     const raw = look(tmp);
-    if (raw.lufs < SILENT_LUFS) throw new Error(`that stretch is silent (${raw.lufs.toFixed(1)} LUFS): pick another --from/--to`);
+    if (raw.lufs < SILENT_LUFS) throw new Error(`that stretch is silent (${raw.lufs.toFixed(1)} LUFS): find another sound`);
     if (raw.clipped > 0.02) throw new Error(`${(raw.clipped * 100).toFixed(1)}% of that stretch is clipped (distorted at the source): find a cleaner copy`);
     let gain = SOUND_LUFS - raw.lufs;
     let st: SoundStats | null = null;

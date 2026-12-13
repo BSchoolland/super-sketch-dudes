@@ -2,8 +2,9 @@
 // (one mark per slice, where it starts and stops), how bright it is, whether it's clipped.
 //   npx tsx generator/tools/sound.ts get <url> <rawDir> [--section 12-15.5]   download into a new folder of its own under rawDir
 //   npx tsx generator/tools/sound.ts look <file> [--from s] [--to s]           describe any audio file, or a stretch of it
-//   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--from s] [--to s] [--speed 1.3] [--keep-silence]
-//       -> <sfxDir>/<slot>.mp3: mono, trimmed, levelled to -16 LUFS, 96 kbps; refused if silent or clipped
+//   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--keep-silence]
+//       -> <sfxDir>/<slot>.mp3: the whole sound, silence trimmed off its ends, mono, levelled to -16 LUFS, 96 kbps;
+//          refused if silent or clipped. It never shortens a sound: find one that's already the right length.
 //   npx tsx generator/tools/sound.ts check <sfxDir>                            every finished sound, against what the game takes
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +14,7 @@ const args = process.argv.slice(2);
 const opt = (k: string): string | undefined => { const i = args.indexOf(`--${k}`); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
 const num = (k: string): number | undefined => { const v = opt(k); if (v === undefined) return undefined; const n = Number(v); if (!Number.isFinite(n)) throw new Error(`--${k} must be a number`); return n; };
 const flag = (k: string): boolean => { const i = args.indexOf(`--${k}`); if (i >= 0) args.splice(i, 1); return i >= 0; };
-const usage = () => { console.error("usage: sound.ts get <url> <rawDir> [--section a-b] | look <file> [--from s --to s] | cut <file> <sfxDir> <slot> [--from s --to s --speed x --keep-silence] | check <sfxDir>"); process.exit(2); };
+const usage = () => { console.error("usage: sound.ts get <url> <rawDir> [--section a-b] | look <file> [--from s --to s] | cut <file> <sfxDir> <slot> [--keep-silence] | check <sfxDir>"); process.exit(2); };
 
 try {
   const cmd = args.shift();
@@ -28,10 +29,10 @@ try {
     if (!args[0]) usage();
     console.log(look(args[0], from, to).text);
   } else if (cmd === "cut") {
-    const from = num("from"), to = num("to"), speed = num("speed"), keepSilence = flag("keep-silence");
+    const keepSilence = flag("keep-silence");
     const [src, sfx, slot] = args;
     if (!src || !sfx || !slot) usage();
-    const st = cutSound(src, sfx, slot, { from, to, speed, keepSilence });
+    const st = cutSound(src, sfx, slot, { keepSilence });
     console.log(`ready -> ${path.join(sfx, `${slot}.mp3`)}\n${st.text}`);
   } else if (cmd === "check") {
     if (!args[0]) usage();
