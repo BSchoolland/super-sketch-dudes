@@ -6,7 +6,6 @@ import { VIEW_H, VIEW_W } from "./camera";
 import { BEAT, OUTRO, celebrationLength, clipPlan, inkColour } from "./celebration-plan";
 import { cueSeconds, playCue, type CueVoice } from "../audio/fighter-sounds";
 import { play } from "../audio/engine";
-import { music } from "../audio/music";
 import * as S from "../audio/sounds";
 
 /** Who celebrates and how it's written. */
