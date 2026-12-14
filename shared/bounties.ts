@@ -97,6 +97,8 @@ export interface BountyBoard {
   mapCap: number;
   /** They make maps without spending one (staff, a dev server): what they hold is spent first. */
   mapsUnlimited: boolean;
+  /** They hold a map generation and haven't yet been shown what it's for. */
+  mapNudge: boolean;
   /** XP a waiting drawing, and a waiting map generation, turns into. */
   xpPerDrawing: number;
   xpPerMap: number;

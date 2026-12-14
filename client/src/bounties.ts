@@ -23,6 +23,17 @@ export function canSendMap(): boolean {
   return !!b && (b.mapsUnlimited || b.maps > 0);
 }
 
+/** They saw the map nudge, or went to make a map: it isn't shown again. */
+export function seeMapNudge(): void {
+  const b = myBounties.board;
+  if (!b?.mapNudge) return;
+  b.mapNudge = false;
+  api<BountyBoard>("/bounties/map-nudge", { method: "POST" }).then(
+    (board) => { myBounties.board = board; },
+    (error: unknown) => console.error("marking the map nudge seen failed", error),
+  );
+}
+
 export function forgetBounties(): void {
   myBounties.board = null;
   myBounties.error = "";

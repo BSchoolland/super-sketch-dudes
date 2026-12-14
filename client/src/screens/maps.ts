@@ -166,7 +166,7 @@ export class MapsScreen implements Screen {
     const yours = !!l && !m && this.ownsListed(l);
     if (l && this.tab === "community") b.push({ id: "save", x: 0, y, w: 0, h, text: yours ? "YOURS" : l.saved ? "SAVED" : "SAVE", size: 44, disabled: yours || this.busy });
     if (sharing.shown && (l || m?.shared)) b.push({ id: "share", x: 0, y, w: 0, h, text: SHARE_COPY.share, size: 44 });
-    b.push({ id: "copy", x: 0, y, w: 0, h, text: "COPY DRAWING", size: 34, disabled: this.busy });
+    if (canSendMap()) b.push({ id: "copy", x: 0, y, w: 0, h, text: "COPY DRAWING", size: 34, disabled: this.busy });
     if (m) b.push({ id: "delete", x: 0, y, w: 0, h, text: armed ? "SURE?" : "DELETE", size: 44 });
     else if (l && this.tab === "mine") b.push({ id: "save", x: 0, y, w: 0, h, text: "UNSAVE", size: 44, disabled: this.busy });
     b.push({ id: "back", x: 0, y, w: 0, h, text: "BACK", size: 44 });

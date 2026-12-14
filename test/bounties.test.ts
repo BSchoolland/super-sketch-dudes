@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { boardOf, checkLevels, checkPool, claimWaiting, convertWaiting, countMatch, countSave, dayOf, deal, factsOf, heldOf, levelOf, loadBounties, mapsHeldOf, moveBounties, refillDrawings, spendDrawing, spendMap } from "../server/bounties";
+import { boardOf, checkLevels, checkPool, claimWaiting, convertWaiting, countMatch, countSave, dayOf, deal, factsOf, heldOf, levelOf, loadBounties, mapsHeldOf, moveBounties, refillDrawings, seeMapNudge, spendDrawing, spendMap } from "../server/bounties";
 import { AFTER_LAST, BOUNTY_POOL, BOUNTY_RULES, DAILY_GIFT, DRAWING_CAP, LEVELS, MAP_CAP, XP_PER_DRAWING, XP_PER_MAP } from "../server/progression";
 import { progressOf, type BountyDef, type BountyGoal, type MatchFacts, type MatchReport } from "../shared/bounties";
 
@@ -252,6 +252,27 @@ describe("a player's drawings, bounties and levels", () => {
     expect(b).toMatchObject({ held: 4, maps: MAP_CAP });
     expect(b.waiting.map((w) => [w.from, w.draws, w.maps])).toEqual([["Battle on 4 different stages", 0, 1], ["What you had as a guest", 0, 1]]);
     expect(b.level.xp).toBe(40);
+    loadBounties(dir, { devLogin: false });
+  });
+
+  it("nudges a player holding a map generation once, until they see it or spend one, across days", () => {
+    const dir6 = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-nudge-"));
+    const day = dayOf(noon).key;
+    fs.writeFileSync(path.join(dir6, "bounties.json"), JSON.stringify({
+      "p-none": { day, cards: [], held: 0, maps: 0, waiting: [], xp: 0, matches: [], seq: 0 },
+      "p-seen": { day, cards: [], held: 0, maps: 1, waiting: [], xp: 0, matches: [], seq: 0 },
+      "p-spent": { day, cards: [], held: 0, maps: 2, waiting: [], xp: 0, matches: [], seq: 0 },
+    }));
+    loadBounties(dir6, { devLogin: false });
+    expect(boardOf("p-none", noon).mapNudge).toBe(false);
+    expect(boardOf("p-seen", noon).mapNudge).toBe(true);
+    seeMapNudge("p-seen", noon);
+    expect(boardOf("p-seen", noon).mapNudge).toBe(false);
+    expect(boardOf("p-seen", noon + 86_400_000).mapNudge).toBe(false);
+    expect(spendMap("p-spent", noon)).toBe(true);
+    expect(boardOf("p-spent", noon).mapNudge).toBe(false);
+    loadBounties(dir6, { devLogin: false });
+    expect(boardOf("p-seen", noon + 86_400_000).mapNudge).toBe(false);
     loadBounties(dir, { devLogin: false });
   });
 
