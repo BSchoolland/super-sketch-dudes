@@ -6,6 +6,8 @@ export const GAME_STAGE = "Alpha";
 
 /** When a player last played, and which version. */
 export interface LastPlayed { version: string; at: number }
+/** What opening the game tells a player: when they last played, their NEW stickers, and the newest release whose card they closed. */
+export interface Played { lastPlayed: LastPlayed | null; news: News | null; cardsSeen: string }
 
 /** NEW stickers for what changed since a returning player's last visit: `since` is when they first played this version; `seen` are the ones they've opened. */
 export interface News { since: number; fresh: Fresh[]; seen: Fresh[] }
@@ -156,6 +158,8 @@ export const DISCORD_APP_ID = "1569520137055240272";
 
 /** Header the client sends its session token in. */
 export const SESSION_HEADER = "x-session";
+/** The GAME_VERSION of the game code making the request: a tab still on an older build says so. */
+export const VERSION_HEADER = "x-game-version";
 
 /**
  * A fighter bundle a room member may name: a same-site path to a generated fighter or a house one,

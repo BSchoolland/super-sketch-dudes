@@ -1,13 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
-import { GAME_VERSION, LOOK_MAX, bestScore, isGuest, type CommunitySort, type LastPlayed, type LibraryEntry, type News, type Player } from "../shared/account";
+import { GAME_VERSION, LOOK_MAX, bestScore, isGuest, type CommunitySort, type LastPlayed, type LibraryEntry, type News, type Played, type Player } from "../shared/account";
 import { FRESH_MS, compareVersions, releasesSince, type Fresh } from "../shared/releases";
 
 /**
  * Every player's record (who they are, when they last played, their characters and saves), one JSON file per player under
  * <dataDir>/players/. `saved` are other players' characters this player keeps in their library: references by id, like starters.
  */
-interface PlayerRecord { player: Player | null; lastPlayed: LastPlayed | null; news?: News | null; characters: LibraryEntry[]; saved: Saved[]; favorites?: Saved[] }
+interface PlayerRecord {
+  player: Player | null; lastPlayed: LastPlayed | null; news?: News | null;
+  /** The newest release whose card they closed (LET'S GO); a record from before is taken to have closed its last version's. */
+  cardsSeen?: string;
+  characters: LibraryEntry[]; saved: Saved[]; favorites?: Saved[];
+}
 /** Someone else's character in this player's library, and when they saved it; or a favorite, and when it was starred. */
 interface Saved { id: string; at: number }
 let dir = "";
@@ -142,21 +147,36 @@ export function starterEntries(): LibraryEntry[] {
 }
 
 /**
- * The player is playing now, on this version. Returns when they last played before (null for a new player) and their
- * NEW stickers: a returning player's first visit on a newer version starts them, for FRESH_MS.
+ * The player is playing now, on `version`: what their game code says it is (VERSION_HEADER), null from a build before
+ * it said, which never moves their version on (its tab may be older than the server). Returns when they last played
+ * before (null for a new player) and their NEW stickers: a returning player's first visit on a newer version starts
+ * them, for FRESH_MS.
  */
-export function markPlayed(player: Player): { lastPlayed: LastPlayed | null; news: News | null } {
+export function markPlayed(player: Player, version: string | null): Played {
   const lib = load(player.id);
   const previous = lib.lastPlayed, now = Date.now();
-  if (previous && compareVersions(previous.version, GAME_VERSION) < 0) {
-    const fresh = [...new Set(releasesSince(previous.version, GAME_VERSION).flatMap((r) => r.fresh))];
+  const on = version !== null && compareVersions(version, GAME_VERSION) <= 0 ? version : null;
+  if (previous && on && compareVersions(previous.version, on) < 0) {
+    const fresh = [...new Set(releasesSince(previous.version, on).flatMap((r) => r.fresh))];
     lib.news = fresh.length ? { since: now, fresh, seen: [] } : null;
   }
   if (lib.news && now - lib.news.since >= FRESH_MS) lib.news = null;
   lib.player = player;
-  lib.lastPlayed = { version: GAME_VERSION, at: now };
+  lib.cardsSeen ??= previous?.version ?? GAME_VERSION;
+  const kept = previous && (!on || compareVersions(previous.version, on) > 0) ? previous.version : null;
+  lib.lastPlayed = { version: kept ?? on ?? GAME_VERSION, at: now };
   write(player.id);
-  return { lastPlayed: previous, news: lib.news ?? null };
+  return { lastPlayed: previous, news: lib.news ?? null, cardsSeen: lib.cardsSeen };
+}
+
+/** They closed the card of release `version` (no newer than this build's). */
+export function seeCards(owner: string, version: string): string {
+  const lib = load(owner);
+  if (compareVersions(version, GAME_VERSION) <= 0 && (!lib.cardsSeen || compareVersions(version, lib.cardsSeen) > 0)) {
+    lib.cardsSeen = version;
+    write(owner);
+  }
+  return lib.cardsSeen ?? version;
 }
 
 /** The player opened something that had a NEW sticker. */

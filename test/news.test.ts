@@ -8,14 +8,14 @@ import { attachAuth } from "../server/auth";
 import { attachCharacters } from "../server/characters";
 import { initLibrary, recordPlays } from "../server/library";
 import { initEvents } from "../server/events";
-import { GAME_VERSION, type FeaturedCharacter, type LastPlayed, type News } from "../shared/account";
+import { GAME_VERSION, VERSION_HEADER, type FeaturedCharacter, type LastPlayed, type News, type Played } from "../shared/account";
 import { FRESH_MS, compareVersions, releasesSince } from "../shared/releases";
 
 let server: http.Server, port: number, dataDir: string;
 const DAY = 24 * 60 * 60 * 1000;
 const json = async <T = any>(p: string, init: RequestInit = {}): Promise<T> =>
-  (await fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } })).json() as Promise<T>;
-type SignedIn = { session: string; lastPlayed: LastPlayed | null; news: News | null };
+  (await fetch(`http://127.0.0.1:${port}/api${p}`, { ...init, headers: { "content-type": "application/json", [VERSION_HEADER]: GAME_VERSION, ...(init.headers ?? {}) } })).json() as Promise<T>;
+type SignedIn = { session: string } & Played;
 const signIn = (name: string) => json<SignedIn>("/auth/dev", { method: "POST", body: JSON.stringify({ name }) });
 
 const ready = (id: string, owner: string, extra: object = {}) => ({
@@ -28,6 +28,8 @@ beforeAll(async () => {
   fs.mkdirSync(path.join(dataDir, "players"));
   const file = (owner: string, record: object) => fs.writeFileSync(path.join(dataDir, "players", `${owner}.json`), JSON.stringify({ player: { id: owner, name: owner, avatar: null }, characters: [], saved: [], ...record }));
   file("dev-old", { lastPlayed: { version: "0.1.2", at: 1 } });
+  file("dev-tab", { lastPlayed: { version: "0.2.0", at: 1 } });
+  file("dev-cards", { lastPlayed: { version: "0.2.0", at: 1 } });
   file("dev-stale", { lastPlayed: { version: GAME_VERSION, at: 1 }, news: { since: Date.now() - FRESH_MS - DAY, fresh: ["community"], seen: [] } });
   file("dev-ann", { lastPlayed: null, characters: [ready("a1", "dev-ann"), ready("a2", "dev-ann"), ready("a3", "dev-ann"), ready("a4", "dev-ann", { public: false })] });
   file("dev-bob", { lastPlayed: null, characters: [ready("b1", "dev-bob")] });
@@ -67,6 +69,31 @@ describe("news", () => {
     const again = await json<SignedIn>("/me/played", { method: "POST", headers: H });
     expect(again.lastPlayed?.version).toBe(GAME_VERSION);
     expect(again.news).toMatchObject({ since: first.news!.since, seen: ["community"] });
+  });
+  it("a tab still on an older build doesn't use up what's new: the next load on this one still shows it", async () => {
+    const old = await json<SignedIn>("/auth/dev", { method: "POST", body: JSON.stringify({ name: "Tab" }), headers: { [VERSION_HEADER]: "0.2.0" } });
+    expect(old.lastPlayed?.version).toBe("0.2.0");
+    expect(old.news).toBeNull();
+    // a build from before the header
+    const before = await fetch(`http://127.0.0.1:${port}/api/me/played`, { method: "POST", headers: { "x-session": old.session } });
+    expect(((await before.json()) as SignedIn).lastPlayed?.version).toBe("0.2.0");
+    const now = await json<SignedIn>("/me/played", { method: "POST", headers: { "x-session": old.session } });
+    expect(now.lastPlayed?.version).toBe("0.2.0");
+    expect(now.news).toMatchObject({ fresh: ["bounties", "maps"], seen: [] });
+  });
+  it("a release's card keeps showing until it's closed, then never again", async () => {
+    const first = await signIn("Cards");
+    expect(first).toMatchObject({ lastPlayed: { version: "0.2.0" }, cardsSeen: "0.2.0" });
+    const H = { "x-session": first.session };
+    // reloaded before closing it: still there
+    expect((await json<Played>("/me/played", { method: "POST", headers: H })).cardsSeen).toBe("0.2.0");
+    expect(await json("/me/cards-seen", { method: "POST", headers: H, body: JSON.stringify({ version: GAME_VERSION }) })).toEqual({ cardsSeen: GAME_VERSION });
+    expect((await json<Played>("/me/played", { method: "POST", headers: H })).cardsSeen).toBe(GAME_VERSION);
+    // a card from a build newer than this one isn't taken
+    expect(await json("/me/cards-seen", { method: "POST", headers: H, body: JSON.stringify({ version: "99.0.0" }) })).toEqual({ cardsSeen: GAME_VERSION });
+  });
+  it("a new player has no cards to see", async () => {
+    expect((await signIn("Newcomer")).cardsSeen).toBe(GAME_VERSION);
   });
   it("a new player gets none", async () => {
     expect((await signIn("Fresh")).news).toBeNull();

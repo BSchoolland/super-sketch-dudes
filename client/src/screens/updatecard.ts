@@ -3,7 +3,7 @@ import { inkLine, inkPath, PAPER, PENCIL } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { sfx } from "../audio/audio";
 import { consumeTaps } from "../input/pointer";
-import { library } from "../account";
+import { library, seeCards } from "../account";
 import { fighterLoad } from "../gen";
 import { roster } from "../../../shared/fighters/index";
 import { FEATURED, type FeaturedCharacter } from "../../../shared/account";
@@ -48,7 +48,7 @@ export class UpdateCard {
     const tapped = consumeTaps().some((t) => t.x >= GO.x && t.x <= GO.x + GO.w && t.y >= GO.y && t.y <= GO.y + GO.h);
     if (!(m.confirm || m.start || m.back || tapped)) return false;
     sfx.menuConfirm();
-    this.releases.shift();
+    seeCards(this.releases.shift()!.version);
     this.t = 0;
     return !this.releases.length;
   }

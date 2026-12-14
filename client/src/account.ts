@@ -1,5 +1,5 @@
 import { site } from "./base";
-import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Player, type LibraryEntry, isGuest } from "../../shared/account";
+import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Played, type Player, type LibraryEntry, isGuest } from "../../shared/account";
 import { FRESH_MS, releasesSince, type Fresh, type Release } from "../../shared/releases";
 import type { Strokes } from "../../shared/strokes";
 import { sessionTrace } from "./telemetry/events";
@@ -21,10 +21,16 @@ let news: News | null = null;
 /** Release cards still to show this visit, oldest first: what came out since a returning player last played. */
 export let unseenReleases: Release[] = [];
 
-function played(r: { lastPlayed: LastPlayed | null; news: News | null }): void {
+function played(r: Played): void {
   lastPlayed = r.lastPlayed;
   news = r.news;
-  unseenReleases = r.lastPlayed ? releasesSince(r.lastPlayed.version, GAME_VERSION) : [];
+  unseenReleases = releasesSince(r.cardsSeen, GAME_VERSION);
+}
+
+/** They closed release `version`'s card: it isn't shown again. */
+export function seeCards(version: string): void {
+  void api<{ cardsSeen: string }>("/me/cards-seen", { method: "POST", body: JSON.stringify({ version }) })
+    .catch((error: unknown) => console.error(`marking the ${version} card seen failed`, error));
 }
 
 /** Whether `what` wears a NEW sticker: added since this player's last visit, under FRESH_MS ago, and not opened yet. */
@@ -100,7 +106,7 @@ export function unfinishedSignIn(): string | null {
 
 /** POSTs JSON with the session, if there is one. Throws the server's own reason when it says no; `what` names the try when it gave none. */
 async function ask<T>(path: string, body: object, what: string): Promise<T> {
-  const headers: Record<string, string> = { "content-type": "application/json", "x-trace-id": sessionTrace() };
+  const headers: Record<string, string> = { "content-type": "application/json", "x-trace-id": sessionTrace(), [VERSION_HEADER]: GAME_VERSION };
   if (account.session) headers[SESSION_HEADER] = account.session;
   const res = await fetch(`${site.base}api${path}`, { method: "POST", headers, body: JSON.stringify(body) });
   if (!res.ok) {
@@ -112,7 +118,7 @@ async function ask<T>(path: string, body: object, what: string): Promise<T> {
 
 /** Posts credentials to an /auth endpoint and keeps the session it hands back. */
 async function authenticate(path: string, body: object): Promise<void> {
-  const signedInAs = await ask<{ session: string; player: Player; lastPlayed: LastPlayed | null; news: News | null }>(`/auth/${path}`, body, "sign-in");
+  const signedInAs = await ask<{ session: string; player: Player } & Played>(`/auth/${path}`, body, "sign-in");
   account.session = signedInAs.session; account.player = signedInAs.player;
   played(signedInAs);
   save();
@@ -120,7 +126,7 @@ async function authenticate(path: string, body: object): Promise<void> {
 
 /** A restored session opening the game: the server notes this visit and says when the last one was. */
 export async function markPlayed(): Promise<void> {
-  played(await api<{ lastPlayed: LastPlayed | null; news: News | null }>("/me/played", { method: "POST" }));
+  played(await api<Played>("/me/played", { method: "POST" }));
 }
 
 /**
@@ -232,7 +238,7 @@ export class ApiError extends Error {
 
 /** fetch with the session header; throws on HTTP errors so callers never see a half result. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { ...(init.headers as Record<string, string> ?? {}), "x-trace-id": sessionTrace() };
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string> ?? {}), "x-trace-id": sessionTrace(), [VERSION_HEADER]: GAME_VERSION };
   if (account.session) headers[SESSION_HEADER] = account.session;
   if (init.body && !headers["content-type"]) headers["content-type"] = "application/json";
   const res = await fetch(`${site.base}api${path}`, { ...init, headers });
