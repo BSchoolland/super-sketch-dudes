@@ -10,7 +10,7 @@ import { live, play } from "./engine";
  * A move's "start" sound belongs to that move: it fades out fast when the fighter is knocked out of it, and the
  * fighter's next move with a sound replaces it. A move can have more sounds at later frames (`<move>@<frame>`, a charge's
  * release): each replaces the one playing the same way. A move's "hit" sound plays on its first hit of each use, so a
- * multi-hit move doesn't stack it; a projectile's hit has its own (`<kind>@hit`), on every hit.
+ * multi-hit move doesn't stack it, and a grab catching someone counts as its hit; a projectile's hit has its own (`<kind>@hit`), on every hit.
  */
 
 /** The MEME SOUNDS setting: off, fighters play only the game's own sounds. */
@@ -160,12 +160,13 @@ export function playFighterSounds(state: State, events: readonly GameEvent[]): v
         sound(cue, e.x, { slot: e.slot, move: e.move });
         break;
       }
-      case "hit": {
-        const name = e.proj !== undefined ? `${e.proj}@hit` : e.move;
+      case "hit":
+      case "grab": {
+        const name = e.t === "hit" && e.proj !== undefined ? `${e.proj}@hit` : e.move;
         if (name === undefined) break;
         const cue = cueOf(state, e.attacker, name);
         if (cue?.on !== "hit") break;
-        if (e.proj === undefined) {
+        if (e.t === "grab" || e.proj === undefined) {
           const instance = state.fighters[e.attacker].moveInstance, last = hitSounded.get(e.attacker);
           if (last && last.instance === instance && last.frame <= e.frame) break;
           hitSounded.set(e.attacker, { instance, frame: e.frame });

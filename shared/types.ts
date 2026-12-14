@@ -500,7 +500,7 @@ export type GameEvent =
   | { t: "tech"; frame: number; slot: number; x: number; y: number }
   | { t: "shieldBreak"; frame: number; slot: number; x: number; y: number }
   | { t: "ledge"; frame: number; slot: number; x: number; y: number }
-  | { t: "grab"; frame: number; attacker: number; victim: number; x: number; y: number }
+  | { t: "grab"; frame: number; attacker: number; victim: number; x: number; y: number; move?: string }
   | { t: "throw"; frame: number; attacker: number; victim: number; x: number; y: number }
   | { t: "move"; frame: number; slot: number; move: string; x: number; y: number }
   | { t: "respawn"; frame: number; slot: number; x: number; y: number }

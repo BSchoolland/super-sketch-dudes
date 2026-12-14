@@ -251,8 +251,9 @@ function grabHit(state: State, a: Fighter, v: Fighter, hb: Hitbox): void {
   v.shieldHeld = false;
   if (v.ledge >= 0) { v.ledge = -1; v.ledgeCooldown = C.LEDGE_COOLDOWN; }
   a.grabTimer = Math.max(C.GRAB_TIMER_MIN, C.GRAB_TIMER_BASE - Math.floor(v.percent * 0.4));
+  const move = a.move ?? undefined;
   if (!command) { setAction(a, "grabHold"); a.frame = 0; }
-  state.events.push({ t: "grab", frame: state.frame, attacker: a.slot, victim: v.slot, x: v.x, y: v.y - adef.stats.height * 0.5 });
+  state.events.push({ t: "grab", frame: state.frame, attacker: a.slot, victim: v.slot, x: v.x, y: v.y - adef.stats.height * 0.5, move });
 }
 
 /**
