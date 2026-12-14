@@ -1,4 +1,5 @@
 import { site } from "./base";
+import type { ChosenSettings } from "../../shared/settings";
 import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Played, type Player, type LibraryEntry, isGuest } from "../../shared/account";
 import { FRESH_MS, releasesSince, type Fresh, type Release } from "../../shared/releases";
 import type { Strokes } from "../../shared/strokes";
@@ -21,9 +22,14 @@ let news: News | null = null;
 /** Release cards still to show this visit, oldest first: what came out since a returning player last played. */
 export let unseenReleases: Release[] = [];
 
+let settingsArrived: ((kept: ChosenSettings | null) => void) | null = null;
+/** What to do with the account's settings each time the server says what they are (settings-sync.ts). */
+export function onAccountSettings(take: (kept: ChosenSettings | null) => void): void { settingsArrived = take; }
+
 function played(r: Played): void {
   lastPlayed = r.lastPlayed;
   news = r.news;
+  settingsArrived?.(r.settings);
   unseenReleases = releasesSince(r.cardsSeen, GAME_VERSION);
 }
 

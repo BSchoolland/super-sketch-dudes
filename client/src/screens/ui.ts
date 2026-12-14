@@ -1,4 +1,5 @@
-import { DEFAULT_TIER } from "../../../shared/cpu-skill";
+import { ACCOUNT_DEFAULTS, type AccountSettings } from "../../../shared/settings";
+import { sendSettings } from "../settings-sync";
 import { drawPaper, paperCard, INK, FONT } from "../render/paper";
 export { INK, FONT } from "../render/paper";
 import { VIEW_H, VIEW_W } from "../render/camera";
@@ -81,16 +82,8 @@ export function keyHint(ctx: CanvasRenderingContext2D, text: string): void {
   if (keysInHand()) hint(ctx, text);
 }
 
-export interface Settings {
-  volume: number; music: number;
-  /** Index into MAYHEM: how often a new fighter drops into the title screen fight. */
-  mayhem: number; tapJump: boolean; rumble: boolean; stocks: number; time: number; cpuTier: number;
-  /** The draw pad's ADVANCED toggle: the colour wheel. */
-  advanced: boolean;
-  /** The stage picker's LEGACY MAPS toggle: the built-in stages beside the generated maps. */
-  legacyMaps: boolean;
-  /** The fighters' own sounds (their second pass): the meme sounds, the taunt's and the win's. */
-  memeSounds: boolean;
+/** The account's settings, and this device's controls. */
+export interface Settings extends AccountSettings {
   /** Keyboard player 1's rebound actions; everything else keeps its default key. */
   keys: Partial<KeyBindings>;
   /** Keyboard player 2's, the same way. */
@@ -106,14 +99,41 @@ export interface Settings {
 export const MAYHEM: { name: string; seconds: number }[] = [
   { name: "CALM", seconds: 20 }, { name: "LIVELY", seconds: 10 }, { name: "ROWDY", seconds: 6 }, { name: "MAYHEM", seconds: 3 },
 ];
-export const settings: Settings = { volume: 0.8, music: 0.5, mayhem: 1, tapJump: true, rumble: true, stocks: 3, time: 0, cpuTier: DEFAULT_TIER, advanced: false, legacyMaps: false, memeSounds: true, keys: {}, keys2: {}, pad: {}, touch: "auto", touchSize: 1 };
+const DEVICE_DEFAULTS = { keys: {}, keys2: {}, pad: {}, touch: "auto", touchSize: 1 } as const;
+export const settings: Settings = { ...ACCOUNT_DEFAULTS, ...DEVICE_DEFAULTS };
+const SETTINGS_KEY = "sketchbattle.settings";
+/**
+ * What this device keeps: only what differs from the defaults, marked `chosen`. A copy without the mark is from before,
+ * when every setting was kept, so the defaults of then are in it: MENU MAYHEM on MAYHEM is one of those.
+ */
+const MARK = "chosen";
 export function loadSettings(): void {
-  try { Object.assign(settings, JSON.parse(localStorage.getItem("sketchbattle.settings") ?? "{}")); } catch { /* ignore */ }
-  applyKeys();
+  const raw = localStorage.getItem(SETTINGS_KEY);
+  if (!raw) { applyKeys(); return; }
+  let kept: Record<string, unknown>;
+  try { kept = JSON.parse(raw) as Record<string, unknown>; } catch (error) {
+    console.error("this device's settings didn't read, so the defaults stand", error);
+    applyKeys();
+    return;
+  }
+  const fromBefore = !kept[MARK];
+  // a setting the game no longer has is dropped
+  for (const k of Object.keys(settings) as (keyof Settings)[]) if (k in kept) Object.assign(settings, { [k]: kept[k] });
+  if (fromBefore && settings.mayhem === MAYHEM.length - 1) settings.mayhem = ACCOUNT_DEFAULTS.mayhem;
+  if (fromBefore) storeSettings();
+  else applyKeys();
 }
+/** A setting changed: kept on this device and on the account. */
 export function saveSettings(): void {
-  localStorage.setItem("sketchbattle.settings", JSON.stringify(settings));
+  storeSettings();
+  sendSettings();
+}
+/** Kept on this device. */
+export function storeSettings(): void {
   applyKeys();
+  const defaults: Record<string, unknown> = { ...ACCOUNT_DEFAULTS, ...DEVICE_DEFAULTS };
+  const chosen = Object.entries(settings).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(defaults[k]));
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ [MARK]: true, ...Object.fromEntries(chosen) }));
 }
 function applyKeys(): void {
   setOverrides("kb1", settings.keys);

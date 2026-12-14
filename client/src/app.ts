@@ -24,7 +24,8 @@ import { ClassScreen, FeedbackScreen, SketchScreen } from "./screens/classtime";
 import { FeedbackDetailScreen, FeedbackListScreen } from "./screens/feedbacklist";
 import { everywhere, noteActivity, noteCrazyGames, noteScreen, noteView, sessionTrace, startTelemetry } from "./telemetry/events";
 import { loadGeneratedFighter } from "./gen";
-import { activitySignIn, devSignIn, finishSignIn, guestSignIn, keepAccountApart, loadAccount, markPlayed, signedIn, unfinishedSignIn } from "./account";
+import { activitySignIn, devSignIn, finishSignIn, guestSignIn, keepAccountApart, loadAccount, markPlayed, onAccountSettings, signedIn, unfinishedSignIn } from "./account";
+import { takeAccountSettings } from "./settings-sync";
 import { activityLaunch, discordCode, startActivity } from "./activity";
 import { crazyGames, crazyGamesLaunch, crazyGamesLoggedIn, crazyGamesPlayer, followPlay, onCrazyGamesInvite, onCrazyGamesLogin, showRoom, startCrazyGames, takeFirstRoom } from "./crazygames";
 import { CreateScreen } from "./screens/create";
@@ -86,6 +87,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   if (!launch && !crazyLaunch && !shellSwap) startBars(canvas);
   const stopClassTime = watchClassTime();
   loadSettings();
+  onAccountSettings(takeAccountSettings);
   loadPickableMaps();
   setVolume(settings.volume);
   setMusicVolume(settings.music);

@@ -1,4 +1,5 @@
 import type { Fresh } from "./releases";
+import type { ChosenSettings } from "./settings";
 
 /** The game's version. Each player's record keeps the last one they played. */
 export const GAME_VERSION = "0.3.0";
@@ -7,7 +8,8 @@ export const GAME_STAGE = "Alpha";
 /** When a player last played, and which version. */
 export interface LastPlayed { version: string; at: number }
 /** What opening the game tells a player: when they last played, their NEW stickers, and the newest release whose card they closed. */
-export interface Played { lastPlayed: LastPlayed | null; news: News | null; cardsSeen: string }
+/** `settings`: what they chose, kept on their account; null until their game first sends it. */
+export interface Played { lastPlayed: LastPlayed | null; news: News | null; cardsSeen: string; settings: ChosenSettings | null }
 
 /** NEW stickers for what changed since a returning player's last visit: `since` is when they first played this version; `seen` are the ones they've opened. */
 export interface News { since: number; fresh: Fresh[]; seen: Fresh[] }

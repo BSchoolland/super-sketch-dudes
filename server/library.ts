@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { GAME_VERSION, LOOK_MAX, bestScore, isGuest, type CommunitySort, type LastPlayed, type LibraryEntry, type News, type Played, type Player } from "../shared/account";
 import { FRESH_MS, compareVersions, releasesSince, type Fresh } from "../shared/releases";
+import type { ChosenSettings } from "../shared/settings";
 
 /**
  * Every player's record (who they are, when they last played, their characters and saves), one JSON file per player under
@@ -11,6 +12,7 @@ interface PlayerRecord {
   player: Player | null; lastPlayed: LastPlayed | null; news?: News | null;
   /** The newest release whose card they closed (LET'S GO); a record from before is taken to have closed its last version's. */
   cardsSeen?: string;
+  settings?: ChosenSettings;
   characters: LibraryEntry[]; saved: Saved[]; favorites?: Saved[];
 }
 /** Someone else's character in this player's library, and when they saved it; or a favorite, and when it was starred. */
@@ -166,7 +168,7 @@ export function markPlayed(player: Player, version: string | null): Played {
   const kept = previous && (!on || compareVersions(previous.version, on) > 0) ? previous.version : null;
   lib.lastPlayed = { version: kept ?? on ?? GAME_VERSION, at: now };
   write(player.id);
-  return { lastPlayed: previous, news: lib.news ?? null, cardsSeen: lib.cardsSeen };
+  return { lastPlayed: previous, news: lib.news ?? null, cardsSeen: lib.cardsSeen, settings: lib.settings ?? null };
 }
 
 /** They closed the card of release `version` (no newer than this build's). */
@@ -177,6 +179,12 @@ export function seeCards(owner: string, version: string): string {
     write(owner);
   }
   return lib.cardsSeen ?? version;
+}
+
+/** Their game's settings, kept on their account. */
+export function keepSettings(owner: string, settings: ChosenSettings): void {
+  load(owner).settings = settings;
+  write(owner);
 }
 
 /** The player opened something that had a NEW sticker. */
