@@ -10,7 +10,7 @@ import type { WideEvent } from "../shared/wide";
 import { finish, openEvent } from "./events";
 import { busyForPolish, madeJobOf, onCharacterMade, type CharacterJob } from "./character-jobs";
 import { workerPolled, workerUnavailable } from "./worker-watch";
-import { findCharacter, setPolishing, upsertCharacter } from "./library";
+import { findCharacter, savedOf, setPolishing, upsertCharacter } from "./library";
 import { requireToken } from "./worker-auth";
 import { playerOf } from "./auth";
 
@@ -313,12 +313,13 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
       res.status(400).json({ error });
     }
   });
-  // ADD SOUNDS: a player asks for the second pass on their own character from before it
+  // ADD SOUNDS: a player asks for the second pass on a character from before it, their own or one they saved
   api.post("/characters/:id/sounds", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
     const entry = findCharacter(req.params.id);
-    if (!entry || entry.owner !== player.id || entry.deleted || entry.status !== "ready" || !entry.bundleUrl) return res.status(404).json({ error: "not one of your finished characters" });
+    const theirs = !!entry && (entry.owner === player.id || savedOf(player.id).some((s) => s.id === entry.id));
+    if (!entry || !theirs || entry.deleted || entry.status !== "ready" || !entry.bundleUrl) return res.status(404).json({ error: "not one of your finished characters or one you saved" });
     if (openPolishOf(entry.id)) return res.status(409).json({ error: "it's already getting its sounds" });
     if (isPolished(entry)) return res.status(409).json({ error: "it already has its sounds" });
     const job = enqueuePolish({ entry, firstPassJobId: madeJobOf(entry.id)?.id ?? null, origin: "asked", parent: (res.locals.event as WideEvent | undefined)?.trace ?? null });

@@ -204,6 +204,19 @@ describe("the generator's second pass", () => {
     expect(rest).toContain(backfill);
   });
 
+  it("is queued by ADD SOUNDS on a character the player saved", async () => {
+    const saver = await signIn("Hd");
+    await signIn("He");
+    const id = (await (await post("/characters/import", { ...made, owner: "dev-he", id: "gen-he-old" })).json()).character.id;
+    const ask = () => api(`/characters/${id}/sounds`, { method: "POST", as: saver });
+    expect((await ask()).status).toBe(404);
+    expect((await api(`/library/saved/${id}`, { method: "POST", as: saver })).status).toBe(200);
+    expect((await ask()).status).toBe(200);
+    const job = await next("/worker/polish/next");
+    expect(job).toMatchObject({ fighterId: id });
+    expect((await post(`/worker/polish/${job.id}/fail`, { error: "test" })).status).toBe(204);
+  });
+
   it("picks up jobs saved before forge became generator, their first pass under forgeJobId", async () => {
     const id = await makeOne(await signIn("Fay"));
     const file = path.join(dataDir, "polish-jobs.json");

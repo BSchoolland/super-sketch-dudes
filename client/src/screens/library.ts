@@ -225,7 +225,7 @@ export class LibraryScreen implements Screen {
   /** Their own character from before the second pass, which gave characters their sounds and a taunt. */
   private canAddSounds(e: LibraryEntry): boolean {
     const def = roster[e.id];
-    return ownReady(e) && !e.polishing && !playingAsGuest() && !!def && !hasSecondPass(def);
+    return (ownReady(e) || (!!e.saved && e.status === "ready")) && !e.polishing && !playingAsGuest() && !!def && !hasSecondPass(def);
   }
 
   private addSounds(e: LibraryEntry): void {
