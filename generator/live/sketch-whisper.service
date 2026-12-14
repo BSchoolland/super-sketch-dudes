@@ -1,0 +1,19 @@
+# systemd --user unit: the Whisper server every sound pass on this machine asks for words (generator/whisper-server.py).
+# The Cell's laptop takes requests from the same queue through sketch-whisper-cell.service (WHISPER_REMOTES).
+# Install: cp to ~/.config/systemd/user/, systemctl --user daemon-reload && systemctl --user enable --now sketch-whisper
+[Unit]
+Description=Whisper for the generator's sound passes: one model loaded, every pass's transcripts through it
+
+[Service]
+WorkingDirectory=%h/Projects/sketch-battle-forge-live
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=WHISPER_DEVICE=cuda
+Environment=WHISPER_MODEL=medium
+Environment=WHISPER_IDLE=120
+Environment=WHISPER_REMOTES=%t/sketch-whisper-cell.sock
+ExecStart=/usr/bin/python3 -E generator/whisper-server.py %t/sketch-whisper.sock
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

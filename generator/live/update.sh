@@ -35,7 +35,10 @@ main() {
     how="handed over: the old worker finishes its jobs, the new one takes the next"
   fi
   # the sound passes' whisper server runs this checkout's code too; a restart fails the transcripts in flight
-  if [ -n "$whisper_changed" ] && systemctl --user is-active --quiet sketch-whisper.service; then systemctl --user restart sketch-whisper.service; fi
+  if [ -n "$whisper_changed" ] && systemctl --user is-active --quiet sketch-whisper.service; then
+    systemctl --user restart sketch-whisper.service
+    generator/live/whisper-remote.sh >/dev/null || echo "the Cell's laptop didn't take the new Whisper server: generator/live/whisper-remote.sh" >&2
+  fi
   rm -f "$waiting"
   echo "worker moved $here -> ${build:0:7}, $how"
 }
