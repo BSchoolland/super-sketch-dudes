@@ -10,7 +10,7 @@ import { wrapped } from "./text";
 import { MoveDemo } from "./movedemo";
 import { demoMoves, type DemoMove } from "./demorun";
 import { roster } from "../../../shared/fighters/index";
-import { drawStillPolishing } from "./character";
+import { drawStillPolishing, madeOn } from "./character";
 import { Celebration } from "../render/celebration";
 
 export const DEMO = { x: 90, y: 100, w: 1060 };
@@ -31,14 +31,14 @@ export function moveRows(e: Pick<LibraryEntry, "id">, top: number): MoveRow[] {
   return moves.map((m, i) => ({ i, ...m, x: COL_X, y: top + i * (ROW_H + ROW_GAP), w: COL_W, h: ROW_H }));
 }
 
-export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl" | "polishing">;
+export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl" | "polishing" | "createdAt">;
 /** Who made someone else's character, and how many online matches it has been in. */
 export interface Credit { creator: Pick<Player, "name">; plays: number }
 
 /**
  * A ready library character big: a live preview of it (against the practice dummy) on the left,
  * name, tagline and its moves on the right. Hover or focus a move and the preview does it; otherwise
- * it cycles through them all.
+ * it cycles through them all. The pinned drawing is dated with the day it was made.
  */
 export class CharacterDetail {
   private demo: MoveDemo | null = null;
@@ -93,6 +93,8 @@ export class CharacterDetail {
     ctx.rotate(0.04);
     drawImageIn(ctx, e.drawingUrl, 0, 0, pin);
     inkRect(ctx, 0, 0, pin, pin, INK, 1.6);
+    // dated under the sketch, ending inside the demo frame (its edge is 24 in from the pin's)
+    label(ctx, madeOn(e.createdAt), pin - 34, pin + 22, grow(20, 10), PENCIL, "right", 800, pin);
     ctx.restore();
 
     title(ctx, e.name ?? "?", COL_X, DEMO.y + 70, 80, INK, "left", COL_W);
