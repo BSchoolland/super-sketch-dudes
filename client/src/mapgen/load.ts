@@ -14,10 +14,10 @@ const loaded = new Map<string, Promise<Stage>>();
 
 /** Maps that ship with the game as map bundles, by stage id. */
 export const SHIPPED_MAPS: Record<string, string> = Object.fromEntries(
-  ["skyisland", "overpass", "skyline", "island", "default"].map((id) => [id, `maps/${id}/bundle.json`]),
+  ["skyisland", "overpass", "skyline", "island", "default", "desert"].map((id) => [id, `maps/${id}/bundle.json`]),
 );
 /** The shipped maps in the stage select, in order (Sky Island, the map generator's exemplar, and Island, taken out of it, are playable by id only: old replays name them). */
-export const PICKABLE_MAPS = ["overpass", "skyline", "default"];
+export const PICKABLE_MAPS = ["overpass", "skyline", "default", "desert"];
 /** Who drew the pickable ones: they're in MAPS' COMMUNITY tab as his. */
 export const SHIPPED_MAKER = "Ben (Developer)";
 

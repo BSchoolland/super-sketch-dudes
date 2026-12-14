@@ -282,7 +282,7 @@ describe("rollback session over links and the relay", () => {
   });
 
   // the drawn maps run scripts (traffic, a monster, waves, moving floors) that every rollback re-runs
-  it.each(["overpass", "skyline", "island", "default"])("keeps four players identical on the drawn map %s, links lossy", async (id) => {
+  it.each(["overpass", "skyline", "island", "default", "desert"])("keeps four players identical on the drawn map %s, links lossy", async (id) => {
     await loadMapDir(new URL(`../client/public/maps/${id}`, import.meta.url).pathname, id);
     const { net, peers } = room({ ...makeConfig(4, true), stage: id }, 0x0d4a7 + id.length, { relay: [8, 20], link: [1, 9], loss: 0.25 });
     playTo(net, peers, 3000);
