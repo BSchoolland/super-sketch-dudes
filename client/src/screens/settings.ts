@@ -27,7 +27,11 @@ const rowLayout = (): typeof WIDE => (small() ? { ...WIDE, h: 104, top: 190, gap
 /** The centre of a row's ◀ value ▶. */
 const VALUE_X = WIDE.x + WIDE.w - 150;
 /** CHANGE NAME and SIGN OUT, side by side under who is signed in. */
-const accountLayout = (): { w: number; h: number; y: number; gap: number; size: number } => (small() ? { w: 340, h: 110, y: 790, gap: 40, size: 38 } : { w: 340, h: 80, y: 760, gap: 40, size: 32 });
+const accountLayout = (rows: number): { w: number; h: number; y: number; gap: number; size: number } => {
+  // under the rows and the focused row's note
+  const y = rowLayout().top + rows * rowLayout().gap + 80;
+  return small() ? { w: 340, h: 110, y, gap: 40, size: 38 } : { w: 340, h: 80, y, gap: 40, size: 32 };
+};
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, Math.round(v * 10) / 10));
 
@@ -57,7 +61,7 @@ export class SettingsScreen implements Screen {
   }
 
   private buttons(): Button[] {
-    const ROW = rowLayout(), ACCOUNT = accountLayout();
+    const ROW = rowLayout(), ACCOUNT = accountLayout(this.rows.length);
     const b: Button[] = this.rows.map((r, i) => ({
       id: r.id, x: ROW.x, y: ROW.top + i * ROW.gap, w: ROW.w, h: ROW.h, text: r.name, custom: true, stepAt: VALUE_X,
       step: (d) => { r.step(d); saveSettings(); },
@@ -100,7 +104,7 @@ export class SettingsScreen implements Screen {
       const buttons = this.buttons();
       const focused = this.menu.focused(buttons);
       drawTabs(ctx, TABS, this.tab, focused?.id === "tab");
-      const ROW = rowLayout(), ACCOUNT = accountLayout(), size = grow(30, 13);
+      const ROW = rowLayout(), ACCOUNT = accountLayout(this.rows.length), size = grow(30, 13);
       this.rows.forEach((r, i) => {
         const y = ROW.top + i * ROW.gap, base = y + ROW.h / 2 + 12 + (size - 30) * 0.36;
         card(ctx, ROW.x, y, ROW.w, ROW.h, INK, focused?.id === r.id);
