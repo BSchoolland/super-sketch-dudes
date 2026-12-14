@@ -4,6 +4,8 @@ import { activity } from "../activity";
 import { crazyGames, crazyGamesLogin, crazyGamesPlayer } from "../crazygames";
 import { allChoices, forgetLibrary, practiceDummy, refreshLibrary, type FighterChoice } from "../fighters";
 import { forgetMadeMaps } from "../mapgen/api";
+import { SHIPPED_MAPS } from "../mapgen/load";
+
 import { MapMakingScreen } from "./mapmaking";
 import { MapsScreen } from "./maps";
 import { MapDrawScreen } from "./mapdraw";
@@ -27,6 +29,9 @@ import { StageScreen, type MatchSetup } from "./stage";
 import { LoadingScreen, WaitScreen } from "./loading";
 import { localMatch, type LocalPlayer } from "./localmatch";
 import { VersusScreen } from "./versus";
+
+/** Where PRACTICE is: the shipped map named Default. */
+const PRACTICE_MAP = "default";
 
 /** Signed in, or BACK: the Activity's room, else the title (a fresh guest's if there's no session). */
 export function signInScreen(nav: Nav, error = ""): Screen {
@@ -65,12 +70,12 @@ export function menus(): Nav {
       const dummy = practiceDummy.choice;
       if (!dummy) throw new Error("practice without a dummy");
       const make = (): Screen => {
-        const cfg = { stage: "proving", players: [{ fighter: you.id, cpu: 0 }, { fighter: dummy.id, cpu: 0 }], rules: { stocks: 99, time: 0 }, seed: (Math.random() * 0xffffffff) >>> 0 };
+        const cfg = { stage: PRACTICE_MAP, players: [{ fighter: you.id, cpu: 0 }, { fighter: dummy.id, cpu: 0 }], rules: { stocks: 99, time: 0 }, seed: (Math.random() * 0xffffffff) >>> 0 };
         const v = new VersusScreen(cfg, [{ device, cpu: 0 }, { device: null, cpu: 0 }], back, make, true);
         v.renderer.showHitboxes = false;
         return v;
       };
-      return new LoadingScreen([you.bundleUrl, dummy.bundleUrl], make, back);
+      return new LoadingScreen([you.bundleUrl, dummy.bundleUrl], make, back, { stage: PRACTICE_MAP, bundle: SHIPPED_MAPS[PRACTICE_MAP] });
     },
     maps: (open) => new MapsScreen(nav, open),
     mapMaking: (id) => new MapMakingScreen(nav, id),

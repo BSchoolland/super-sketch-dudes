@@ -13,11 +13,12 @@ import { drawBanner, TEAM_COLORS, TEAM_NAMES } from "../render/hud";
 import { music, StateSounds, playEvents, sfx } from "../audio/audio";
 import { prepareFighterSounds } from "../audio/fighter-sounds";
 import { card, label, title, button, goTo, type Screen, INK, settings } from "./ui";
-import type { MatchConfig } from "../../../shared/sim";
+import { spawnFor, type MatchConfig } from "../../../shared/sim";
+import { stages } from "../../../shared/stages/index";
 import type { Fighter } from "../../../shared/types";
 import { B } from "../../../shared/input";
 import { roster } from "../../../shared/fighters/index";
-import { currentMove, defOf } from "../../../shared/fighter";
+import { currentMove } from "../../../shared/fighter";
 import { knockback } from "../../../shared/hits";
 import { DEFAULT_TIER } from "../../../shared/cpu-skill";
 import type { LocalMatchRecord } from "../telemetry/localmatch";
@@ -242,7 +243,8 @@ export class VersusScreen implements Screen {
   }
   resetTraining(): void {
     const st = this.match.state;
-    st.fighters.forEach((f, i) => { f.percent = 0; f.x = i === 0 ? -250 : 0; f.y = 0; f.vx = 0; f.vy = 0; f.action = "idle"; f.frame = 0; f.grounded = true; f.platform = 0; f.hitlag = 0; f.pending = null; f.hitstun = 0; f.move = null; f.ledge = -1; f.grabbing = -1; f.grabbedBy = -1; f.facing = i === 0 ? 1 : -1; });
+    // where the match started them: in the air over their spawns, landing on the next tick
+    st.fighters.forEach((f, i) => { const sp = spawnFor(stages[st.stage], i); f.percent = 0; f.x = sp.x; f.y = sp.y; f.vx = 0; f.vy = 0; f.action = "air"; f.frame = 0; f.grounded = false; f.platform = -1; f.hitlag = 0; f.pending = null; f.hitstun = 0; f.move = null; f.ledge = -1; f.grabbing = -1; f.grabbedBy = -1; f.facing = sp.facing; });
     st.projectiles = [];
   }
   private drawTrainingOverlay(ctx: CanvasRenderingContext2D): void {
@@ -302,7 +304,6 @@ export class VersusScreen implements Screen {
       ctx.scale(s, s);
       title(ctx, text, 0, 40, 140, INK);
       ctx.restore();
-      if (this.training) label(ctx, this.touchView ? "PRACTICE: pause to reset or wake the dummy" : `PRACTICE: T+shield resets · T+up/down sets dummy % · T+special toggles dummy CPU${defOf(st.fighters[0]).moves.taunt ? " · T taunts" : ""} · F2 hitboxes + frame data`, VIEW_W / 2, VIEW_H / 2 + 80, this.touchView ? 40 : 22, INK);
     } else if (this.training && this.renderer.showHitboxes) {
       this.drawTrainingOverlay(ctx);
     }
