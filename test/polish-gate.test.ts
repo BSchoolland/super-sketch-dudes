@@ -83,17 +83,28 @@ describe("whether the second pass left the gameplay alone", () => {
       execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.8", tone]);
       for (const slot of ["fsmash", "ko"]) cutSound(tone, path.join(work, "sfx"), slot);
       fs.writeFileSync(path.join(work, "sfx", "sounds.json"), JSON.stringify({ fsmash: { on: "hit", gain: 1, what: "a beep" }, ko: { on: "start", gain: 1, what: "a beep" } }));
+      fs.writeFileSync(path.join(work, "win.json"), JSON.stringify({ cell: "taunt" }));
     });
     const gate = (src: string) => {
       fs.writeFileSync(path.join(work, "gen-gate.fighter.js"), src);
-      return polishGate({ base, js: path.join(work, "gen-gate.fighter.js"), cells: path.join(work, "cells"), sfx: path.join(work, "sfx") }, { requireTaunt: true });
+      return polishGate({ base, js: path.join(work, "gen-gate.fighter.js"), cells: path.join(work, "cells"), sfx: path.join(work, "sfx"), win: path.join(work, "win.json") }, { requireTaunt: true });
     };
 
     it("passes the fighter with a taunt and sounds added", async () => {
       const r = await gate(withTaunt(source, TAUNT));
       expect(r.problems).toEqual([]);
       expect(r.tauntCells).toEqual(["taunt"]);
+      expect(r.bundle.win).toBe("taunt");
       expect(Object.keys(r.bundle.sounds!)).toEqual(["fsmash", "ko"]);
+    }, 120_000);
+
+    it("needs the win pose named, as one of its cells", async () => {
+      fs.writeFileSync(path.join(work, "win.json"), JSON.stringify({ cell: "nope" }));
+      expect((await gate(withTaunt(source, TAUNT))).problems.join("\n")).toMatch(/win.json: nope isn't one of its cells/);
+      fs.rmSync(path.join(work, "win.json"));
+      expect((await gate(withTaunt(source, TAUNT))).problems.join("\n")).toMatch(/win.json is missing/);
+      fs.writeFileSync(path.join(work, "win.json"), JSON.stringify({ cell: "atk-up" }));
+      expect((await gate(withTaunt(source, TAUNT))).problems).toEqual([]);
     }, 120_000);
 
     it("refuses one that plays differently where the defs can't show it, and one with a missing sound", async () => {

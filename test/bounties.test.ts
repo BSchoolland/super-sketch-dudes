@@ -196,15 +196,15 @@ describe("a player's drawings, bounties and levels", () => {
     const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-cap-"));
     const day = dayOf(noon).key;
     const card = (id: string) => ({ id, progress: 0, done: false });
-    fs.writeFileSync(path.join(dir2, "bounties.json"), JSON.stringify({ "p-full": { day, cards: [card("stages-4"), card("own-win-3"), card("play-3")], held: 0, maps: MAP_CAP, waiting: [], xp: 0, matches: [], seq: 0 } }));
+    fs.writeFileSync(path.join(dir2, "bounties.json"), JSON.stringify({ "p-full": { day, cards: [card("stages-7"), card("own-win-6"), card("play-2")], held: 0, maps: MAP_CAP, waiting: [], xp: 0, matches: [], seq: 0 } }));
     loadBounties(dir2, { devLogin: false });
     let pay;
-    for (let i = 0; i < 4; i++) pay = countMatch("p-full", `m-${i}`, facts({ using: "own", stage: `stage-${i}` }), noon);
+    for (let i = 0; i < 7; i++) pay = countMatch("p-full", `m-${i}`, facts({ using: "own", stage: `stage-${i}` }), noon);
     if (typeof pay !== "object" || !pay) throw new Error(String(pay));
     const b = boardOf("p-full", noon);
     expect(b.maps).toBe(MAP_CAP);
     const waiting = b.waiting.filter((w) => w.maps);
-    expect(waiting.map((w) => [w.from, w.maps])).toEqual([["Win 3 battles with a character you drew", 1], ["Battle on 4 different stages", 1]]);
+    expect(waiting.map((w) => [w.from, w.maps])).toEqual([["Win 6 battles with characters you drew", 1], ["Battle on 7 different stages", 1]]);
     expect(claimWaiting("p-full", waiting[0].id, noon)).toMatch(/map generations/);
     spendMap("p-full", noon);
     expect(claimWaiting("p-full", waiting[0].id, noon)).toBeNull();
@@ -217,15 +217,17 @@ describe("a player's drawings, bounties and levels", () => {
 
   it("counts a saved character toward a save bounty, once per character", () => {
     const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), "bounties-save-"));
-    fs.writeFileSync(path.join(dir3, "bounties.json"), JSON.stringify({ "p-s": { day: dayOf(noon).key, cards: [{ id: "save-1", progress: 0, done: false }, { id: "stages-2", progress: 0, done: false }], held: 0, maps: 0, waiting: [], xp: 0, matches: [], seq: 0 } }));
+    fs.writeFileSync(path.join(dir3, "bounties.json"), JSON.stringify({ "p-s": { day: dayOf(noon).key, cards: [{ id: "save-1", progress: 0, done: false }, { id: "stages-3", progress: 0, done: false }], held: 0, maps: 0, waiting: [], xp: 0, matches: [], seq: 0 } }));
     loadBounties(dir3, { devLogin: false });
     expect(countSave("p-s", "gen-a", noon).bounties.map((b) => b.id)).toEqual(["save-1"]);
     expect(heldOf("p-s", noon)).toBe(1);
     countMatch("p-s", "m-1", facts({ stage: "moon" }), noon);
     countMatch("p-s", "m-2", facts({ stage: "moon" }), noon);
-    expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-2")).toMatchObject({ progress: 1, done: false });
+    expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-3")).toMatchObject({ progress: 1, done: false });
     countMatch("p-s", "m-3", facts({ stage: "snow" }), noon);
-    expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-2")).toMatchObject({ progress: 2, done: true });
+    expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-3")).toMatchObject({ progress: 2, done: false });
+    countMatch("p-s", "m-4", facts({ stage: "gym" }), noon);
+    expect(boardOf("p-s", noon).cards.find((c) => c.id === "stages-3")).toMatchObject({ progress: 3, done: true });
     loadBounties(dir, { devLogin: false });
   });
 

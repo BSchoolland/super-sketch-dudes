@@ -181,6 +181,29 @@ describe("the generator's second pass", () => {
     expect((await fetch(`http://127.0.0.1:${port}/api/worker/polish/queue`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fighterId: id }) })).status).toBe(401);
   });
 
+  it("is queued by ADD SOUNDS on the owner's own character from before it, ahead of backfills", async () => {
+    const owner = await signIn("Hb"), other = await signIn("Hc");
+    const id = (await (await post("/characters/import", { ...made, owner: "dev-hb", id: "gen-hb-old" })).json()).character.id;
+    const backfill = (await (await post("/characters/import", { ...made, owner: "dev-hc", id: "gen-hc-old" })).json()).character.id;
+    expect((await post("/worker/polish/queue", { fighterId: backfill })).status).toBe(200);
+    const ask = (as: string) => api(`/characters/${id}/sounds`, { method: "POST", as });
+    expect((await ask(other)).status).toBe(404);
+    expect((await ask(owner)).status).toBe(200);
+    expect(await entry(owner, id)).toMatchObject({ polishing: true });
+    expect((await ask(owner)).status).toBe(409);
+    const job = await next("/worker/polish/next");
+    expect(job).toMatchObject({ fighterId: id });
+    expect((await post(`/worker/polish/${job.id}/complete`, polished())).status).toBe(204);
+    expect((await (await ask(owner)).json()).error).toMatch(/already has its sounds/);
+    // the backfills waiting from before it, this one's among them
+    const rest: string[] = [];
+    for (let j = await next("/worker/polish/next"); j; j = await next("/worker/polish/next")) {
+      rest.push(j.fighterId);
+      expect((await post(`/worker/polish/${j.id}/fail`, { error: "test" })).status).toBe(204);
+    }
+    expect(rest).toContain(backfill);
+  });
+
   it("picks up jobs saved before forge became generator, their first pass under forgeJobId", async () => {
     const id = await makeOne(await signIn("Fay"));
     const file = path.join(dataDir, "polish-jobs.json");

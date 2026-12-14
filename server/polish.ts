@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import type express from "express";
 import type { LibraryEntry } from "../shared/account";
-import { buildGenerated, soundSlot, SOUND_SLOT_WORDS, type GeneratedBundle, type SoundCue } from "../shared/gen/load";
+import { buildGenerated, hasSecondPass, soundSlot, SOUND_SLOT_WORDS, type GeneratedBundle, type SoundCue } from "../shared/gen/load";
 import { playChanges } from "../shared/gen/same-play";
 import { POLISH_JOB_MINUTES } from "../shared/config";
 import type { WideEvent } from "../shared/wide";
@@ -12,6 +12,7 @@ import { busyForPolish, madeJobOf, onCharacterMade, type CharacterJob } from "./
 import { workerPolled, workerUnavailable } from "./worker-watch";
 import { findCharacter, setPolishing, upsertCharacter } from "./library";
 import { requireToken } from "./worker-auth";
+import { playerOf } from "./auth";
 
 /**
  * The character generator's second pass: a made character gets its own sounds and a taunt. Every character the character generator
@@ -26,7 +27,8 @@ export interface PolishJob {
   firstPassJobId: string | null;
   /** The version it starts from: one that lands on a character no longer on it (revised, deleted) fails. */
   baseUrl: string;
-  origin: "made" | "backfill";
+  /** "asked": its owner asked for it (ADD SOUNDS on a character made before the second pass), in line with "made". */
+  origin: "made" | "asked" | "backfill";
   status: "queued" | "running" | "done" | "failed";
   stage: string;
   stageAt: number;
@@ -42,6 +44,8 @@ export interface PolishPayload {
   source: string;
   cells: Record<string, string>;
   sounds: Record<string, { file: string; on: SoundCue["on"]; gain: number }>;
+  /** The cell the win celebration strikes. */
+  win?: string;
   report?: unknown;
 }
 
@@ -111,11 +115,12 @@ export function enqueuePolish(spec: { entry: LibraryEntry; firstPassJobId: strin
   return job;
 }
 
-/** The job the worker should take next: made characters before backfills, then first come, first served. Null while `busy` says the generator is needed elsewhere. */
+/** The job the worker should take next: made and asked-for characters before backfills, then first come, first served. Null while `busy` says the generator is needed elsewhere. */
 export function nextPolishJob(busy: string | null): PolishJob | null {
   if (busy) return null;
   const waiting = [...jobs.values()].filter((j) => j.status === "queued");
-  return waiting.sort((a, b) => (a.origin === b.origin ? 0 : a.origin === "made" ? -1 : 1) || a.createdAt - b.createdAt)[0] ?? null;
+  const late = (j: PolishJob): number => (j.origin === "backfill" ? 1 : 0);
+  return waiting.sort((a, b) => late(a) - late(b) || a.createdAt - b.createdAt)[0] ?? null;
 }
 
 const bundleDir = (fighterId: string, bundleUrl: string): string => path.join(genDir, fighterId, path.basename(path.dirname(bundleUrl)));
@@ -123,8 +128,7 @@ const readBundle = (fighterId: string, bundleUrl: string): GeneratedBundle => JS
 
 /** Whether a character's current version already has its own sounds or taunt. */
 export function isPolished(entry: LibraryEntry): boolean {
-  const b = readBundle(entry.id, entry.bundleUrl!);
-  return !!b.sounds || !!b.sprite.cells.taunt;
+  return hasSecondPass(readBundle(entry.id, entry.bundleUrl!));
 }
 
 /**
@@ -141,7 +145,7 @@ export async function polishCharacter(job: PolishJob, body: unknown): Promise<{ 
   if (!b.cells || typeof b.cells !== "object") throw new Error("cells required (the taunt's, by name)");
   if (!b.sounds || typeof b.sounds !== "object") throw new Error("sounds required");
   for (const [c, v] of Object.entries(b.cells)) {
-    if (!/^taunt(-[\w-]+)?$/.test(c)) throw new Error(`cell ${c}: the second pass only adds taunt cells`);
+    if (!/^(taunt(-[\w-]+)?|win)$/.test(c)) throw new Error(`cell ${c}: the second pass only adds taunt cells and a win cell`);
     if (typeof v !== "string" || !isPng(Buffer.from(v, "base64"))) throw new Error(`cell ${c} isn't a PNG`);
   }
   const sounds = Object.entries(b.sounds);
@@ -160,6 +164,7 @@ export async function polishCharacter(job: PolishJob, body: unknown): Promise<{ 
   const old = readBundle(job.fighterId, job.baseUrl);
   const hash = crypto.createHash("sha1").update(b.source).update(oldVer);
   for (const c of Object.keys(b.cells).sort()) hash.update(c).update(b.cells[c]);
+  if (b.win !== undefined) hash.update(`win:${b.win}`);
   for (const [slot, s] of sounds.sort(([x], [y]) => x.localeCompare(y))) hash.update(slot).update(`${s.on}:${s.gain}`).update(files[slot]);
   const ver = hash.digest("hex").slice(0, 8);
   const dir = path.join(genDir, job.fighterId, ver);
@@ -169,6 +174,7 @@ export async function polishCharacter(job: PolishJob, body: unknown): Promise<{ 
     ...old, source: b.source,
     sprite: { ...old.sprite, cells: Object.fromEntries(cellNames.map((c) => [c, `${base}/${c}.png`])) },
     sounds: Object.fromEntries(sounds.map(([slot, s]) => [slot, { url: `${base}/sfx/${slot}.mp3`, on: s.on, gain: s.gain }])),
+    ...(b.win !== undefined ? { win: b.win } : {}),
   };
   const after = await buildGenerated(bundle);
   const changes = playChanges(await buildGenerated(old), after);
@@ -306,6 +312,17 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
       setStatus(job, "failed", "", error.slice(0, 300));
       res.status(400).json({ error });
     }
+  });
+  // ADD SOUNDS: a player asks for the second pass on their own character from before it
+  api.post("/characters/:id/sounds", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    const entry = findCharacter(req.params.id);
+    if (!entry || entry.owner !== player.id || entry.deleted || entry.status !== "ready" || !entry.bundleUrl) return res.status(404).json({ error: "not one of your finished characters" });
+    if (openPolishOf(entry.id)) return res.status(409).json({ error: "it's already getting its sounds" });
+    if (isPolished(entry)) return res.status(409).json({ error: "it already has its sounds" });
+    const job = enqueuePolish({ entry, firstPassJobId: madeJobOf(entry.id)?.id ?? null, origin: "asked", parent: (res.locals.event as WideEvent | undefined)?.trace ?? null });
+    res.json({ job: { id: job.id } });
   });
   // the generator token's holder queues the second pass on a character that already exists: { fighterId, firstPassJob?, again? }
   api.post("/worker/polish/queue", (req, res) => {

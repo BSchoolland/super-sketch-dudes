@@ -1,5 +1,6 @@
 // The fighter's taunt pose, drawn from the drawing and cut into <cellsDir>/taunt.png at the fighter's scale.
-// Usage: npx tsx generator/tools/taunt.ts <drawing.png> <cellsDir> "<what the body and face are doing in the taunt>" [--cell taunt-<form>]
+// Usage: npx tsx generator/tools/taunt.ts <drawing.png> <cellsDir> "<what the body and face are doing in the taunt>" [--cell taunt-<form> | --cell win]
+// (--cell win draws a victory pose instead, for the win celebration)
 // Writes <cellsDir>/<cell>-sheet.png (left: the fighter at rest, a size reference; right: the taunt), <cellsDir>/<cell>.png,
 // and adds the cell to cells.json. Run it again with a better line to redraw; the earlier image is kept beside it.
 import fs from "node:fs";
@@ -13,8 +14,8 @@ const args = process.argv.slice(2);
 const cellAt = args.indexOf("--cell");
 const cell = cellAt >= 0 ? args.splice(cellAt, 2)[1] ?? "" : "taunt";
 const [drawing, cells, line] = args;
-if (!drawing || !cells || !line?.trim() || !/^taunt(-[\w-]+)?$/.test(cell)) {
-  console.error('usage: npx tsx generator/tools/taunt.ts <drawing.png> <cellsDir> "<the taunt>" [--cell taunt-<form>]');
+if (!drawing || !cells || !line?.trim() || !/^(taunt(-[\w-]+)?|win)$/.test(cell)) {
+  console.error('usage: npx tsx generator/tools/taunt.ts <drawing.png> <cellsDir> "<the taunt>" [--cell taunt-<form> | --cell win]');
   process.exit(2);
 }
 if (!fs.existsSync(path.join(cells, "cells.json"))) { console.error(`no cells.json in ${cells}`); process.exit(2); }
@@ -22,7 +23,7 @@ const prompt = `This image is a player's hand-drawn character for a 2D fighting 
 
 Redraw THIS EXACT CHARACTER twice, side by side, separated by one thin light pencil line down the middle:
 - LEFT panel: standing at rest, exactly as in the input. This is only a size reference.
-- RIGHT panel: its taunt, mocking the opponent: ${line.trim()}
+- RIGHT panel: ${cell === "win" ? "its victory pose, celebrating that it just won the match" : "its taunt, mocking the opponent"}: ${line.trim()}
   Make it funny. Commit the whole body to the bit: squash, stretch, lean, parts thrown out of line.
 
 Hard rules:

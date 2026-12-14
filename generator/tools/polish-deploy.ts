@@ -27,6 +27,7 @@ const payload = {
   source: r.bundle.source,
   cells: Object.fromEntries(r.tauntCells.map((c) => [c, squashed(path.join(w.cells, `${c}.png`))])),
   sounds: Object.fromEntries(Object.entries(r.sounds).map(([slot, d]) => [slot, { file: fs.readFileSync(path.join(w.sfx, `${slot}.mp3`)).toString("base64"), on: d.on, gain: d.gain }])),
+  win: r.bundle.win,
   report: { sounds: Object.fromEntries(Object.entries(r.sounds).map(([slot, d]) => [slot, { on: d.on, gain: d.gain, what: d.what ?? "", from: d.from ?? "" }])), noTaunt: noTaunt ?? null, notes: r.notes },
 };
 fs.writeFileSync(path.join(work, "polish.json"), JSON.stringify(payload));

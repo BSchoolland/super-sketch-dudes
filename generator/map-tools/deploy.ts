@@ -26,8 +26,9 @@ try {
 }
 
 const bundle = JSON.parse(fs.readFileSync(path.join(bundleDir, "bundle.json"), "utf8"));
+if (typeof bundle.thumb !== "string" || !fs.existsSync(path.join(bundleDir, bundle.thumb))) { console.error('not deployed: bundle.json needs "thumb", the map\'s picture (a still you picked from your clip), and the file it names'); process.exit(1); }
 const files: Record<string, string> = {};
-for (const rel of ["bundle.json", bundle.stage, bundle.draw, ...bundle.art] as string[]) files[rel] = fs.readFileSync(path.join(bundleDir, rel)).toString("base64");
+for (const rel of ["bundle.json", bundle.stage, bundle.draw, ...bundle.art, bundle.thumb] as string[]) files[rel] = fs.readFileSync(path.join(bundleDir, rel)).toString("base64");
 const payload = { name, files, report: { check: { matches: check.matches, notes: check.notes, artBytes: check.artBytes } } };
 const out = path.join(bundleDir, "..", "payload.json");
 fs.writeFileSync(out, JSON.stringify(payload));

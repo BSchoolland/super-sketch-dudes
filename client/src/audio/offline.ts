@@ -58,7 +58,7 @@ function clip(mix: Mix, cue: SoundCue, t: number, pan: number, plan: { stop: num
 /**
  * The fighters' own sounds for a clip, rendered offline on the game's mix: the ops a fight made, each at its place, and
  * the win celebration's sounds from `celebration.at` for `celebration.winner` (what Celebration plays live: its win
- * clip and, with a taunt drawing, its taunt clip; without a win clip the game's thud and sting). They play at their own
+ * clip; without one the game's thud and sting). They play at their own
  * speed through slow motion. Returns a base64 WAV.
  */
 export async function renderVoices(ops: TimedOp[], seconds: number, celebration: { at: number; winner: FighterDef } | null, sampleRate = 48000): Promise<string> {
@@ -88,8 +88,6 @@ export async function renderVoices(ops: TimedOp[], seconds: number, celebration:
       S.land(voiceOn(mix, at + BEAT.land, 0, 0), true);
       S.go(voiceOn(mix, at + BEAT.stamp, 0, 0));
     }
-    const taunt = winner.moves.taunt && winner.sprite.cells.taunt ? secs("taunt") : null;
-    if (taunt !== null) clip(mix, sounds!.taunt, at + BEAT.pose, 0, clipPlan(taunt, BEAT.pose, length));
   }
   return wav(await c.startRendering());
 }

@@ -28,11 +28,15 @@ const CARD_W = (VIEW_W - 2 * 160 - (COLS - 1) * GAP) / COLS;
 /** A stage someone can pick: a built-in or shipped one, or one of the room's members' maps (`map`), loaded when picked. */
 interface StageChoice { id: string; name: string; stage?: Stage; map?: RoomMap }
 
-/** `art`: the stages drawn from art too (the EXTRA STAGES setting, or someone else's pick being shown). */
-function stageChoices(art: boolean, maps: readonly RoomMap[]): StageChoice[] {
-  const out: StageChoice[] = stageList.filter((stage) => art || !ART_THEMES.has(stage.theme)).map((stage) => ({ id: stage.id, name: stage.name, stage }));
+/**
+ * The generated maps (the shipped ones, then the room's members'), and with `legacy` the built-in stages after them;
+ * `art`: those drawn from art too (the EXTRA STAGES setting, or someone else's pick being shown).
+ */
+function stageChoices(legacy: boolean, art: boolean, maps: readonly RoomMap[]): StageChoice[] {
+  const out: StageChoice[] = [];
   for (const id of PICKABLE_MAPS) if (pickable(id)) out.push({ id, name: stages[id].name, stage: stages[id] });
   for (const map of maps) out.push({ id: map.id, name: map.name, map });
+  if (legacy) for (const stage of stageList) if (art || !ART_THEMES.has(stage.theme)) out.push({ id: stage.id, name: stage.name, stage });
   return out;
 }
 
@@ -117,7 +121,7 @@ export class StagePicker {
   private picked = "";
   private stocks = settings.stocks;
   private minutes = settings.time;
-  private row = 0; // 0 stage, 1 stocks, 2 time
+  private row = 0; // 0 stage, 1 stocks, 2 time, 3 the LEGACY MAPS toggle (above the stages)
   private scroll = new ScrollView({ x: 0, y: TOP, w: 0, h: 0 });
   /** The selection the scroll last followed: scrolling can take it out of view until it moves again. */
   private scrolledTo = -1;
@@ -128,7 +132,8 @@ export class StagePicker {
   constructor(private readOnly: boolean, private onChange: (setup: MatchSetup) => void = () => {}, private maps: () => readonly RoomMap[] = () => []) {}
 
   private get choices(): StageChoice[] {
-    return stageChoices(this.readOnly || settings.extraStages, this.maps());
+    // someone else's pick can be any of them
+    return stageChoices(this.readOnly || settings.legacyMaps, this.readOnly || settings.extraStages, this.maps());
   }
 
   /** Where the pick is among `choices` (their length is RANDOM); one that's gone moves the owner's pick to the first. */
@@ -137,7 +142,7 @@ export class StagePicker {
     const i = choices.findIndex((c) => c.id === this.picked);
     if (i >= 0 || this.readOnly) return i;
     const was = this.picked;
-    this.picked = choices[0].id;
+    this.picked = choices[0]?.id ?? RANDOM;
     if (was) this.onChange(this.setup);
     return 0;
   }
@@ -149,11 +154,16 @@ export class StagePicker {
     return { stage: c ? c.id : RANDOM, stocks: this.stocks, time: this.minutes * 60 * 60, ...(c?.map ? { mapBundle: c.map.bundleUrl } : {}) };
   }
 
+  /** Whether there's a stage to fight on: the shipped maps load in the background. */
+  private get ready(): boolean { return this.choices.length > 0; }
+
   /** The setup to start a match with: RANDOM becomes one of the stages on offer. */
   rolled(): MatchSetup {
     const setup = this.setup;
     if (setup.stage !== RANDOM) return setup;
-    const c = rollStage(this.choices, Math.random);
+    const choices = this.choices;
+    if (!choices.length) throw new Error("no stage to roll: FIGHT waits for one");
+    const c = rollStage(choices, Math.random);
     return { ...setup, stage: c.id, ...(c.map ? { mapBundle: c.map.bundleUrl } : {}) };
   }
 
@@ -173,7 +183,17 @@ export class StagePicker {
     this.onChange(this.setup);
   }
 
+  private toggleLegacy(): void {
+    settings.legacyMaps = !settings.legacyMaps;
+    saveSettings();
+    sfx.menuMove();
+    this.scrolledTo = -1;
+    // their pick can go with the stages it hid: index() moves it to the first
+    this.onChange(this.setup);
+  }
+
   private step(row: number, d: number): void {
+    if (row === 3) { this.toggleLegacy(); return; }
     const choices = this.choices, n = choices.length + 1;
     if (row === 0) { const i = (Math.max(0, this.index(choices)) + d + n) % n; this.picked = choices[i]?.id ?? RANDOM; }
     if (row === 1) this.stocks = Math.max(1, Math.min(10, this.stocks + d));
@@ -184,10 +204,12 @@ export class StagePicker {
   update(m: MenuInput): PickerAction {
     if (m.back) { sfx.menuBack(); return "back"; }
     if (this.readOnly) return null;
-    if (m.up) { this.row = (this.row + 2) % 3; sfx.menuMove(); }
-    if (m.down) { this.row = (this.row + 1) % 3; sfx.menuMove(); }
+    const order = [3, 0, 1, 2], at = order.indexOf(this.row);
+    if (m.up) { this.row = order[(at + 3) % 4]; sfx.menuMove(); }
+    if (m.down) { this.row = order[(at + 1) % 4]; sfx.menuMove(); }
     if (m.left || m.right) this.step(this.row, m.right ? 1 : -1);
-    if (m.confirm || m.start) { sfx.go(); return "fight"; }
+    if (m.confirm && this.row === 3) { this.toggleLegacy(); return null; }
+    if ((m.confirm || m.start) && this.ready) { sfx.go(); return "fight"; }
     return null;
   }
 
@@ -196,6 +218,16 @@ export class StagePicker {
     bg(ctx, t);
     title(ctx, "STAGE", VIEW_W / 2, 90, 64);
     const edit = !this.readOnly;
+    if (edit) {
+      const w = small() ? 400 : 300, h = small() ? 100 : 70, x = VIEW_W - 160 - w, y = small() ? 20 : 40;
+      const over = hover(x, y, w, h), size = grow(28, 13), box = size * 0.9, bx = x + 24, by = y + (h - box) / 2;
+      if (over) { this.row = 3; document.body.style.cursor = "pointer"; }
+      card(ctx, x, y, w, h, INK, this.row === 3);
+      inkRect(ctx, bx, by, box, box, INK, 2.5);
+      if (settings.legacyMaps) { inkLine(ctx, bx + box * 0.2, by + box * 0.5, bx + box * 0.45, by + box * 0.78, PICKED, 4, 1); inkLine(ctx, bx + box * 0.45, by + box * 0.78, bx + box * 0.85, by + box * 0.15, PICKED, 4, 2); }
+      label(ctx, "LEGACY MAPS", bx + box + 18, y + h / 2 + size * 0.36, size, INK, "left", 900);
+      if (clicked(x, y, w, h)) this.toggleLegacy();
+    }
     const choices = this.choices;
     const cards = choices.length + 1;
     const sel = this.index(choices);
@@ -259,7 +291,7 @@ export class StagePicker {
     }
     let out: PickerAction = null;
     const fight = big ? { y: rowY + 140, h: 120, size: 48 } : { y: VIEW_H - 180, h: 84, size: 36 };
-    if (edit) { if (button(ctx, VIEW_W / 2 - 160, fight.y, 320, fight.h, "FIGHT", { key: "Enter", size: fight.size })) { sfx.go(); out = "fight"; } }
+    if (edit) { if (button(ctx, VIEW_W / 2 - 160, fight.y, 320, fight.h, "FIGHT", { key: "Enter", size: fight.size, disabled: !this.ready })) { sfx.go(); out = "fight"; } }
     else label(ctx, note, VIEW_W / 2, fight.y + 50, grow(32, 13), PENCIL);
     if (backButton(ctx, edit ? "BACK" : "LEAVE")) { sfx.menuBack(); out = "back"; }
     keyHint(ctx, edit ? "click a stage, then FIGHT · keyboard: up/down, left/right, Enter · Esc: back" : "");

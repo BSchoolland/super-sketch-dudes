@@ -272,6 +272,8 @@ export const library = {
   /** TRY AGAIN on a character that failed through no fault of the player's (`retryable`): free, once. */
   retry: (id: string) => api<{ character: LibraryEntry; standing: GeneratorStanding }>(`/characters/${id}/retry`, { method: "POST" }),
   get: (id: string) => api<{ character: LibraryEntry }>(`/characters/${id}`),
+  /** ADD SOUNDS: the generator's second pass on their own character from before it. */
+  addSounds: (id: string) => api<{ job: { id: string } }>(`/characters/${id}/sounds`, { method: "POST" }),
   /** Admins only: start today's allowance over. */
   resetAllowance: () => api<{ standing: GeneratorStanding }>("/characters/allowance/reset", { method: "POST" }),
   closeBonus: () => api<{ standing: GeneratorStanding }>("/characters/bonus/close", { method: "POST" }),

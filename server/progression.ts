@@ -52,26 +52,26 @@ export const AFTER_LAST = { xp: 650, reward: { draws: 1 } satisfies Reward };
 
 /** Each asks the player to try a different part of the game; VS BOTS, here and online all count. */
 export const BOUNTY_POOL: BountyDef[] = [
-  // easy: a battle or two
-  { id: "play-3", tier: "easy", text: "Play 3 battles", reward: { draws: 1, xp: 20 }, goal: { count: 3, of: "play" } },
+  // easy: a battle or two (sizes: easy 1-2 battles, medium 3-6, hard 7-12, at about 3 KOs and a 60% win rate a battle)
+  { id: "play-2", tier: "easy", text: "Play 2 battles", reward: { draws: 1, xp: 20 }, goal: { count: 2, of: "play" } },
   { id: "own-1", tier: "easy", text: "Battle with a character you drew", reward: { draws: 1, xp: 20 }, goal: { count: 1, of: "play", using: "own" } },
   { id: "community-1", tier: "easy", text: "Battle with someone else's character", reward: { draws: 1, xp: 20 }, goal: { count: 1, of: "play", featuring: "community" } },
   { id: "crowd-4", tier: "easy", text: "Battle with 4 different characters in it", reward: { draws: 1, xp: 20 }, goal: { count: 1, of: "play", fighters: 4 } },
-  { id: "ko-3", tier: "easy", text: "Knock out 3 fighters", reward: { draws: 1, xp: 20 }, goal: { count: 3, of: "ko" } },
+  { id: "ko-4", tier: "easy", text: "Knock out 4 fighters", reward: { draws: 1, xp: 20 }, goal: { count: 4, of: "ko" } },
   { id: "save-1", tier: "easy", text: "Save someone else's character", reward: { draws: 1, xp: 20 }, goal: { count: 1, of: "save" } },
 
   // medium: a sitting
   { id: "ko-10", tier: "medium", text: "Knock out 10 fighters", reward: { draws: 2, xp: 40 }, goal: { count: 10, of: "ko" } },
   { id: "play-5", tier: "medium", text: "Play 5 battles", reward: { draws: 2, xp: 40 }, goal: { count: 5, of: "play" } },
-  { id: "stages-2", tier: "medium", text: "Battle on 2 different stages", reward: { draws: 2, xp: 40 }, goal: { count: 2, of: "stages" } },
-  { id: "as-community-1", tier: "medium", text: "Battle as a character someone else drew", reward: { draws: 1, xp: 40 }, goal: { count: 1, of: "play", using: "community" } },
-  { id: "win-2", tier: "medium", text: "Win 2 battles", reward: { draws: 1, xp: 40 }, goal: { count: 2, of: "win" } },
-  { id: "player-map-1", tier: "medium", text: "Battle on a map a player drew", reward: { draws: 2, xp: 40 }, goal: { count: 1, of: "play", on: "player-map" }, needs: "map" },
+  { id: "stages-3", tier: "medium", text: "Battle on 3 different stages", reward: { draws: 2, xp: 40 }, goal: { count: 3, of: "stages" } },
+  { id: "as-community-3", tier: "medium", text: "Play 3 battles as characters someone else drew", reward: { draws: 1, xp: 40 }, goal: { count: 3, of: "play", using: "community" } },
+  { id: "win-3", tier: "medium", text: "Win 3 battles", reward: { draws: 1, xp: 40 }, goal: { count: 3, of: "win" } },
+  { id: "player-map-3", tier: "medium", text: "Play 3 battles on maps players drew", reward: { draws: 2, xp: 40 }, goal: { count: 3, of: "play", on: "player-map" }, needs: "map" },
 
   // hard: a good while, or every corner of the game; the only map generations there are
-  { id: "ko-25", tier: "hard", text: "Knock out 25 fighters", reward: { draws: 3, xp: 80 }, goal: { count: 25, of: "ko" } },
+  { id: "ko-30", tier: "hard", text: "Knock out 30 fighters", reward: { draws: 3, xp: 80 }, goal: { count: 30, of: "ko" } },
   { id: "play-10", tier: "hard", text: "Play 10 battles", reward: { draws: 3, xp: 80 }, goal: { count: 10, of: "play" } },
-  { id: "win-5", tier: "hard", text: "Win 5 battles", reward: { draws: 3, xp: 80 }, goal: { count: 5, of: "win" } },
-  { id: "stages-4", tier: "hard", text: "Battle on 4 different stages", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 4, of: "stages" } },
-  { id: "own-win-3", tier: "hard", text: "Win 3 battles with a character you drew", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 3, of: "win", using: "own" } },
+  { id: "win-7", tier: "hard", text: "Win 7 battles", reward: { draws: 3, xp: 80 }, goal: { count: 7, of: "win" } },
+  { id: "stages-7", tier: "hard", text: "Battle on 7 different stages", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 7, of: "stages" } },
+  { id: "own-win-6", tier: "hard", text: "Win 6 battles with characters you drew", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 6, of: "win", using: "own" } },
 ];

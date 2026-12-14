@@ -9,8 +9,8 @@ import type { LibraryEntry } from "../../../shared/account";
 import { bg, grow, hover, label, type Screen } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
 import { characterStatus, drawCharacterArt, RED, restWords } from "./character";
-import { etaWords, generationProgress } from "./generation-progress";
-import { INK, PENCIL, hatch, inkLine, inkRect } from "../render/paper";
+import { etaWords, generationProgress, PencilBar } from "./generation-progress";
+import { INK, PENCIL } from "../render/paper";
 import { wrapped } from "./text";
 import { CharacterDetail, moveRows } from "./charcard";
 import type { Nav } from "./nav";
@@ -29,8 +29,7 @@ export class GeneratingScreen implements Screen {
   private sincepoll = 0;
   private polling = false;
   private pollError = "";
-  /** Where the bar is drawn up to; null until the first frame shows where the character generator already is. */
-  private shown: number | null = null;
+  private bar = new PencilBar();
 
   private retrying = false;
   private readonly look = fingers() ? TOUCH : DESK;
@@ -92,21 +91,11 @@ export class GeneratingScreen implements Screen {
     this.menu.draw(ctx, this.buttons());
   }
 
-  /** How far along the character generator is. The bar glides to each new reading and never goes back. */
+  /** How far along the character generator is. */
   private drawProgress(ctx: CanvasRenderingContext2D, e: LibraryEntry, y: number, dt: number): void {
     const p = generationProgress(e);
-    this.shown = this.shown === null ? p.done : Math.max(this.shown, this.shown + (p.done - this.shown) * Math.min(1, dt * 3));
-    // shaded in pencil, its edge still being drawn: alive even while a long step creeps
-    const w = 760, h = 34, x = (VIEW_W - w) / 2, fill = w * this.shown;
-    if (fill > 0) {
-      ctx.save();
-      ctx.beginPath(); ctx.rect(x, y, fill, h); ctx.clip();
-      ctx.globalAlpha = 0.22; ctx.fillStyle = INK; ctx.fillRect(x, y, fill, h);
-      ctx.globalAlpha = 1; hatch(ctx, x, y, fill, h, INK);
-      ctx.restore();
-      inkLine(ctx, x + fill, y + 2, x + fill, y + h - 2, INK, 3, 7, true);
-    }
-    inkRect(ctx, x, y, w, h, INK, 2);
+    const w = 760, h = 34;
+    this.bar.draw(ctx, p.done, (VIEW_W - w) / 2, y, w, h, dt);
     const dots = ".".repeat(1 + (Math.floor(this.t * 2) % 3));
     const resting = e.status === "queued" ? myLibrary.standing?.resting : null;
     const { label: big, below: small } = this.look;
@@ -119,7 +108,7 @@ export class GeneratingScreen implements Screen {
   private retry(): void {
     this.retrying = true;
     library.retry(this.entry.id).then(
-      ({ character, standing }) => { this.entry = character; myLibrary.standing = standing; this.shown = 0; this.pollError = ""; void refreshLibrary(); },
+      ({ character, standing }) => { this.entry = character; myLibrary.standing = standing; this.bar.reset(); this.pollError = ""; void refreshLibrary(); },
       (error: unknown) => {
         console.error(`retry ${this.entry.id} failed`, error);
         this.pollError = error instanceof Error ? error.message : String(error);

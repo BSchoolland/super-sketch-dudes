@@ -126,6 +126,8 @@ export interface GeneratedBundle {
   cpu?: CpuStudy;
   /** Keyed by a move id the fighter defines (the taunt's too), "ko" (it's KO'd), "win" (it wins the match), "<move>@<frame>" or "<projectile kind>@hit" (soundSlot). */
   sounds?: Record<string, SoundCue>;
+  /** The cell its win celebration strikes, chosen by the second pass: any of its cells (the taunt's, a "win" one drawn for it). */
+  win?: string;
 }
 
 /** Builds and validates a FighterDef from a bundle. Throws with every problem listed, never a partial fighter. */
@@ -133,12 +135,16 @@ export async function buildGenerated(b: GeneratedBundle): Promise<FighterDef> {
   const make = await instantiateGenerated(b.source);
   let def: FighterDef;
   try { def = make(generatedApi); } catch (e) { throw new Error(`generated fighter factory threw: ${e instanceof Error ? e.message : String(e)}`); }
-  def = withoutStandInTaunt({ ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu, sounds: b.sounds });
+  def = withoutStandInTaunt({ ...def, id: b.id, sprite: b.sprite, generated: { description: b.description }, cpu: b.cpu, sounds: b.sounds, winCell: b.win });
   if (!def.rig) def.rig = { anims: {}, loops: {} };
   const problems = [...validateGenerated(def), ...validateSounds(b.sounds, def)];
+  if (b.win !== undefined && !(typeof b.win === "string" && b.win in b.sprite.cells)) problems.push(`win: ${String(b.win)} isn't one of its cells`);
   if (problems.length) throw new Error(`generated fighter ${b.id} invalid:\n${problems.join("\n")}`);
   return def;
 }
+
+/** Whether the character generator's second pass has been on it: it has its own sounds or a drawn taunt. */
+export const hasSecondPass = (c: { sounds?: unknown; sprite: { cells: Record<string, unknown> } }): boolean => !!c.sounds || !!c.sprite.cells.taunt;
 
 /**
  * A taunt comes with its own drawing (the sheet's `taunt` cell, from the character generator's second pass). Fighters

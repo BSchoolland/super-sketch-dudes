@@ -8,7 +8,7 @@ import { MAP_PAD, MAP_PAD_MAX, MAP_STROKES_VERSION, type MapStrokes, type MapTex
 /**
  * The map pad: a page (1600x1000 to start) with two layers. Drawing is the map's art; Markup is the maker's notes to
  * whoever builds it (strokes and text), drawn over a faded drawing. Every point is kept in surface pixels; zoom only
- * changes the view, and scrolling past an edge grows the page that way. Surface coordinates never move as it grows
+ * changes the view, and scrolling past an edge grows the page that way (and the other way too, to keep its shape). Surface coordinates never move as it grows
  * (the page's corner can go negative); strokes() hands them out from the page's corner. Each layer is a canvas repainted from its marks, so undo is a replay. Not the character pad
  * (screens/pad.ts), which is square and kept exactly as it is.
  */
@@ -198,6 +198,10 @@ export class MapPad {
     if (dx > 0 && this.cx + hw > x + w) w = Math.min(MAP_PAD_MAX.w, edge(this.cx + hw, true) - x);
     if (dy < 0 && this.cy - hh < y) { const ny = Math.max(y + h - MAP_PAD_MAX.h, edge(this.cy - hh, false)); h += y - ny; y = ny; }
     if (dy > 0 && this.cy + hh > y + h) h = Math.min(MAP_PAD_MAX.h, edge(this.cy + hh, true) - y);
+    // the page keeps the box's shape: growing one way grows the other evenly on both sides
+    const shape = W / H;
+    if (w < h * shape) { const nw = Math.min(MAP_PAD_MAX.w, Math.ceil((h * shape) / GROW) * GROW); x -= Math.round((nw - w) / 2 / GROW) * GROW; w = nw; }
+    if (h < w / shape) { const nh = Math.min(MAP_PAD_MAX.h, Math.ceil((w / shape) / GROW) * GROW); y -= Math.round((nh - h) / 2 / GROW) * GROW; h = nh; }
     if (x !== this.page.x || y !== this.page.y || w !== this.page.w || h !== this.page.h) this.resize({ x, y, w, h });
     this.keepInView();
   }
