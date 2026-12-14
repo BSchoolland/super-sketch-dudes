@@ -1,6 +1,6 @@
 // A fighter's sounds. You can't hear, so every command describes the audio as text: its length, its loudness over time
 // (one mark per slice, where it starts and stops), how bright it is, whether it's clipped, and the words in it (speech
-// recognition, lyrics included: for up to 15 s of audio, and always for a cut sound).
+// recognition, lyrics included: look shows them for up to 15 s of audio, cut always; get doesn't).
 //   npx tsx generator/tools/sound.ts get <url> <rawDir> [--section 12-15.5]   download into a new folder of its own under rawDir
 //   npx tsx generator/tools/sound.ts look <file> [--from s] [--to s]           describe any audio file, or a stretch of it
 //   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--keep-silence]
@@ -24,7 +24,7 @@ try {
     const [url, raw] = args;
     if (!url || !raw) usage();
     const file = fetchSound(url, raw, section);
-    console.log(`downloaded -> ${file}\n${look(file).text}`);
+    console.log(`downloaded -> ${file}\n${look(file, undefined, undefined, "none").text}\nwords: not transcribed on download; look (up to 15 s) or cut shows them`);
   } else if (cmd === "look") {
     const from = num("from"), to = num("to");
     if (!args[0]) usage();
