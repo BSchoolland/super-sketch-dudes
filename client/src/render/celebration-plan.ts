@@ -15,7 +15,7 @@ export const BEAT = {
 } as const;
 
 /** How long the celebration runs: a win clip longer than the shortest stretches it, to the longest. */
-export const LENGTH = { min: 6, max: 8 } as const;
+export const LENGTH = { min: 6, max: 11 } as const;
 /** A clip that runs past what it's given fades out over this long; win clips are mostly slices that end abruptly. */
 export const CLIP_FADE = 1.3;
 /** The celebration fades into the result screen over this long. */
