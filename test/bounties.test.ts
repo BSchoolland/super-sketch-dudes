@@ -10,7 +10,7 @@ const facts = (over: Partial<MatchFacts> = {}): MatchFacts => ({ won: true, kos:
 const sum = (d: BountyDef[], k: "draws" | "maps") => d.reduce((n, b) => n + (b.reward[k] ?? 0), 0);
 
 describe("the pool and the levels in server/progression.ts", () => {
-  it("can be dealt, and every deal pays within both ranges: map generations on 1 or 2, most days 1", () => {
+  it("can be dealt, and every deal pays within both ranges: 2 map generations a day", () => {
     expect(() => checkPool(BOUNTY_POOL, BOUNTY_RULES)).not.toThrow();
     expect(() => checkLevels(LEVELS, AFTER_LAST)).not.toThrow();
     let seed = 1;
@@ -25,9 +25,7 @@ describe("the pool and the levels in server/progression.ts", () => {
       // a bounty that needs a map of your own is dealt only to someone with one
       if (i % 2) expect(d.some((b) => b.needs)).toBe(false);
     }
-    expect(mapDays[0]).toBe(0);
-    expect(mapDays[1]).toBeGreaterThan(mapDays[2] * 3);
-    expect(mapDays[2]).toBeGreaterThan(0);
+    expect(mapDays).toEqual([0, 0, 2000]);
   });
   it("pays map generations from bounties alone: no level does", () => {
     expect([...LEVELS.map((l) => l.reward), AFTER_LAST.reward].some((r) => "maps" in r)).toBe(false);
