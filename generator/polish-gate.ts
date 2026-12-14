@@ -71,7 +71,7 @@ export async function polishGate(w: PolishWork, opts: { requireTaunt: boolean })
   for (const [slot, d] of Object.entries(sounds)) {
     const f = path.join(w.sfx, `${slot}.mp3`);
     if (!fs.existsSync(f)) { problems.push(`sounds.json declares ${slot} but sfx/${slot}.mp3 isn't there`); continue; }
-    for (const p of soundProblems(slot, look(f))) problems.push(`sfx/${slot}.mp3: ${p}`);
+    for (const p of soundProblems(slot, look(f, undefined, undefined, "none"))) problems.push(`sfx/${slot}.mp3: ${p}`);
     if (!d?.what) notes.push(`${slot}: say what it is in sounds.json ("what")`);
   }
   const unused = fs.existsSync(w.sfx) ? fs.readdirSync(w.sfx).filter((f) => f.endsWith(".mp3") && !(f.replace(/\.mp3$/, "") in sounds)) : [];

@@ -1,6 +1,6 @@
 // A fighter's sounds. You can't hear, so every command describes the audio as text: its length, its loudness over time
 // (one mark per slice, where it starts and stops), how bright it is, whether it's clipped, and the words in it (speech
-// recognition, lyrics included).
+// recognition, lyrics included: for up to 15 s of audio, and always for a cut sound).
 //   npx tsx generator/tools/sound.ts get <url> <rawDir> [--section 12-15.5]   download into a new folder of its own under rawDir
 //   npx tsx generator/tools/sound.ts look <file> [--from s] [--to s]           describe any audio file, or a stretch of it
 //   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--keep-silence]
@@ -39,7 +39,7 @@ try {
     if (!args[0]) usage();
     let bad = 0;
     for (const f of fs.readdirSync(args[0]).filter((x) => x.endsWith(".mp3")).sort()) {
-      const st = look(path.join(args[0], f));
+      const st = look(path.join(args[0], f), undefined, undefined, "none");
       const p = soundProblems(f.replace(/\.mp3$/, ""), st);
       if (p.length) bad++;
       console.log(`${p.length ? "FAIL" : "ok  "} ${f}: ${st.seconds.toFixed(2)} s, ${st.lufs.toFixed(1)} LUFS${p.length ? `: ${p.join("; ")}` : ""}`);

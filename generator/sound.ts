@@ -59,14 +59,21 @@ export function wordsIn(file: string, from?: number, to?: number): string {
 const db = (x: number) => (x > 0 ? 20 * Math.log10(x) : -Infinity);
 const BARS = " ▁▂▃▄▅▆▇█";
 
-/** What an audio file (or a stretch of it) sounds like, as text. */
-export function look(file: string, from?: number, to?: number): SoundStats {
+/** The longest stretch `look` transcribes by itself: past it, the agent narrows the range or cuts the sound. */
+export const WORDS_MAX_SECONDS = 15;
+const wordsLine = (words: string) => (words ? `words (as speech recognition heard them, lyrics included): "${words}"` : "words: none heard");
+
+/**
+ * What an audio file (or a stretch of it) sounds like, as text. `words`: "short" transcribes it only up to
+ * WORDS_MAX_SECONDS, "none" leaves the words out.
+ */
+export function look(file: string, from?: number, to?: number, words: "short" | "none" = "short"): SoundStats {
   const s = samples(file, from, to);
   const seconds = s.length / RATE;
   const probe = JSON.parse(run("ffprobe", ["-v", "error", "-show_streams", "-select_streams", "a:0", "-of", "json", file]).out.toString()).streams?.[0] ?? {};
   const { lufs, truePeak } = loudness(file, from, to);
   const clipped = clipFraction(file, from, to);
-  const words = wordsIn(file, from, to);
+  const said = words === "short" && seconds <= WORDS_MAX_SECONDS ? wordsIn(file, from, to) : null;
   // one mark per window: 50 ms for a short sound, longer for a long recording, so a line stays readable
   const win = seconds <= 4 ? 0.05 : seconds <= 30 ? 0.25 : 1;
   const n = Math.max(1, Math.ceil(seconds / win)), per = Math.max(1, Math.round(win * RATE));
@@ -94,9 +101,9 @@ export function look(file: string, from?: number, to?: number): SoundStats {
     ...lines,
     on === null ? "no sound above -40 dBFS anywhere: it's silent" : `sound from ${(start + on).toFixed(2)} s to ${(start + off!).toFixed(2)} s${onsets.length ? `; sudden starts at ${onsets.join(", ")} s` : ""}`,
     `tone: ${tone} (zero crossings about ${Math.round(hz)} Hz)${clipped ? `; ${(clipped * 100).toFixed(2)}% of it clipped flat` : ""}`,
-    words ? `words (as speech recognition heard them, lyrics included): "${words}"` : "words: none heard",
+    ...(said !== null ? [wordsLine(said)] : words === "short" ? [`words: not transcribed past ${WORDS_MAX_SECONDS} s; look at a stretch of it (--from/--to) or cut it to read them`] : []),
   ].join("\n");
-  return { seconds, lufs, truePeak, clipped, channels: probe.channels ?? 0, codec: probe.codec_name ?? "", text, words };
+  return { seconds, lufs, truePeak, clipped, channels: probe.channels ?? 0, codec: probe.codec_name ?? "", text, words: said ?? "" };
 }
 
 /** The share of samples, at the file's own rate and channels, in flat tops: runs of 3 or more at full scale. */
@@ -174,7 +181,7 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { keepSil
   ];
   try {
     run("ffmpeg", ["-v", "error", "-y", "-i", src, "-af", filters.join(","), tmp]);
-    const raw = look(tmp);
+    const raw = look(tmp, undefined, undefined, "none");
     if (raw.lufs < SILENT_LUFS) throw new Error(`that stretch is silent (${raw.lufs.toFixed(1)} LUFS): find another sound`);
     if (raw.clipped > 0.02) throw new Error(`${(raw.clipped * 100).toFixed(1)}% of that stretch is clipped (distorted at the source): find a cleaner copy`);
     let gain = SOUND_LUFS - raw.lufs;
@@ -182,13 +189,14 @@ export function cutSound(src: string, sfxDir: string, slot: string, o: { keepSil
     // a peaky sound loses loudness to the limiter: once more with the shortfall made up
     for (let pass = 0; pass < 2; pass++) {
       run("ffmpeg", ["-v", "error", "-y", "-i", tmp, "-af", `volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:attack=1:release=40:level=false`, "-ac", "1", "-ar", "48000", "-c:a", "libmp3lame", "-b:a", "96k", out]);
-      st = look(out);
+      st = look(out, undefined, undefined, "none");
       if (Math.abs(st.lufs - SOUND_LUFS) <= LUFS_SLACK / 2) break;
       gain += Math.min(6, SOUND_LUFS - st.lufs);
     }
     const problems = soundProblems(slot, st!);
     if (problems.length) throw new Error(`${slot}.mp3 isn't usable: ${problems.join("; ")}\n${st!.text}`);
-    return st!;
+    const words = wordsIn(out);
+    return { ...st!, words, text: `${st!.text}\n${wordsLine(words)}` };
   } catch (e) {
     fs.rmSync(out, { force: true });
     throw e;
