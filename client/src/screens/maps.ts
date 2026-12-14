@@ -91,7 +91,7 @@ export class MapsScreen implements Screen {
   /** What SHARE last said ("link copied"), and when. */
   private shareNote: { text: string; at: number } | null = null;
   /** A share link's map, open on its own page; BACK from it goes to COMMUNITY. */
-  private linked: Shown | null = null;
+  private linked: CommunityMap | null = null;
   private linking = false;
   /** Whatever the player is pressing buttons with, so PLAY hands them the same controls. */
   private device: DeviceId = "kb1";
@@ -107,7 +107,7 @@ export class MapsScreen implements Screen {
       this.selectedId = linked;
       this.linking = true;
       communityMapsApi.one(linked).then(
-        ({ map }) => { this.linked = shownListed(map); this.linking = false; },
+        ({ map }) => { this.linked = map; this.linking = false; },
         (error: unknown) => {
           console.error(`shared map ${linked} didn't load`, error);
           this.selectedId = null;
@@ -129,7 +129,7 @@ export class MapsScreen implements Screen {
   }
   private get selected(): Shown | null {
     if (!this.selectedId) return null;
-    if (this.linked?.id === this.selectedId) return this.linked;
+    if (this.linked?.id === this.selectedId) return shownListed(this.linked);
     return this.shown.find((m) => m.id === this.selectedId) ?? null;
   }
   /** Whether the tab's list has loaded, so a map missing from it is gone rather than not here yet. */
