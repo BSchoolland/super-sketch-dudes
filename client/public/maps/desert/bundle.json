@@ -1,0 +1,11 @@
+{
+ "format": 1,
+ "id": "fmap-f4f251d3a5",
+ "name": "DESERT",
+ "stage": "stage.js",
+ "draw": "draw.js",
+ "art": [
+  "art/strokes.json",
+  "art/sky.webp"
+ ]
+}

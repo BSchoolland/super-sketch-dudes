@@ -6,7 +6,7 @@ import { sfx } from "../audio/audio";
 import { bg, card, grow, keyHint, label, small, title, hover, clicked, arrows, button, backButton, goTo, type Screen, INK, settings, saveSettings } from "./ui";
 import { ART_THEMES, drawStageArtThumb, stageArt, stageArtThumb } from "../render/stageart";
 import { ScrollView } from "./scroll";
-import { mapLoad, PICKABLE_MAPS, pickable, shippedThumb } from "../mapgen/load";
+import { mapLoad, PICKABLE_MAPS, pickable, SHIPPED_AS, shippedThumb } from "../mapgen/load";
 import { roomThumb } from "../mapgen/api";
 import { rollStage, type RoomMap } from "../../../shared/lobby";
 import { drawStageDecor } from "../render/stagedecor";
@@ -35,7 +35,8 @@ interface StageChoice { id: string; name: string; stage?: Stage; map?: RoomMap }
 function stageChoices(legacy: boolean, art: boolean, maps: readonly RoomMap[]): StageChoice[] {
   const out: StageChoice[] = [];
   for (const id of PICKABLE_MAPS) if (pickable(id)) out.push({ id, name: stages[id].name, stage: stages[id] });
-  for (const map of maps) out.push({ id: map.id, name: map.name, map });
+  const shipped = new Set(Object.values(SHIPPED_AS));
+  for (const map of maps) if (!shipped.has(map.id)) out.push({ id: map.id, name: map.name, map });
   if (legacy) for (const stage of stageList) if (art || !ART_THEMES.has(stage.theme)) out.push({ id: stage.id, name: stage.name, stage });
   return out;
 }

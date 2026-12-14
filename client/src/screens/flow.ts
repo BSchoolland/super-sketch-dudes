@@ -65,7 +65,8 @@ export function menus(): Nav {
       // VS BOTS is a room like the others: one nobody else can find, started with a bot in it
       return new OnlineScreen(menu, entry, fighter ?? null);
     }, () => nav.title()),
-    bots: (fighter) => new OnlineScreen(() => nav.battle(fighter), "bots", fighter ?? null),
+    // from a map's PLAY, leaving goes back to the map
+    bots: (fighter, map, back) => new OnlineScreen(back ?? (() => nav.battle(fighter)), "bots", fighter ?? null, undefined, map),
     practice: (you, device, back) => {
       const dummy = practiceDummy.choice;
       if (!dummy) throw new Error("practice without a dummy");
@@ -77,16 +78,9 @@ export function menus(): Nav {
       };
       return new LoadingScreen([you.bundleUrl, dummy.bundleUrl], make, back, { stage: PRACTICE_MAP, bundle: SHIPPED_MAPS[PRACTICE_MAP] });
     },
-    maps: (open) => new MapsScreen(nav, open),
+    maps: (open, linked) => new MapsScreen(nav, open, linked),
     mapMaking: (id) => new MapMakingScreen(nav, id),
     mapDraw: (from) => new MapDrawScreen(nav, from),
-    playMap: (stageId, device, back) => {
-      const { mine, house } = allChoices();
-      const you = mine[0] ?? house[0];
-      const rival = house.find((h) => h.id !== you.id) ?? house[0];
-      const players: LocalPlayer[] = [{ fighter: you, source: { device, cpu: 0 } }, { fighter: rival, source: { device: null, cpu: settings.cpuTier } }];
-      return localMatch(players, { stage: stageId, stocks: 3, time: 0 }, back, false, "maptest");
-    },
   };
 
   return nav;

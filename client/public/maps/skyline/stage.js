@@ -1,7 +1,7 @@
 // SKYLINE: three rooftops and the monster whose arm reaches into the city. World = (pad - (679, 325)) * 1.7, so the
 // tall middle roof is y 0.
 //
-// - Every so often the ground rumbles (its footsteps), the arm reaches in over a random building, hovers with its
+// - Every so often the ground rumbles (its footsteps), the arm reaches in over one of the outer buildings (never the middle one), hovers with its
 //   claws raised, and slams down: whoever is on that roof is thrown, the building crumbles and sinks out of the
 //   bottom of the screen. After a while it rises back up from below.
 // - Hit the claw while it hovers and it flinches; hit it enough and it pulls back, sparing the building.
@@ -125,8 +125,9 @@ export default function make(api) {
       const go = (phase) => { v.mon = phase; v.monT = now; };
 
       if (v.mon === WAIT && now >= v.next && allUp(v)) {
-        v.target = roll(state, v.attacks * 2 + 1, 3);
-        v.side = v.target === 0 ? -1 : v.target === 2 ? 1 : roll(state, v.attacks * 2 + 2, 2) ? 1 : -1;
+        // the outer buildings only: the center one always stands
+        v.target = roll(state, v.attacks * 2 + 1, 2) ? 2 : 0;
+        v.side = v.target === 0 ? -1 : 1;
         v.monHp = MON.hp; v.attacks++;
         go(RUMBLE);
       } else if (v.mon === RUMBLE) {

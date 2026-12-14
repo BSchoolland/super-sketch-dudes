@@ -10,7 +10,7 @@ export const BOUNTY_RULES = {
   deal: { easy: 2, medium: 2, hard: 2 } satisfies Record<BountyTier, number>,
   /** The day's bounties together pay between these many drawings, and these many map generations: the deal is redrawn until they do. */
   drawRange: [8, 12] as [number, number],
-  mapRange: [1, 2] as [number, number],
+  mapRange: [2, 2] as [number, number],
   /** The day starts at midnight here: bounties are dealt, the day's gift is given, and unclaimed rewards turn into XP. */
   timeZone: "America/Chicago",
 };
@@ -70,8 +70,8 @@ export const BOUNTY_POOL: BountyDef[] = [
 
   // hard: a good while, or every corner of the game; the only map generations there are
   { id: "ko-30", tier: "hard", text: "Knock out 30 fighters", reward: { draws: 3, xp: 80 }, goal: { count: 30, of: "ko" } },
-  { id: "play-10", tier: "hard", text: "Play 10 battles", reward: { draws: 3, xp: 80 }, goal: { count: 10, of: "play" } },
-  { id: "win-7", tier: "hard", text: "Win 7 battles", reward: { draws: 3, xp: 80 }, goal: { count: 7, of: "win" } },
+  { id: "play-10-map", tier: "hard", text: "Play 10 battles", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 10, of: "play" } },
+  { id: "win-7-map", tier: "hard", text: "Win 7 battles", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 7, of: "win" } },
   { id: "stages-7", tier: "hard", text: "Battle on 7 different stages", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 7, of: "stages" } },
   { id: "own-win-6", tier: "hard", text: "Win 6 battles with characters you drew", reward: { draws: 2, maps: 1, xp: 60 }, goal: { count: 6, of: "win", using: "own" } },
 ];

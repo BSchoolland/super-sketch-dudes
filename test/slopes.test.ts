@@ -309,7 +309,7 @@ describe("a platform rising into someone falling onto it", () => {
 
 describe("the drawn maps in the stage select", () => {
   it("each one builds, and a CPU match on it runs and replays the same", async () => {
-    for (const id of ["overpass", "skyline", "island", "default"]) {
+    for (const id of ["overpass", "skyline", "island", "default", "desert"]) {
       await loadMapDir(new URL(`../client/public/maps/${id}`, import.meta.url).pathname, id);
       const cfg: MatchConfig = { stage: id, players: [{ fighter: "lampjack", cpu: 3 }, { fighter: "lampjack", cpu: 3 }], seed: 7 };
       const a = createMatch(cfg), b = createMatch(cfg);

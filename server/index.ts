@@ -20,6 +20,7 @@ import { webhookAlert } from "./worker-watch";
 import { attachCharacters } from "./characters";
 import { attachBounties, loadBounties } from "./bounties";
 import { attachMapJobs } from "./map-jobs";
+import { attachMapCommunity } from "./map-community";
 import { attachBrawlStats } from "./brawl-stats";
 import { attachEvents, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
 import { iceConfigured } from "./ice";
@@ -100,6 +101,7 @@ attachBounties(api);
 // player-made maps: drawings paid for with map generations in, the worker's stages out (only while the character
 // generator isn't resting), served under map-gen/
 const mapGenDir = attachMapJobs(api, { token: GENERATOR_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, resting: (now) => !!generatorResting(now) });
+attachMapCommunity(api, { dataDir: DATA_DIR });
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {
   try {

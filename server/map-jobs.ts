@@ -71,10 +71,12 @@ export interface MapEntry {
   readyAt: number | null;
   /** When the worker took it, while it's being made. */
   startedAt: number | null;
+  /** Made and offered to everyone (not held): in COMMUNITY, with a share link that opens. */
+  shared: boolean;
 }
 
-/** Everyone's map, offered to play in MAPS' COMMUNITY tab. */
-export interface CommunityMap { id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number }
+/** Everyone's map, offered to play in MAPS' COMMUNITY tab: how many players saved it, whether the caller did, whether it's a BEST pick. */
+export interface CommunityMap { id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number; saves: number; saved: boolean; best: boolean }
 
 /**
  * What one map claim spends of the generator's weekly budget, in character claims: a map session runs 10-15 minutes of
@@ -86,8 +88,6 @@ export const MAP_PAYLOAD_MAX = { bytes: 60_000_000, files: 400, file: 25_000_000
 /** Generous (developer tool): a map can take more explaining than a character. */
 export const MAP_DESCRIPTION_MAX = 2000;
 const MAP_ID_RE = /^fmap-[0-9a-f]{10}$/;
-/** How many maps COMMUNITY lists. */
-const COMMUNITY_MAPS = 200;
 /** A map's card picture, the size the shipped maps' are. */
 const THUMB = { w: 640, h: 400 };
 /** Why a map can't be sent: the player holds no map generations. */
@@ -102,7 +102,7 @@ let root = "", genRoot = "", jobsFile = "", genBase = "";
 /** Told whose maps changed (made, deleted, held, released, renamed, moved), so the rooms they're in offer the change. */
 const listeners: ((owner: string) => void)[] = [];
 export const onMapsChanged = (f: (owner: string) => void): void => { listeners.push(f); };
-const mapsChanged = (owner: string): void => { for (const f of listeners) f(owner); };
+export const mapsChanged = (owner: string): void => { for (const f of listeners) f(owner); };
 
 const RETRIES = 1;
 const retryable = (job: MapJob): boolean => job.status === "failed" && !job.blocked && job.retries < RETRIES;
@@ -140,6 +140,7 @@ export function entryOf(job: MapJob): MapEntry {
     thumbUrl: made(job) ? thumbUrlOf(job) : null,
     readyAt: readyAt(job),
     startedAt: job.status === "running" ? job.claimedAt : null,
+    shared: offerable(job),
   };
 }
 
@@ -162,28 +163,17 @@ function readyAt(job: MapJob): number | null {
 
 const bundleUrlOf = (job: MapJob): string | null => (job.status === "done" && job.version ? `${genBase}/${job.id}/${job.version}/bundle.json` : null);
 /** Made and playable by its maker. */
-const made = (job: MapJob): boolean => job.status === "done" && !!job.version && !job.blocked;
+export const made = (job: MapJob): boolean => job.status === "done" && !!job.version && !job.blocked;
 /** Made, and nothing the judges or Ben said keeps it from other players. */
-const offerable = (job: MapJob): boolean => made(job) && !job.held;
+export const offerable = (job: MapJob): boolean => made(job) && !job.held;
 const thumbUrlOf = (job: MapJob): string => `/maps/${job.id}/thumb.webp`;
+/** A map by id, whatever its state. */
+export const mapJob = (id: string): MapJob | undefined => (MAP_ID_RE.test(id) ? jobs.get(id) : undefined);
+/** Every map anyone may be offered. */
+export const offerableMaps = (): MapJob[] => [...jobs.values()].filter(offerable);
+/** A made map as a room offers it. */
+export const roomMapOf = (job: MapJob): RoomMap => ({ id: job.id, name: job.name, maker: job.ownerName, bundleUrl: bundleUrlOf(job)!, thumbUrl: thumbUrlOf(job) });
 
-/**
- * The maps a room offers: each member's made maps, newest first, member by member (a player in the room twice counts
- * once). A held map is its maker's alone, so it's on offer only while they're the room's one member.
- */
-export function roomMaps(members: readonly string[]): RoomMap[] {
-  const players = [...new Set(members)];
-  const alone = members.length === 1;
-  const out: RoomMap[] = [];
-  const offered = alone ? made : offerable;
-  for (const owner of players) {
-    for (const job of mapJobsOf(owner)) {
-      if (!offered(job)) continue;
-      out.push({ id: job.id, name: job.name, maker: job.ownerName, bundleUrl: bundleUrlOf(job)!, thumbUrl: thumbUrlOf(job) });
-    }
-  }
-  return out;
-}
 
 /** The week's map claims, each counted MAP_CLAIM_COST times, for the generator's budget. */
 const mapClaims = (): { claims: number[] }[] => [...jobs.values()].map((j) => ({ claims: j.claims.flatMap((t) => Array<number>(MAP_CLAIM_COST).fill(t)) }));
@@ -317,12 +307,6 @@ export function attachMapJobs(api: express.Router, opts: MapJobOptions): string 
     if (player) res.json({ maps: mapJobsOf(player.id).map(entryOf) });
   });
 
-  // everyone's offerable maps, newest first
-  api.get("/maps/community", (_req, res) => {
-    const maps: CommunityMap[] = [...jobs.values()].filter(offerable).sort((a, b) => b.createdAt - a.createdAt).slice(0, COMMUNITY_MAPS)
-      .map((j) => ({ id: j.id, name: j.name, description: j.description ?? "", maker: j.ownerName, bundleUrl: bundleUrlOf(j)!, thumbUrl: thumbUrlOf(j), createdAt: j.createdAt }));
-    res.json({ maps });
-  });
 
   api.post("/maps", (req, res) => {
     const player = signedIn(req, res);
@@ -351,9 +335,12 @@ export function attachMapJobs(api: express.Router, opts: MapJobOptions): string 
   });
 
   // what the maker drew and wrote, to start a copy from
+  // its maker's (COPY & EDIT) or anyone's offerable map (COPY DRAWING)
   api.get("/maps/:id/source", (req, res) => {
-    const job = own(req, res);
-    if (!job) return;
+    const player = signedIn(req, res);
+    if (!player) return;
+    const job = mapJob(req.params.id);
+    if (!job || !(job.owner === player.id || offerable(job))) return res.status(404).json({ error: "no such map" });
     const strokes = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(jobDir(job.id), "strokes.json.gz"))).toString("utf8"));
     res.json({ name: job.name, description: job.description, strokes });
   });

@@ -3,8 +3,9 @@
 // to wait for the CPUs to chop the tree): "300:tree=1,treeT=@" sets tree to 1 and treeT to the current frame at
 // frame 300. Each --at takes a still at that frame too, zoomed in on x,y if given ("400@120,-300,1.8").
 // A draw.js that throws, or anything else erroring in the page, fails the clip (exit 1) with the error.
+// --empty takes its still of the map alone: no fighters, effects or HUD, the whole camera box unless pinned (for the map's picture).
 // Usage: npx tsx generator/map-tools/clip.ts <bundleDir> [--out clip.mp4] [--seconds 30] [--fighters a,b,c,d]
-//          [--set frame:k=v,...]... [--at frame[@x,y,zoom]]... [--no-video]
+//          [--set frame:k=v,...]... [--at frame[@x,y,zoom]]... [--empty frame[@x,y,zoom]]... [--no-video]
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -24,11 +25,11 @@ const fighters = opt("fighters") ?? "rocket,wizard,woodstove,slugbert";
 const noVideo = args.includes("--no-video");
 const sets = all("set").map((s) => { const [f, kv] = s.split(":"); return { frame: Number(f), vars: Object.fromEntries(kv.split(",").map((p) => p.split("="))) as Record<string, string> }; });
 // one --at per still: "frame" or "frame@x,y[,zoom]"
-const stills = all("at").map((a) => {
+const stills = [...all("at").map((a) => ({ a, empty: false })), ...all("empty").map((a) => ({ a, empty: true }))].map(({ a, empty }) => {
   const [f, at] = a.split("@");
   const [x, y, z] = (at ?? "").split(",").map(Number);
   if (!Number.isFinite(Number(f)) || (at && !(Number.isFinite(x) && Number.isFinite(y)))) { console.error(`--at ${a}: want frame or frame@x,y[,zoom]`); process.exit(2); }
-  return { frame: Number(f), pin: at ? { x, y, zoom: Number.isFinite(z) ? z : 1.6 } : null };
+  return { frame: Number(f), pin: at ? { x, y, zoom: Number.isFinite(z) ? z : 1.6 } : null, empty };
 });
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
@@ -86,11 +87,11 @@ try {
     }
     while (wanted.length && wanted[0].frame <= f) {
       const w = wanted.shift()!;
-      if (w.pin) await page.evaluate((pin) => { (window as any).sketchbattle.screen.renderer.cam.pinned = pin; }, w.pin);
-      await page.waitForTimeout(w.pin ? 120 : 0);
-      const p = path.join(sheetDir, `f${String(f).padStart(5, "0")}${w.pin ? "-zoom" : ""}.png`);
+      await page.evaluate(({ pin, empty }) => { const r = (window as any).sketchbattle.screen.renderer; if (pin) r.cam.pinned = pin; else if (empty) r.cam.whole = true; r.empty = empty; }, { pin: w.pin, empty: w.empty });
+      await page.waitForTimeout(w.pin || w.empty ? 120 : 0);
+      const p = path.join(sheetDir, `f${String(f).padStart(5, "0")}${w.pin ? "-zoom" : ""}${w.empty ? "-empty" : ""}.png`);
       await page.screenshot({ path: p }); shots.push(p);
-      if (w.pin) await page.evaluate(() => { (window as any).sketchbattle.screen.renderer.cam.pinned = null; });
+      await page.evaluate(() => { const r = (window as any).sketchbattle.screen.renderer; r.cam.pinned = null; r.cam.whole = false; r.empty = false; });
     }
     if (Date.now() - t0 >= nextStill) {
       const p = path.join(sheetDir, `f${String(f).padStart(5, "0")}.png`);

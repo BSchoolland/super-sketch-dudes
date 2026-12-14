@@ -16,8 +16,8 @@ export interface StageModule { stage: Omit<Stage, "id" | "name" | "theme" | "scr
 export const MAP_BUNDLE_THEME = "bundle";
 /** A made map's stage id: its map id. */
 export const MADE_MAP_ID = /^fmap-[0-9a-f]{10}$/;
-/** A made map's bundle as the site serves it; a match on one carries this so every client loads the same files. */
-const MADE_MAP_BUNDLE = /^\/map-gen\/(fmap-[0-9a-f]{10})\/[0-9a-f]{8}\/bundle\.json$/;
+/** A made map's bundle as the site serves it, under the site's base path (staging's /super-sketch-staging); a match on one carries this so every client loads the same files. */
+const MADE_MAP_BUNDLE = /^(?:\/[\w-]+)?\/map-gen\/(fmap-[0-9a-f]{10})\/[0-9a-f]{8}\/bundle\.json$/;
 export const isMadeMapBundlePath = (url: string, stage: string): boolean => MADE_MAP_BUNDLE.exec(url)?.[1] === stage;
 
 export function checkBundle(v: unknown): string[] {

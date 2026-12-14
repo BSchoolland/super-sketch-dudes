@@ -4,7 +4,7 @@ import { cellImages, type CellImages } from "./sprite";
 import { FONT, INK, PAPER, PENCIL, drawPaper } from "./paper";
 import { VIEW_H, VIEW_W } from "./camera";
 import { BEAT, OUTRO, celebrationLength, clipPlan, inkColour } from "./celebration-plan";
-import { cueSeconds, playCue, type CueVoice } from "../audio/fighter-sounds";
+import { cueSeconds, ownCue, playCue, type CueVoice } from "../audio/fighter-sounds";
 import { play } from "../audio/engine";
 import * as S from "../audio/sounds";
 
@@ -46,7 +46,14 @@ const TALL: Lettering = { left: 215, base: -40, width: 980, stamp: { x: 760, y: 
 /** `scale`: cell pixels to view pixels, once its idle drawing has loaded. */
 interface Drawn { def: FighterDef; idle: CellImages; pose: CellImages | null; scale: number | null }
 
-function reducedMotion(): boolean {
+/** The fighter's standing drawing and its win pose: the one its second pass chose for winning, or its taunt's; null for neither. */
+export function winDrawings(def: FighterDef): { idle: string; pose: string | null } {
+  const cells = def.sprite.cells as Record<string, string>;
+  const pose = def.winCell && cells[def.winCell] ? cells[def.winCell] : def.moves.taunt && cells.taunt ? cells.taunt : null;
+  return { idle: cells[cellForAnim(def, "idle")] ?? cells.idle, pose };
+}
+
+export function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
@@ -71,14 +78,11 @@ export class Celebration {
   constructor(private readonly spec: CelebrationSpec, private readonly audio = true, tall = false) {
     this.lettering = tall ? TALL : WIDE;
     this.drawn = spec.fighters.map((def) => {
-      const cells = def.sprite.cells as Record<string, string>;
-      const idle = cellImages(cells[cellForAnim(def, "idle")] ?? cells.idle);
-      // the pose its second pass chose for winning, or its taunt's
-      const pose = def.winCell && cells[def.winCell] ? cells[def.winCell] : def.moves.taunt && cells.taunt ? cells.taunt : null;
-      return { def, idle, pose: pose ? cellImages(pose) : null, scale: null };
+      const d = winDrawings(def);
+      return { def, idle: cellImages(d.idle), pose: d.pose ? cellImages(d.pose) : null, scale: null };
     });
     this.ring = spec.ring;
-    const win = spec.voice?.sounds?.win;
+    const win = ownCue(spec.voice?.sounds?.win);
     this.winClip = win ? cueSeconds(win) : null;
     this.length = celebrationLength(this.winClip);
   }

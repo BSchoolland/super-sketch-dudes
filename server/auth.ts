@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import type express from "express";
-import { DISCORD_APP_ID, GOOGLE_CLIENT_ID, SESSION_HEADER, isCrazyGames, isGuest, type LastPlayed, type NameStanding, type News, type Player } from "../shared/account";
+import { DISCORD_APP_ID, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, isCrazyGames, isGuest, type NameStanding, type Played, type Player } from "../shared/account";
 import type { WideEvent } from "../shared/wide";
-import { markPlayed, nameOf, renamePlayer, seeNews } from "./library";
+import { markPlayed, nameOf, renamePlayer, seeCards, seeNews } from "./library";
 import { FRESH } from "../shared/releases";
 import { adoptGuest, newGuest } from "./guests";
 import { clientIp } from "./school";
@@ -96,7 +96,7 @@ export function endSessionsOf(id: string): void {
  * the sign-in says they are: a player with a record keeps the name on it, unless `named` says the sign-in's name wins
  * (a CrazyGames username). Signing in to an account from a guest's session moves the guest's library to it and ends the guest.
  */
-function issue(arriving: Player, req: express.Request, res: express.Response, named: "record" | "provider" = "record"): { session: string; player: Player; lastPlayed: LastPlayed | null; news: News | null } {
+function issue(arriving: Player, req: express.Request, res: express.Response, named: "record" | "provider" = "record"): { session: string; player: Player } & Played {
   const kept = nameOf(arriving.id);
   const player: Player = { ...arriving, name: named === "record" ? kept ?? arriving.name : arriving.name };
   const was = playerOf(req);
@@ -107,9 +107,15 @@ function issue(arriving: Player, req: express.Request, res: express.Response, na
   const token = crypto.randomBytes(24).toString("base64url");
   sessions.set(token, { player, at: Date.now() });
   save();
-  const played = markPlayed(player);
+  const played = markPlayed(player, gameVersionOf(req));
   if (kept !== null && kept !== player.name) applyName(player.id, player.name);
   return { session: token, player, ...played };
+}
+
+/** The version the calling game code says it is; null from a build before it said. */
+function gameVersionOf(req: express.Request): string | null {
+  const v = req.get(VERSION_HEADER);
+  return v && /^\d+\.\d+\.\d+$/.test(v) ? v : null;
 }
 
 const cleanName = (s: unknown): string => typedName(s) || "someone";
@@ -304,7 +310,7 @@ export function attachAuth(api: express.Router, opts: AuthOptions): void {
   api.post("/me/played", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
-    res.json(markPlayed(player));
+    res.json(markPlayed(player, gameVersionOf(req)));
   });
 
   // they opened something with a NEW sticker on it
@@ -314,6 +320,15 @@ export function attachAuth(api: express.Router, opts: AuthOptions): void {
     const what = FRESH.find((f) => f === req.params.what);
     if (!what) return res.status(400).json({ error: `no such news: ${req.params.what}` });
     res.json({ news: seeNews(player.id, what) });
+  });
+
+  // they closed a release's card (LET'S GO)
+  api.post("/me/cards-seen", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    const version = req.body?.version;
+    if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return res.status(400).json({ error: "version: like 0.3.0" });
+    res.json({ cardsSeen: seeCards(player.id, version) });
   });
 
   api.post("/auth/logout", (req, res) => {

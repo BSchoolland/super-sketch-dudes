@@ -46,6 +46,8 @@ export class Renderer {
   ui = true;
   /** Bars marked `over`, above heads; off for a clean clip. */
   headBars = true;
+  /** The map alone: no fighters, projectiles, effects or HUD (a map's picture). */
+  empty = false;
   names: string[];
   /** Each fighter's colour, by slot: its team's in a team battle. */
   colors: string[] = [];
@@ -160,6 +162,12 @@ export class Renderer {
     ctx.save();
     this.cam.apply(ctx);
     if (!art) drawStage(ctx, state, stage);
+    if (this.empty) {
+      drawerOf(stage)?.front?.(ctx, state, stage);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
     // shadows
     state.fighters.forEach((f, i) => { if (f.action !== "dead") drawShadow(ctx, state, stage, interp[i].x, interp[i].y, defOf(f).stats.width * 0.8); });
     // ghosts

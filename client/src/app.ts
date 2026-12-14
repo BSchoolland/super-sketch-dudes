@@ -18,6 +18,7 @@ import { menus, signInScreen } from "./screens/flow";
 import { loadSettings, settings, takeHandoff, type Screen } from "./screens/ui";
 import { music, setMusicVolume, setVolume } from "./audio/audio";
 import { watchAudio } from "./audio/health";
+import { setMemeSounds } from "./audio/fighter-sounds";
 import { classTime, watchClassTime } from "./classtime";
 import { ClassScreen, FeedbackScreen, SketchScreen } from "./screens/classtime";
 import { FeedbackDetailScreen, FeedbackListScreen } from "./screens/feedbacklist";
@@ -88,6 +89,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   loadPickableMaps();
   setVolume(settings.volume);
   setMusicVolume(settings.music);
+  setMemeSounds(settings.memeSounds);
 
   const ctx = canvas.getContext("2d", { alpha: false })!;
   const stopCanvasLoss = watchCanvasLoss(canvas);
@@ -148,6 +150,8 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   }
   /** A character's page (`<base>c/<id>`, a share link): the game opens on that character, once. */
   let landing = launch || crazyLaunch ? null : sharedIdOf(location.pathname, site.base);
+  /** A map's share link (`?map=<id>`): the game opens on that map's page, once. */
+  let mapLanding = launch || crazyLaunch ? null : params.get("map");
   // the Activity opens on the voice channel's room; the website on the title, or once on why a sign-in didn't work, or
   // on the character a link was to; CrazyGames on the room of the invite it was opened from, or a fresh private room
   // for instant multiplayer
@@ -157,6 +161,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     signInError = "";
     if (error) return signInScreen(nav, error);
     if (landing && signedIn()) { const id = landing; landing = null; return nav.community(id); }
+    if (mapLanding && signedIn()) { const id = mapLanding; mapLanding = null; return nav.maps(undefined, id); }
     const first = signedIn() ? takeFirstRoom() : undefined;
     if (first !== undefined) return nav.room(first);
     return signedIn() ? nav.title() : nav.guest();

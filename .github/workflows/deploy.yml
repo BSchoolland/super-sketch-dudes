@@ -20,6 +20,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # the sound tests cut audio with it
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: SSH to personal-server as ssd
         run: |
           mkdir -p ~/.ssh
