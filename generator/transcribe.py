@@ -9,7 +9,7 @@ def samples(f):
     pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], check=True, capture_output=True).stdout
     return np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
 
-model = WhisperModel(os.environ.get("WHISPER_MODEL", "small"), device="cpu", compute_type="int8")
+model = WhisperModel(os.environ.get("WHISPER_MODEL", "small"), device="cpu", compute_type="int8", cpu_threads=2)
 out = {}
 for f in sys.argv[1:]:
     segments, _ = model.transcribe(samples(f), beam_size=5, condition_on_previous_text=False)
