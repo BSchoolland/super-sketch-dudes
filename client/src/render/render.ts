@@ -7,12 +7,11 @@ import { stageOf } from "../../../shared/sim";
 import { Camera } from "./camera";
 import { Fx } from "./fx";
 import { animFor, poseAt } from "./rig";
-import { drawSprite, FLOOR_ANIMS, prepareCards, restOnFloor, stillSprites } from "./sprite";
+import { drawSprite, FLOOR_ANIMS, restOnFloor, stillSprites } from "./sprite";
 import { cellFor } from "../../../shared/gen/sprite";
 import type { FighterDef, Look, Pose } from "../../../shared/types";
 import { drawBackdrop, drawShadow, drawStage } from "./stage";
 import { drawerOf } from "../mapgen/load";
-import { ART_THEMES, drawStageArt, stageArt } from "./stageart";
 import { createHud, drawHud, tickHud, fighterColors, type HudState } from "./hud";
 import { drawStrikes, inWindup } from "./strikes";
 import { drawLook, lookColor, lookOf, type LookAt } from "./looks";
@@ -60,7 +59,6 @@ export class Renderer {
     this.fx = new Fx(this.colors);
     this.hud = createHud(state.fighters.length);
     this.names = names;
-    if (ART_THEMES.has(stageOf(state).theme)) for (const f of state.fighters) prepareCards(defOf(f));
     this.snapshot(state);
     this.prevPos = this.curPos.map((p) => ({ ...p }));
   }
@@ -152,12 +150,10 @@ export class Renderer {
   private paint(ctx: CanvasRenderingContext2D, state: State, alpha: number, interp: { x: number; y: number }[]): void {
     const stage = stageOf(state);
     ctx.save();
-    const art = stageArt(stage);
-    if (art) drawStageArt(ctx, art, state, stage, this.cam, this.chrome);
-    else if (this.chrome) drawBackdrop(ctx, stage, this.cam, state);
+    if (this.chrome) drawBackdrop(ctx, stage, this.cam, state);
     ctx.save();
     this.cam.apply(ctx);
-    if (!art) drawStage(ctx, state, stage);
+    drawStage(ctx, state, stage);
     if (this.empty) {
       drawerOf(stage)?.front?.(ctx, state, stage);
       ctx.restore();
@@ -293,7 +289,7 @@ export class Renderer {
       if (last && last.move === move && last.frame === f.frame) trail[trail.length - 1] = entry;
       else { trail.push(entry); if (trail.length > 8) trail.shift(); }
     };
-    drawSprite(ctx, def, c.cell, seated, { alpha, flash: f.hitlag > 0 && !!f.pending, flip: c.flip, spinAround, card: !!stageArt(stageOf(state)), placed });
+    drawSprite(ctx, def, c.cell, seated, { alpha, flash: f.hitlag > 0 && !!f.pending, flip: c.flip, spinAround, placed });
     ctx.restore();
     // shield bubble
     if (f.shieldHeld || f.action === "shieldStun") {

@@ -4,7 +4,6 @@ import { platformMotion } from "../../../shared/physics";
 import type { MenuInput } from "../input/devices";
 import { sfx } from "../audio/audio";
 import { bg, card, grow, keyHint, label, small, title, hover, clicked, arrows, button, backButton, goTo, type Screen, INK, settings, saveSettings } from "./ui";
-import { ART_THEMES, drawStageArtThumb, stageArt, stageArtThumb } from "../render/stageart";
 import { ScrollView } from "./scroll";
 import { mapLoad, PICKABLE_MAPS, pickable, SHIPPED_AS, shippedThumb } from "../mapgen/load";
 import { roomThumb } from "../mapgen/api";
@@ -28,39 +27,28 @@ const CARD_W = (VIEW_W - 2 * 160 - (COLS - 1) * GAP) / COLS;
 /** A stage someone can pick: a built-in or shipped one, or one of the room's members' maps (`map`), loaded when picked. */
 interface StageChoice { id: string; name: string; stage?: Stage; map?: RoomMap }
 
-/**
- * The generated maps (the shipped ones, then the room's members'), and with `legacy` the built-in stages after them;
- * `art`: those drawn from art too (the EXTRA STAGES setting, or someone else's pick being shown).
- */
-function stageChoices(legacy: boolean, art: boolean, maps: readonly RoomMap[]): StageChoice[] {
+/** The generated maps (the shipped ones, then the room's members'), and with `legacy` the built-in stages after them. */
+function stageChoices(legacy: boolean, maps: readonly RoomMap[]): StageChoice[] {
   const out: StageChoice[] = [];
   for (const id of PICKABLE_MAPS) if (pickable(id)) out.push({ id, name: stages[id].name, stage: stages[id] });
   const shipped = new Set(Object.values(SHIPPED_AS));
   for (const map of maps) if (!shipped.has(map.id)) out.push({ id: map.id, name: map.name, map });
-  if (legacy) for (const stage of stageList) if (art || !ART_THEMES.has(stage.theme)) out.push({ id: stage.id, name: stage.name, stage });
+  if (legacy) for (const stage of stageList) out.push({ id: stage.id, name: stage.name, stage });
   return out;
 }
 
 /**
- * A stage drawn small inside a card. An art stage is its art framed by its camera box; a pencil stage
- * is a diagram of its platforms framed by the platforms themselves, with each moving platform's path dashed.
+ * A stage drawn small inside a card: a shipped map's drawing, or a diagram of a pencil stage's platforms framed by the
+ * platforms themselves, with each moving platform's path dashed.
  */
 export function drawStageThumb(ctx: CanvasRenderingContext2D, stage: Stage, x: number, y: number, w: number, h: number): void {
   ctx.save();
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.clip();
   const drawn = shippedThumb(stage.id);
-  const art = stageArtThumb(stage);
   if (drawn) {
     // the maker's drawing, filling the card
     const sc = Math.max(w / drawn.width, h / drawn.height);
     ctx.drawImage(drawn, x + (w - drawn.width * sc) / 2, y + (h - drawn.height * sc) / 2, drawn.width * sc, drawn.height * sc);
-  } else if (art) {
-    const sc = Math.min((w - 40) / (stage.camera.right - stage.camera.left), (h - 24) / (stage.camera.bottom - stage.camera.top));
-    const cx = (stage.camera.left + stage.camera.right) / 2, cy = (stage.camera.top + stage.camera.bottom) / 2;
-    ctx.translate(x + w / 2, y + h / 2);
-    ctx.scale(sc, sc);
-    ctx.translate(-cx, -cy);
-    drawStageArtThumb(ctx, art, stage, [cx - w / sc / 2, cy - h / sc / 2, cx + w / sc / 2, cy + h / sc / 2]);
   } else drawPlatformDiagram(ctx, stage, x, y, w, h);
   ctx.restore();
 }
@@ -134,7 +122,7 @@ export class StagePicker {
 
   private get choices(): StageChoice[] {
     // someone else's pick can be any of them
-    return stageChoices(this.readOnly || settings.legacyMaps, this.readOnly || settings.extraStages, this.maps());
+    return stageChoices(this.readOnly || settings.legacyMaps, this.maps());
   }
 
   /** Where the pick is among `choices` (their length is RANDOM); one that's gone moves the owner's pick to the first. */
@@ -232,13 +220,10 @@ export class StagePicker {
     const choices = this.choices;
     const cards = choices.length + 1;
     const sel = this.index(choices);
-    // the chosen stage's full art (or a room's map) loads while they decide, so the match opens on it; not while they scroll past
+    // a chosen room map loads while they decide, so the match opens on it; not while they scroll past
     if (this.picked !== this.artSel) { this.artSel = this.picked; this.artSince = t; }
     const chosen = choices[sel];
-    if (t - this.artSince > 0.4 && chosen) {
-      if (chosen.map) mapLoad(chosen.id, chosen.map.bundleUrl);
-      else if (chosen.stage) stageArt(chosen.stage);
-    }
+    if (t - this.artSince > 0.4 && chosen?.map) mapLoad(chosen.id, chosen.map.bundleUrl);
     const rowsShown = cards > COLS ? 2 : 1;
     const h = rowsShown === 1 ? 300 : 230;
     const rows = Math.ceil(cards / COLS);

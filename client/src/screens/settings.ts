@@ -45,10 +45,6 @@ export class SettingsScreen implements Screen {
     { id: "music", name: "MUSIC VOLUME", get: () => `${Math.round(settings.music * 100)}%`, step: (d) => { settings.music = clamp01(settings.music + d * 0.1); setMusicVolume(settings.music); } },
     { id: "meme", name: "MEME SOUNDS", get: () => (settings.memeSounds ? "ON" : "OFF"), step: () => { settings.memeSounds = !settings.memeSounds; setMemeSounds(settings.memeSounds); } },
     { id: "mayhem", name: "MENU MAYHEM", get: () => MAYHEM[settings.mayhem].name, step: (d) => { settings.mayhem = Math.max(0, Math.min(MAYHEM.length - 1, settings.mayhem + d)); } },
-    {
-      id: "stages", name: "EXTRA STAGES", get: () => (settings.extraStages ? "ON" : "OFF"), step: () => { settings.extraStages = !settings.extraStages; },
-      about: () => `${settings.extraStages ? "Four painted stages in the stage list" : "ON adds four painted stages"}: Stadium, Forest, Cliffs, Final Draft`,
-    },
   ];
   /** The name they asked for, while it's being checked or for a day after it was refused. */
   private nameRequest: NameRequest | null = null;
