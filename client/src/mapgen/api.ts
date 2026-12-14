@@ -1,6 +1,7 @@
 import { api, apiBlob } from "../account";
 import type { MapStrokes } from "../../../shared/map-strokes";
 import type { RoomMap } from "../../../shared/lobby";
+import type { MapSort } from "../../../shared/map-community";
 
 /** A map the player drew, as the site describes it (server/map-jobs.ts). */
 export interface MapEntry {
@@ -19,21 +20,47 @@ export interface MapEntry {
   readyAt: number | null;
   /** When the worker took it, while it's being made. */
   startedAt: number | null;
+  /** Made and offered to everyone (not held): in COMMUNITY, with a share link that opens. */
+  shared: boolean;
 }
 
-/** Someone's map in COMMUNITY (server/map-jobs.ts). */
-export interface CommunityMap { id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number }
+/** Someone's map in COMMUNITY, or one the player saved (server/map-community.ts). */
+export interface CommunityMap {
+  id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number;
+  saves: number; saved: boolean; best: boolean;
+}
 
-/** Everyone's maps, newest first; null until fetched. */
-export const communityMaps: { maps: CommunityMap[] | null; error: string } = { maps: null, error: "" };
-export async function refreshCommunityMaps(): Promise<void> {
+/** COMMUNITY in the sort it was last asked for, and whether the player picks BEST; null until fetched. */
+export const communityMaps: { maps: CommunityMap[] | null; sort: MapSort; picker: boolean; error: string } = { maps: null, sort: "best", picker: false, error: "" };
+/** A late answer for a sort the player has since left is dropped. */
+export async function refreshCommunityMaps(sort: MapSort = communityMaps.sort): Promise<void> {
+  communityMaps.sort = sort;
   try {
-    communityMaps.maps = (await api<{ maps: CommunityMap[] }>("/maps/community")).maps; communityMaps.error = "";
+    const r = await api<{ maps: CommunityMap[]; picker: boolean }>(`/maps/community?sort=${sort}`);
+    if (communityMaps.sort !== sort) return;
+    communityMaps.maps = r.maps; communityMaps.picker = r.picker; communityMaps.error = "";
   } catch (error) {
     console.error("community maps fetch failed", error);
     communityMaps.error = error instanceof Error ? error.message : String(error);
   }
 }
+
+/** The maps the player saved from COMMUNITY, newest save first; null until fetched. */
+export const savedMaps: { maps: CommunityMap[] | null; error: string } = { maps: null, error: "" };
+export async function refreshSavedMaps(): Promise<void> {
+  try {
+    savedMaps.maps = (await api<{ maps: CommunityMap[] }>("/maps/saved")).maps; savedMaps.error = "";
+  } catch (error) {
+    console.error("saved maps fetch failed", error);
+    savedMaps.error = error instanceof Error ? error.message : String(error);
+  }
+}
+
+export const communityMapsApi = {
+  one: (id: string) => api<{ map: CommunityMap }>(`/maps/community/${encodeURIComponent(id)}`),
+  save: (id: string, on: boolean) => api<{ saved: boolean }>(`/maps/saved/${encodeURIComponent(id)}`, { method: on ? "POST" : "DELETE", body: on ? "{}" : undefined }),
+  best: (id: string, best: boolean) => api<{ best: boolean }>(`/maps/community/${encodeURIComponent(id)}/best`, { method: "POST", body: JSON.stringify({ best }) }),
+};
 
 /** What a map was made from: to start a copy with. */
 export interface MapSource { name: string; description: string; strokes: MapStrokes }
@@ -61,6 +88,7 @@ export async function refreshMadeMaps(): Promise<void> {
 
 export function forgetMadeMaps(): void {
   myMadeMaps.maps = null; myMadeMaps.error = "";
+  savedMaps.maps = null; savedMaps.error = "";
 }
 
 const pictures = new Map<string, HTMLImageElement | "loading" | "failed">();

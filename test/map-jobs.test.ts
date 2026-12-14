@@ -6,7 +6,8 @@ import path from "node:path";
 import type { Server } from "node:http";
 import { attachAuth } from "../server/auth";
 import { initLibrary } from "../server/library";
-import { attachMapJobs, MAP_CLAIM_COST, NO_MAPS, roomMaps } from "../server/map-jobs";
+import { attachMapJobs, MAP_CLAIM_COST, NO_MAPS } from "../server/map-jobs";
+import { attachMapCommunity, roomMaps } from "../server/map-community";
 import { boardOf, dayOf, loadBounties } from "../server/bounties";
 import { DEFAULT_BUDGET, loadBudget, restingOf } from "../server/budget";
 import { attachModeration } from "../server/moderation";
@@ -50,6 +51,7 @@ async function site(opts: { maps?: Record<string, number>; staff?: string[]; dev
   attachModeration(dataDir);
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
   const genDir = attachMapJobs(api, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => opts.resting?.now ?? false });
+  attachMapCommunity(api, { dataDir });
   app.use("/api", api);
   app.use("/map-gen", express.static(genDir));
   const server = app.listen(0, "127.0.0.1");
@@ -249,6 +251,34 @@ describe("map generator", () => {
     expect(roomMaps(both).map((m) => m.id)).toEqual([held, bobs]);
     expect((await s.call("GET", `/maps/${second}/thumb.webp`)).status).toBe(404);
     await s.call("DELETE", `/maps/${later}`, undefined, ann);
+  });
+
+  it("lists COMMUNITY by BEST, MOST SAVED and NEWEST; a saved map is in its saver's MINE, their rooms and COPY DRAWING", async () => {
+    const s = await site({ devLogin: true, staff: ["dev-comm-ben"] });
+    const ann = await s.signIn("Comm Ann"), bob = await s.signIn("Comm Bob"), ben = await s.signIn("Comm Ben");
+    const older = await s.ready(ann, "OLDER"), newer = await s.ready(ann, "NEWER");
+    // the other tests' maps are listed too: just these two, in the order they come
+    const ids = async (sort: string, who = bob) => ((await (await s.call("GET", `/maps/community?sort=${sort}`, undefined, who)).json()).maps as { id: string }[]).map((m) => m.id).filter((id) => id === older || id === newer);
+    expect(await ids("newest")).toEqual([newer, older]);
+    // saving: not your own, counted, in your MINE and your rooms
+    expect((await s.call("POST", `/maps/saved/${older}`, undefined, ann)).status).toBe(409);
+    expect((await s.call("POST", `/maps/saved/${older}`, undefined, bob)).status).toBe(200);
+    expect(await ids("saved")).toEqual([older, newer]);
+    const listed = (await (await s.call("GET", `/maps/community/${older}`, undefined, bob)).json()).map;
+    expect(listed).toMatchObject({ id: older, saves: 1, saved: true, best: false });
+    expect((await (await s.call("GET", "/maps/saved", undefined, bob)).json()).maps.map((m: { id: string }) => m.id)).toEqual([older]);
+    expect(roomMaps(["dev-comm-bob"]).map((m) => m.id)).toEqual([older]);
+    expect(roomMaps(["dev-comm-ann", "dev-comm-bob"]).map((m) => m.id)).toEqual([newer, older]);
+    // anyone may copy a community map's drawing
+    expect((await (await s.call("GET", `/maps/${newer}/source`, undefined, bob)).json()).name).toBe("NEWER");
+    // BEST: an admin's pick leads
+    expect((await s.call("POST", `/maps/community/${newer}/best`, { best: true }, bob)).status).toBe(403);
+    expect((await s.call("POST", `/maps/community/${newer}/best`, { best: true }, ben)).status).toBe(200);
+    expect(await ids("best")).toEqual([newer, older]);
+    expect((await (await s.call("GET", "/maps/community", undefined, ben)).json()).picker).toBe(true);
+    // unsaved
+    expect((await s.call("DELETE", `/maps/saved/${older}`, undefined, bob)).status).toBe(200);
+    expect(roomMaps(["dev-comm-bob"])).toEqual([]);
   });
 
   it("claims maps only while the character generator isn't resting, and each claim spends MAP_CLAIM_COST of its week", async () => {

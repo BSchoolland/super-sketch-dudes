@@ -1,4 +1,4 @@
-import { SHARE_COPY as C, SITE, SHARE_ID_RE, shareLink, type ShareEvent } from "../../shared/share";
+import { SHARE_COPY as C, SITE, SHARE_ID_RE, SHARE_REF, shareLink, type ShareEvent } from "../../shared/share";
 import type { LibraryEntry } from "../../shared/account";
 import { site } from "./base";
 import { activity } from "./activity";
@@ -29,14 +29,24 @@ export const canShare = (e: Pick<LibraryEntry, "status" | "bundleUrl" | "public"
  * took it or was closed. A failure is the player's to read, with the link in it so they can still copy it.
  */
 export async function shareCharacter(c: { id: string; name: string | null }, mine: boolean): Promise<string | null> {
-  const url = linkTo(c.id);
-  const note = (how: ShareEvent["how"]): void => sessionList("shares", { fighter: c.id, mine, how } satisfies ShareEvent);
-  const data = { title: C.pageTitle(c.name ?? "?"), text: C.shareText(c.name ?? "?"), url };
+  const how = await shareOut(linkTo(c.id), C.pageTitle(c.name ?? "?"), C.shareText(c.name ?? "?"));
+  if (how) sessionList("shares", { fighter: c.id, mine, how } satisfies ShareEvent);
+  return how === "copy" ? C.copied : null;
+}
+
+/** A map's link: the game, opened on that map's page in MAPS. Like `shareCharacter`. */
+export async function shareMap(m: { id: string; name: string }): Promise<string | null> {
+  const url = `${activity ? SITE : `${location.origin}${site.base}`}?map=${encodeURIComponent(m.id)}&ref=${SHARE_REF}`;
+  return await shareOut(url, C.pageTitle(m.name), C.mapShareText(m.name)) === "copy" ? C.copied : null;
+}
+
+/** The share sheet where there is one, else the clipboard: how it went out, or null when the sheet was closed. */
+async function shareOut(url: string, title: string, text: string): Promise<ShareEvent["how"] | null> {
+  const data = { title, text, url };
   if (!activity && typeof navigator.share === "function" && navigator.canShare?.(data) !== false) {
     try {
       await navigator.share(data);
-      note("sheet");
-      return null;
+      return "sheet";
     } catch (error) {
       // the player closed the sheet
       if (error instanceof DOMException && error.name === "AbortError") return null;
@@ -51,6 +61,5 @@ export async function shareCharacter(c: { id: string; name: string | null }, min
     console.error("copying the share link failed", error);
     throw new Error(C.copyFailed(url));
   }
-  note("copy");
-  return C.copied;
+  return "copy";
 }

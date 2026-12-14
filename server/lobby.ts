@@ -11,7 +11,8 @@ import { recordPlays } from "./library";
 import { iceServers } from "./ice";
 import { CLOSE_CANNOT_RESUME, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../shared/resume";
 import { fightBlock } from "../shared/lobby";
-import { onMapsChanged, roomMaps } from "./map-jobs";
+import { onMapsChanged } from "./map-jobs";
+import { roomMaps } from "./map-community";
 
 /**
  * Lobby and input relay. The server never simulates: it pairs clients into rooms,
@@ -643,7 +644,11 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           const block = msg.pick === null ? null : fightBlock(room);
           if (block) { pushCapped(room.event.business, "fightRefused", { id: c.id, block, at: since(room.event) }); break; }
           const pick = msg.pick === null ? null : stagePick(msg.pick);
-          if (msg.pick !== null && !pick) { send(c, { t: "error", error: "invalid stage pick" }); break; }
+          if (msg.pick !== null && !pick) {
+            const mapped = !!msg.pick && typeof msg.pick === "object" && ("map" in msg.pick || "mapBundle" in msg.pick);
+            send(c, { t: "error", error: mapped ? "invalid map" : "invalid stage pick" });
+            break;
+          }
           // a map that left with its maker (or was deleted or held) as the host picked it: their picker moves off it
           if (pick?.mapBundle && !offered(room, pick.stage, pick.mapBundle)) break;
           room.picking = pick;

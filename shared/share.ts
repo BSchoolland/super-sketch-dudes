@@ -16,6 +16,8 @@ export const SHARE_COPY = {
   cardGame: "SUPER SKETCH DUDES",
   /** What the phone's share sheet sends with the link. */
   shareText: (name: string) => `Can you beat ${name}?`,
+  /** What the share sheet sends with a map's link. */
+  mapShareText: (name: string) => `Fight me on ${name}`,
 
   notFoundTitle: "Not here · Super Sketch Dudes",
   notFoundHeading: "This character isn't here",

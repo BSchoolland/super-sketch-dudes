@@ -29,12 +29,12 @@ export interface Nav {
   room(code: string | null): Screen;
   /** BATTLE: quick match, a lobby, or bots; `fighter` starts out picked there (a character's FIGHT button). */
   battle(fighter?: FighterChoice): Screen;
-  /** VS BOTS straight away, `fighter` picked if given; leaving goes to BATTLE. */
-  bots(fighter?: FighterChoice, map?: PresetMap): Screen;
+  /** VS BOTS straight away, `fighter` picked if given, on `map` if given; leaving goes to `back`, else BATTLE. */
+  bots(fighter?: FighterChoice, map?: PresetMap, back?: () => Screen): Screen;
   /** PRACTICE: Proving Ground against the practice dummy, which never fights back. `back`: where leaving it goes. */
   practice(fighter: Pick<FighterChoice, "id" | "bundleUrl">, device: DeviceId, back: () => Screen): Screen;
-  /** MAPS: the maps the player drew, and how each is coming along. */
-  maps(open?: string): Screen;
+  /** MAPS: the maps the player drew, and how each is coming along; `open` one of theirs, or `linked`, a share link's. */
+  maps(open?: string, linked?: string): Screen;
   /** One of the player's maps while the map generator makes it; its page in MAPS once it's done. */
   mapMaking(id: string): Screen;
   /** DRAW A MAP: the map pad, empty or starting from a copy of a map (`from`). */

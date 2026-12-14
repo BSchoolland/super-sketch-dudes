@@ -66,7 +66,7 @@ export function menus(): Nav {
       return new OnlineScreen(menu, entry, fighter ?? null);
     }, () => nav.title()),
     // from a map's PLAY, leaving goes back to the map
-    bots: (fighter, map) => new OnlineScreen(() => (map ? nav.maps(map.id) : nav.battle(fighter)), "bots", fighter ?? null, undefined, map),
+    bots: (fighter, map, back) => new OnlineScreen(back ?? (() => nav.battle(fighter)), "bots", fighter ?? null, undefined, map),
     practice: (you, device, back) => {
       const dummy = practiceDummy.choice;
       if (!dummy) throw new Error("practice without a dummy");
@@ -78,7 +78,7 @@ export function menus(): Nav {
       };
       return new LoadingScreen([you.bundleUrl, dummy.bundleUrl], make, back, { stage: PRACTICE_MAP, bundle: SHIPPED_MAPS[PRACTICE_MAP] });
     },
-    maps: (open) => new MapsScreen(nav, open),
+    maps: (open, linked) => new MapsScreen(nav, open, linked),
     mapMaking: (id) => new MapMakingScreen(nav, id),
     mapDraw: (from) => new MapDrawScreen(nav, from),
   };
