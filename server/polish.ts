@@ -7,7 +7,7 @@ import { buildGenerated, hasSecondPass, soundSlot, SOUND_SLOT_WORDS, type Genera
 import { playChanges } from "../shared/gen/same-play";
 import { POLISH_JOB_MINUTES } from "../shared/config";
 import type { WideEvent } from "../shared/wide";
-import { finish, openEvent } from "./events";
+import { carryEvent, finish } from "./events";
 import { busyForPolish, madeJobOf, onCharacterMade, type CharacterJob } from "./character-jobs";
 import { workerPolled, workerUnavailable } from "./worker-watch";
 import { findCharacter, savedOf, setPolishing, upsertCharacter } from "./library";
@@ -63,12 +63,12 @@ function persist(): void {
   if (jobsFile) fs.writeFileSync(jobsFile, JSON.stringify([...jobs.values()]));
 }
 
-function openJobEvent(job: PolishJob, parent: string | null): WideEvent {
-  const e = openEvent("polish", `polish-${job.id}`, parent)
-    .set("job", { id: job.id, fighterId: job.fighterId, firstPassJob: job.firstPassJobId, origin: job.origin, base: job.baseUrl })
-    .set("timeline", []);
-  events.set(job.id, e);
-  return e;
+/** The pass's event: new when it's queued, the same one again after a restart. */
+function jobEvent(job: PolishJob, parent: string | null, owner: string | null): { event: WideEvent; resumed: boolean } {
+  const c = carryEvent(`polish:${job.id}`, "polish", `polish-${job.id}`, parent);
+  if (!c.resumed) c.event.set("job", { id: job.id, fighterId: job.fighterId, firstPassJob: job.firstPassJobId, origin: job.origin, base: job.baseUrl }).set("owner", owner).set("timeline", []);
+  events.set(job.id, c.event);
+  return c;
 }
 
 function record(job: PolishJob): void {
@@ -108,7 +108,7 @@ export function enqueuePolish(spec: { entry: LibraryEntry; firstPassJobId: strin
     status: "queued", stage: "waiting in line", stageAt: now, error: null, createdAt: now, claimedAt: 0, attempts: 0, result: null,
   };
   jobs.set(job.id, job);
-  openJobEvent(job, spec.parent).set("owner", entry.owner);
+  jobEvent(job, spec.parent, entry.owner);
   setPolishing(entry.id, true);
   persist();
   record(job);
@@ -216,7 +216,8 @@ function restore(): void {
     if (!isOpen(job)) continue;
     // a worker still on it outlives the restart; the stale-claim timeout below takes it back if not
     if (job.status === "running") job.claimedAt = Date.now();
-    openJobEvent(job, null).set("restored", true);
+    const { event, resumed } = jobEvent(job, null, findCharacter(job.fighterId)?.owner ?? null);
+    if (!resumed) event.issue("warn", "restored", "open before a restart that didn't hand its event over: this one starts at the restart");
     n++;
   }
   if (n) console.log(`polish: picked up ${n} second pass(es) from before the restart`);

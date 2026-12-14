@@ -13,7 +13,7 @@ import { playerOf } from "./auth";
  * request, and the long-lived events (process, rooms, connections, matches, character jobs), which
  * are rewritten every 30 s while they change so a crash still leaves them on disk.
  */
-let file = "";
+let file = "", carriedFile = "";
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_RECORD = 48 * 1024;
 const open = new Set<WideEvent>();
@@ -28,6 +28,47 @@ export function initEvents(dataDir: string): void {
   if (!file) setInterval(flushOpen, 30_000).unref();
   file = path.join(dataDir, EVENTS_FILE);
   initFacts(dataDir);
+  carriedFile = path.join(dataDir, CARRIED_FILE);
+  handedOver.clear();
+  carried.clear();
+  if (fs.existsSync(carriedFile)) {
+    const was = JSON.parse(fs.readFileSync(carriedFile, "utf8")) as Record<string, Carried>;
+    for (const [key, c] of Object.entries(was)) handedOver.set(key, c);
+    fs.rmSync(carriedFile);
+  }
+}
+
+/**
+ * Work that outlives the process (a character job, a second pass: the worker carries on through a restart) keeps one
+ * event across it. When the process ends, each one is written out still open, with how the process ended; the next
+ * process opens it again under the same id, its `restarts` noting each one it lived through.
+ */
+const CARRIED_FILE = "carried-events.json";
+interface Carried { record: WideEventRecord; exit: string; at: number }
+const handedOver = new Map<string, Carried>();
+const carried = new Map<WideEvent, string>();
+
+/** The event carried over a restart under `key`, open again, or a new one when there's none. */
+export function carryEvent(key: string, kind: EventKind, trace: string, parent: string | null = null): { event: WideEvent; resumed: boolean } {
+  const was = handedOver.get(key);
+  handedOver.delete(key);
+  const event = was ? resumeEvent(was.record) : openEvent(kind, trace, parent);
+  if (was) {
+    const restarts = (was.record.business.restarts as { exit: string; at: number; gapMs: number }[] | undefined) ?? [];
+    event.set("restarts", [...restarts, { exit: was.exit, at: was.at - event.t0, gapMs: Date.now() - was.at }]);
+  }
+  carried.set(event, key);
+  return { event, resumed: !!was };
+}
+
+/** After boot: an event handed over that nothing carried on is the work's last record, so it ends saying so. */
+export function endUncarried(): void {
+  for (const [key, c] of handedOver) {
+    const e = resumeEvent(c.record);
+    e.issue("error", "lost", `${key} was open when the process ended (${c.exit}) and nothing took it up after the restart`);
+    finish(e);
+  }
+  handedOver.clear();
 }
 
 function append(records: WideEventRecord[]): void {
@@ -69,6 +110,7 @@ export function finish(e: WideEvent): void {
   }
   e.final = true;
   open.delete(e);
+  carried.delete(e);
   write(e);
 }
 
@@ -94,8 +136,15 @@ export function resumeEvent(r: WideEventRecord): WideEvent {
   return e;
 }
 
-/** Everything still open ends with the process. */
+/** Everything still open ends with the process, except what carries on after it (carryEvent): that's written out for the next one. */
 export function finishOpen(exit: string): void {
+  if (carried.size) {
+    const out: Record<string, Carried> = {};
+    for (const [e, key] of carried) out[key] = { record: handOver(e), exit, at: Date.now() };
+    carried.clear();
+    fs.writeFileSync(carriedFile + ".tmp", JSON.stringify(out));
+    fs.renameSync(carriedFile + ".tmp", carriedFile);
+  }
   for (const e of [...open]) { e.business.exit ??= exit; finish(e); }
 }
 
