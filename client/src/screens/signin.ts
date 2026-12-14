@@ -7,7 +7,7 @@ import { activitySignIn, emailSignIn, emailSignUp, oauthSignInUrl } from "../acc
 import { activity, discordCode } from "../activity";
 import { crazyGames, crazyGamesLogin } from "../crazygames";
 import { ACCOUNT_AGE, ageStep, dayProblem, refuseSignup, signupRefused, yearProblem, type BirthAnswer } from "../age";
-import { sessionList } from "../telemetry/events";
+import { leaving, sessionList } from "../telemetry/events";
 import { backRect, bg, card, grow, label, small, title, type Screen, INK } from "./ui";
 import { RED } from "./character";
 import { ButtonMenu, type Button } from "./buttons";
@@ -87,7 +87,7 @@ export class SignInScreen implements Screen {
       if (pressed) sessionList("signIn", pressed);
       if (pressed === "discord" && activity) { if (!this.sending) this.signInWith(discordCode().then(activitySignIn)); }
       else if (pressed === "crazygames") { if (!this.sending) this.signInWith(crazyGamesLogin()); }
-      else if (pressed === "discord" || pressed === "google") location.href = oauthSignInUrl(pressed);
+      else if (pressed === "discord" || pressed === "google") { leaving(`${pressed} sign-in`); location.href = oauthSignInUrl(pressed); }
       else if (pressed === "email") this.openForm("signin");
       else if (!activity && !this.sending && (pressed === "back" || m.back)) { sfx.menuBack(); return this.home(); }
       return null;

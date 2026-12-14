@@ -8,6 +8,9 @@ import { visitSource } from "./source";
  * inside it (a match). Open events are sent every 10 s while they change and with
  * sendBeacon when the page hides, so a crash or a closed tab still leaves a partial record.
  * Uncaught errors and console.error land on every open event.
+ *
+ * What doesn't reach the server (it's restarting for a deploy, the network dropped) waits in the browser's outbox and goes
+ * with the next send, or the next visit's first: so does what the page sent as it closed, whose fate a beacon never learns.
  */
 const FLUSH_MS = 10_000;
 const open = new Set<WideEvent>();
@@ -16,6 +19,39 @@ let session: WideEvent | null = null;
 let bundle = "";
 const consoleError = console.error;
 
+const OUTBOX_KEY = "sketchbattle.unsentEvents";
+/** The outbox's most, as JSON: past it the oldest records go, and the session says how many. */
+const OUTBOX_MAX = 200_000;
+/** Each event's newest snapshot the server may not have, by id. */
+const unsent = new Map<string, WideEventRecord>();
+function keepUnsent(records: WideEventRecord[]): void {
+  for (const r of records) if ((unsent.get(r.id)?.seq ?? -1) <= r.seq) unsent.set(r.id, r);
+  let json = JSON.stringify([...unsent.values()]);
+  while (json.length > OUTBOX_MAX && unsent.size) {
+    unsent.delete(unsent.keys().next().value!);
+    if (session) session.business.outboxDropped = ((session.business.outboxDropped as number) ?? 0) + 1;
+    json = JSON.stringify([...unsent.values()]);
+  }
+  try { localStorage.setItem(OUTBOX_KEY, json); } catch (error) { failed(`the outbox didn't fit in storage: ${describe(error)}`); }
+}
+function sentOut(records: WideEventRecord[]): void {
+  for (const r of records) if (unsent.get(r.id)?.seq === r.seq) unsent.delete(r.id);
+  localStorage.setItem(OUTBOX_KEY, JSON.stringify([...unsent.values()]));
+}
+/** What an earlier page (or this one) couldn't send. */
+function loadOutbox(): void {
+  const raw = localStorage.getItem(OUTBOX_KEY);
+  if (!raw) return;
+  try { for (const r of JSON.parse(raw) as WideEventRecord[]) unsent.set(r.id, r); } catch (error) {
+    localStorage.removeItem(OUTBOX_KEY);
+    failed(`the outbox didn't read, so what it held is gone: ${describe(error)}`);
+  }
+}
+
+/** The game is taking the page somewhere else (a sign-in, one of the site's pages): the session ends saying where. */
+export function leaving(where: string): void {
+  for (const e of open) e.business.exit = `left: ${where}`;
+}
 /** `quality` is the frame pacer's resolution step: dpr already includes it. */
 export interface View { w: number; h: number; turned: boolean; dpr: number; canvasW: number; canvasH: number; scale: number; quality: number }
 export const view: View = { w: 0, h: 0, turned: false, dpr: 1, canvasW: 0, canvasH: 0, scale: 0, quality: 1 };
@@ -84,7 +120,7 @@ function summarize(s: WideEvent): void {
 
 function flush(beacon = false): void {
   const dirty = [...open].filter((e) => sent.get(e) !== fingerprint(e));
-  if (dirty.length) send(dirty.map(snap), beacon);
+  if (dirty.length || unsent.size) send(dirty.map(snap), beacon);
 }
 let soonTimer = 0;
 /** Sends what changed within a second, not at the next flush. */
@@ -92,17 +128,30 @@ export function soon(): void {
   if (!soonTimer) soonTimer = window.setTimeout(() => { soonTimer = 0; flush(); }, 1000);
 }
 
-function send(records: WideEventRecord[], beacon = false): void {
+/** The ingest takes this many at once. */
+const BATCH = 20;
+function send(fresh: WideEventRecord[], beacon = false): void {
+  const fresher = new Set(fresh.map((r) => r.id));
+  const records = [...fresh, ...[...unsent.values()].filter((r) => !fresher.has(r.id))];
   const url = `${site.base}api/events`;
-  const body = JSON.stringify({ events: records });
-  if (beacon) {
-    if (!navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) failed(`sendBeacon refused ${body.length} bytes`);
-    return;
+  for (let i = 0; i < records.length; i += BATCH) {
+    const batch = records.slice(i, i + BATCH);
+    const body = JSON.stringify({ events: batch });
+    if (beacon) {
+      // a beacon never says whether it arrived: the outbox keeps the batch for the next visit to send again
+      keepUnsent(batch);
+      if (!navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) failed(`sendBeacon refused ${body.length} bytes`);
+      continue;
+    }
+    fetch(url, { method: "POST", headers: { "content-type": "text/plain" }, body, keepalive: true }).then(
+      (res) => {
+        if (res.ok) { sentOut(batch); return; }
+        keepUnsent(batch);
+        return res.text().then((text) => failed(`HTTP ${res.status} ${text.slice(0, 160)}`));
+      },
+      (error: unknown) => { keepUnsent(batch); failed(String(error)); },
+    );
   }
-  fetch(url, { method: "POST", headers: { "content-type": "text/plain" }, body, keepalive: true }).then(
-    (res) => { if (!res.ok) return res.text().then((text) => failed(`HTTP ${res.status} ${text.slice(0, 160)}`)); },
-    (error: unknown) => failed(String(error)),
-  );
 }
 /** Telemetry can't break the game, but a failed send is still said out loud and lands on the session. */
 function failed(reason: string): void {
@@ -126,6 +175,15 @@ export interface TelemetryStart {
   launch?: string;
 }
 
+const TAB_SESSION_KEY = "sketchbattle.tabSession";
+/** How this page came to be: the browser's navigation type, and the session this tab had before it (a reload's, say). */
+function arrival(trace: string): { how: string; previous: string | null } {
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const previous = sessionStorage.getItem(TAB_SESSION_KEY);
+  sessionStorage.setItem(TAB_SESSION_KEY, trace);
+  return { how: nav?.type ?? "unknown", previous };
+}
+
 /** Starts the page session's event and the page hooks; the returned stop ends it (the bundle is being swapped out). */
 export function startTelemetry(opts: TelemetryStart): () => void {
   if (session) throw new Error("startTelemetry called twice");
@@ -139,6 +197,7 @@ export function startTelemetry(opts: TelemetryStart): () => void {
   s.set("source", visitSource({ referrer: document.referrer, url: location.href, launch: opts.launch }, sessionStorage, localStorage, trace, Date.now(), (key, problem) => s.issue("warn", "source", `${key} in storage was ${problem}; this page's arrival replaced it`)));
   s.set("view", view);
   if (opts.continues) s.set("continues", true);
+  else s.set("arrival", arrival(trace));
   const hidden = { count: 0, ms: 0, since: 0 };
   s.set("hidden", hidden);
 
@@ -175,6 +234,7 @@ export function startTelemetry(opts: TelemetryStart): () => void {
     everywhere("warn", "console.error", args.map(describe).join(" "), err?.stack);
   };
   const timer = window.setInterval(() => flush(), FLUSH_MS);
+  loadOutbox();
   send([snap(s)]);
 
   return () => {

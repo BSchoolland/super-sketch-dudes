@@ -17,6 +17,7 @@ import { drawAvatar } from "./images";
 import { MenuBrawl } from "./brawl";
 import { drawNewSticker } from "./sticker";
 import { UpdateCard } from "./updatecard";
+import { leaving } from "../telemetry/events";
 import { FeedbackResponseCard } from "./feedbackcard";
 import { MapNudgeCard } from "./mapnudge";
 import { unseenResponses } from "../feedback";
@@ -145,7 +146,7 @@ export function drawLegalLinks(ctx: CanvasRenderingContext2D, live: boolean): vo
     if (over) { inkLine(ctx, x, y + 4, x + w, y + 4, INK, 1.2); document.body.style.cursor = "pointer"; }
     if (live && clicked(hit.x, hit.y, hit.w, hit.h)) {
       if (crazyGames) window.open(`${site.base}${page}?from=crazygames`, "_blank", "noopener");
-      else location.href = `${site.base}${page}`;
+      else { leaving(page); location.href = `${site.base}${page}`; }
     }
     x += w + (small() ? size * 1.4 : 22);
   }
