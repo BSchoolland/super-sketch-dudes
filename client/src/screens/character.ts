@@ -71,6 +71,12 @@ export function drawCharacterArt(ctx: CanvasRenderingContext2D, ch: ArtSource | 
   }
 }
 
+/** When a character was made, in the player's own time: "December 12, 2026 at 8:03 PM". */
+export function madeAt(at: number): string {
+  const d = new Date(at);
+  return `${d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
 /** When the forge opens again, in the player's own time: "Friday at 11 AM". */
 export function forgeOpens(at: number): string {
   const d = new Date(at);

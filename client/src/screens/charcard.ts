@@ -10,6 +10,7 @@ import { wrapped } from "./text";
 import { MoveDemo } from "./movedemo";
 import { demoMoves, type DemoMove } from "./demorun";
 import { roster } from "../../../shared/fighters/index";
+import { madeAt } from "./character";
 
 export const DEMO = { x: 90, y: 100, w: 1060 };
 export const COL_X = 1210, COL_W = 620, ROW_H = 56, ROW_GAP = 10;
@@ -28,13 +29,13 @@ export function moveRows(e: Pick<LibraryEntry, "id">, top: number): MoveRow[] {
   return demoMoves(def).map((move, i) => ({ i, head: move.name, move, x: COL_X, y: top + i * (ROW_H + ROW_GAP), w: COL_W, h: ROW_H }));
 }
 
-export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl">;
+export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl" | "createdAt">;
 /** Who made someone else's character, and how many online matches it has been in. */
 export interface Credit { creator: Pick<Player, "name">; plays: number }
 
 /**
  * A ready library character big: a live preview of it (against the practice dummy) on the left,
- * name, tagline and its moves on the right. Hover or focus a move and the preview does it; otherwise
+ * name, when it was made, tagline and its moves on the right. Hover or focus a move and the preview does it; otherwise
  * it cycles through them all.
  */
 export class CharacterDetail {
@@ -89,6 +90,8 @@ export class CharacterDetail {
       label(ctx, `${plays} online ${plays === 1 ? "game" : "games"}`, COL_X + COL_W, cy + 10, size, PENCIL, "right", 800, 250);
       ty += 64;
     }
+    label(ctx, `made ${madeAt(e.createdAt)}`, COL_X, ty, grow(26, 12), PENCIL, "left", 800, COL_W);
+    ty += 50;
     if (e.tagline) ty += wrapped(ctx, e.tagline, COL_X, ty, COL_W, grow(30, 12), INK, 3, "left") + 24;
     this.movesTop = ty;
     const head = grow(24, 12), note = grow(22, 10);
