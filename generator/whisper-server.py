@@ -41,4 +41,7 @@ while True:
             out = {"error": f"{type(e).__name__}: {e}"}
             print("error:", out["error"], flush=True)
         last = time.time()
-        conn.sendall(json.dumps(out).encode() + b"\n")
+        try:
+            conn.sendall(json.dumps(out).encode() + b"\n")
+        except (BrokenPipeError, ConnectionResetError):
+            print("client hung up before its answer (its command was cut short)", flush=True)
