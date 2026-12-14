@@ -4,10 +4,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { registerFighter } from "../shared/fighters/index";
-import { studyFighter, STUDY_VERSION } from "../shared/cpu-study";
 import { buildGenerated, SOUND_EVENTS, type GeneratedBundle, type SoundCue } from "../shared/gen/load";
 import { playChanges } from "../shared/gen/same-play";
-import { SPECIALS } from "../shared/cpu-study";
+import { SPECIALS, studyFighter } from "../shared/cpu-study";
 import type { FighterDef } from "../shared/types";
 import { sameGame } from "./same-game";
 import { look, soundProblems } from "./sound";
@@ -62,9 +61,11 @@ export async function polishGate(w: PolishWork, opts: { requireTaunt: boolean })
     const studied = await buildGenerated({ ...bundle, cpu: undefined });
     registerFighter(studied);
     const study = JSON.stringify(studyFighter(studied));
-    let was = w.base.cpu?.version === STUDY_VERSION ? JSON.stringify(w.base.cpu) : null;
-    if (was === null) { const d = await buildGenerated({ ...w.base, cpu: undefined }); registerFighter(d); was = JSON.stringify(studyFighter(d)); notes.push("the live CPU study is an old version: compared with a fresh study of the live fighter"); }
-    if (study !== was) problems.push("gameplay: the CPU's study of it changed");
+    // against a fresh study of the live fighter, not the one stored with it: the sim moves on, so a stored study can be stale
+    const live = await buildGenerated({ ...w.base, cpu: undefined });
+    registerFighter(live);
+    if (study !== JSON.stringify(studyFighter(live))) problems.push("gameplay: the CPU's study of it changed");
+    if (JSON.stringify(w.base.cpu) !== study) notes.push("the live fighter's stored CPU study is stale (today's sim studies it differently); the pass compared fresh studies and keeps the stored one");
   }
 
   for (const [slot, d] of Object.entries(sounds)) {
