@@ -39,6 +39,7 @@ export function stepRules(state: State, stage: Stage): void {
 function ko(state: State, f: Fighter, side: "left" | "right" | "top" | "bottom"): void {
   f.stocks--;
   f.falls++;
+  if (f.stocks <= 0) f.outFrame = state.frame;
   const by = f.lastHitBy >= 0 && state.frame - f.lastHitFrame < 600 ? f.lastHitBy : -1;
   if (by >= 0) state.fighters[by].kos++;
   if (f.grabbing >= 0) { const v = state.fighters[f.grabbing]; if (v) { v.grabbedBy = -1; setAction(v, v.grounded ? "idle" : "air"); } f.grabbing = -1; }

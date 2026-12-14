@@ -419,6 +419,8 @@ export interface Fighter {
   kos: number;
   falls: number;
   dealt: number;
+  /** The frame it lost its last stock; -1 while it has one. */
+  outFrame: number;
   /** Frames since the last input edge, for the renderer's idle timers. */
   idleFrames: number;
   /** Buffered button presses and their age in frames. */
