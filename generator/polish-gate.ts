@@ -16,29 +16,36 @@ import type { CellsMeta } from "./tools/gate";
 /** What the agent says about each sound in sfx/sounds.json: when it plays, how loud, and (for the record) what it is and where it came from. */
 export interface SoundDecl { on: SoundCue["on"]; gain: number; what?: string; from?: string }
 
-export interface PolishWork { base: GeneratedBundle; js: string; cells: string; sfx: string }
+export interface PolishWork { base: GeneratedBundle; js: string; cells: string; sfx: string; /** win.json: { "cell" } the win celebration strikes. */ win: string }
 export interface GateResult { problems: string[]; notes: string[]; bundle: GeneratedBundle; sounds: Record<string, SoundDecl>; tauntCells: string[] }
 
 /** The files of a second pass in a work folder, as the agent leaves them. */
 export const workOf = (work: string, fighterId: string, base: GeneratedBundle): PolishWork =>
-  ({ base, js: path.join(work, `${fighterId}.fighter.js`), cells: path.join(work, "cells"), sfx: path.join(work, "sfx") });
+  ({ base, js: path.join(work, `${fighterId}.fighter.js`), cells: path.join(work, "cells"), sfx: path.join(work, "sfx"), win: path.join(work, "win.json") });
 
 /** `requireTaunt`: a pass without a taunt fails (polish-deploy, unless the agent says why it can't have one). */
 export async function polishGate(w: PolishWork, opts: { requireTaunt: boolean }): Promise<GateResult> {
   const problems: string[] = [], notes: string[] = [];
   const meta = JSON.parse(fs.readFileSync(path.join(w.cells, "cells.json"), "utf8")) as CellsMeta;
-  const tauntCells = Object.keys(meta.cells).filter((c) => /^taunt(-[\w-]+)?$/.test(c));
+  const tauntCells = Object.keys(meta.cells).filter((c) => /^(taunt(-[\w-]+)?|win)$/.test(c));
   for (const c of [...Object.keys(w.base.sprite.cells), ...tauntCells]) if (!fs.existsSync(path.join(w.cells, `${c}.png`))) problems.push(`cells/${c}.png is missing`);
   const declFile = path.join(w.sfx, "sounds.json");
   let sounds: Record<string, SoundDecl> = {};
   if (fs.existsSync(declFile)) {
     try { sounds = JSON.parse(fs.readFileSync(declFile, "utf8")); } catch (e) { problems.push(`sfx/sounds.json isn't JSON: ${(e as Error).message}`); }
   } else problems.push("sfx/sounds.json is missing: it declares each sound's slot, on and gain");
+  let win: string | undefined;
+  if (!fs.existsSync(w.win)) problems.push('win.json is missing: { "cell": "<the cell the win celebration strikes>" }');
+  else {
+    try { win = (JSON.parse(fs.readFileSync(w.win, "utf8")) as { cell?: string }).cell; } catch (e) { problems.push(`win.json isn't JSON: ${(e as Error).message}`); }
+    if (win !== undefined && !(win in w.base.sprite.cells) && !tauntCells.includes(win)) problems.push(`win.json: ${win} isn't one of its cells (${[...Object.keys(w.base.sprite.cells), ...tauntCells].join(", ")})`);
+  }
   const bundle: GeneratedBundle = {
     ...w.base,
     source: fs.readFileSync(w.js, "utf8"),
     sprite: { ...w.base.sprite, cells: { ...w.base.sprite.cells, ...Object.fromEntries(tauntCells.map((c) => [c, `/gen/x/${c}.png`])) } },
     sounds: Object.fromEntries(Object.entries(sounds).map(([slot, d]) => [slot, { url: `/gen/x/sfx/${slot}.mp3`, on: d?.on, gain: d?.gain } as SoundCue])),
+    ...(win ? { win } : {}),
   };
   let before: FighterDef, after: FighterDef;
   try { before = await buildGenerated(w.base); } catch (e) { throw new Error(`the live fighter itself doesn't build: ${(e as Error).message}`); }

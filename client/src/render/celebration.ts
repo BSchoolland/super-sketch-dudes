@@ -37,7 +37,7 @@ const CX = 705, CY = 630, FLOOR = 922, RING_R = 393;
 const FIT_H = 560, FIT_W = 520;
 
 /** `scale`: cell pixels to view pixels, once its idle drawing has loaded. */
-interface Drawn { def: FighterDef; idle: CellImages; taunt: CellImages | null; scale: number | null }
+interface Drawn { def: FighterDef; idle: CellImages; pose: CellImages | null; scale: number | null }
 
 function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -45,7 +45,7 @@ function reducedMotion(): boolean {
 
 /**
  * The win celebration: the fighter's idle drawing drops in over boiling speed lines, a marker ring in its colour
- * scribbles in behind it, it snaps into its taunt drawing (or hops, with none), its name writes itself in and WINS!
+ * scribbles in behind it, it snaps into its win pose (its taunt's drawing without one; a hop with neither), its name writes itself in and WINS!
  * stamps down. Drawn in the 1920x1080 view's coordinates, into any box. Purely a picture: it reads nothing of a match.
  */
 export class Celebration {
@@ -63,7 +63,9 @@ export class Celebration {
     this.drawn = spec.fighters.map((def) => {
       const cells = def.sprite.cells as Record<string, string>;
       const idle = cellImages(cells[cellForAnim(def, "idle")] ?? cells.idle);
-      return { def, idle, taunt: def.moves.taunt && cells.taunt ? cellImages(cells.taunt) : null, scale: null };
+      // the pose its second pass chose for winning, or its taunt's
+      const pose = def.winCell && cells[def.winCell] ? cells[def.winCell] : def.moves.taunt && cells.taunt ? cells.taunt : null;
+      return { def, idle, pose: pose ? cellImages(pose) : null, scale: null };
     });
     this.ring = spec.ring;
     const win = spec.voice?.sounds?.win;
@@ -163,13 +165,13 @@ export class Celebration {
     return this.ring;
   }
 
-  /** Cell pixels to view pixels: the drawing fits its box, the idle and the taunt at one scale so it keeps its size. */
+  /** Cell pixels to view pixels: the drawing fits its box, the idle and the pose at one scale so it keeps its size. */
   private cellScale(d: Drawn): number | null {
     if (d.scale !== null) return d.scale;
     if (!d.idle.bounds) return null;
     const fit = this.fit();
     let s = Infinity;
-    for (const e of [d.idle, d.taunt]) {
+    for (const e of [d.idle, d.pose]) {
       const b = e?.bounds;
       if (b) s = Math.min(s, (FIT_H * fit) / (b[3] - b[1]), (FIT_W * fit) / (b[2] - b[0]));
     }
@@ -235,7 +237,7 @@ export class Celebration {
     }
   }
 
-  /** Each drops in, squashes on landing, then strikes its taunt drawing with a tilt bounce (or hops, without one). */
+  /** Each drops in, squashes on landing, then strikes its win pose with a tilt bounce (or hops, without one). */
   private fighters(ctx: CanvasRenderingContext2D, t0: number): void {
     this.drawn.forEach((d, i) => {
       const s = this.cellScale(d);
@@ -248,19 +250,19 @@ export class Celebration {
       let y = this.calm ? 0 : -(1 - drop) * 1050, sx = 1, sy = 1, rot = 0;
       const land = t - BEAT.land;
       if (!this.calm && land > 0 && land < 0.35) { const q = Math.sin((land / 0.35) * Math.PI) * Math.exp(-land * 6); sx = 1 + q * 0.35; sy = 1 - q * 0.3; }
-      const taunt = d.taunt?.src ? d.taunt : null;
+      const pose = d.pose?.src ? d.pose : null;
       const posed = t >= BEAT.pose;
       if (posed && !this.calm) {
         const p = t - BEAT.pose, b = back(p / 0.35);
         sx *= 0.85 + 0.15 * b; sy *= 0.85 + 0.15 * b;
         rot = Math.sin(p * 2.2) * 0.035 + (1 - b) * -0.25;
-        // no taunt drawing: a hop instead of the snap
-        if (!taunt && p < 0.45) y -= Math.sin((p / 0.45) * Math.PI) * 120;
+        // no pose to strike: a hop instead of the snap
+        if (!pose && p < 0.45) y -= Math.sin((p / 0.45) * Math.PI) * 120;
         y += Math.sin(p * 3.4) * 9;
       } else if (t > 0.7 && !this.calm) {
         const q = clamp((t - 0.7) / 0.35); sx *= 1 + q * 0.12; sy *= 1 - q * 0.12; // the wind-up crouch
       }
-      const e = posed && taunt ? taunt : d.idle;
+      const e = posed && pose ? pose : d.idle;
       if (!e.src || !e.bounds) return;
       const [x0, , x1, y1] = e.bounds;
       ctx.save();

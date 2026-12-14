@@ -42,6 +42,8 @@ export interface PolishPayload {
   source: string;
   cells: Record<string, string>;
   sounds: Record<string, { file: string; on: SoundCue["on"]; gain: number }>;
+  /** The cell the win celebration strikes. */
+  win?: string;
   report?: unknown;
 }
 
@@ -141,7 +143,7 @@ export async function polishCharacter(job: PolishJob, body: unknown): Promise<{ 
   if (!b.cells || typeof b.cells !== "object") throw new Error("cells required (the taunt's, by name)");
   if (!b.sounds || typeof b.sounds !== "object") throw new Error("sounds required");
   for (const [c, v] of Object.entries(b.cells)) {
-    if (!/^taunt(-[\w-]+)?$/.test(c)) throw new Error(`cell ${c}: the second pass only adds taunt cells`);
+    if (!/^(taunt(-[\w-]+)?|win)$/.test(c)) throw new Error(`cell ${c}: the second pass only adds taunt cells and a win cell`);
     if (typeof v !== "string" || !isPng(Buffer.from(v, "base64"))) throw new Error(`cell ${c} isn't a PNG`);
   }
   const sounds = Object.entries(b.sounds);
@@ -160,6 +162,7 @@ export async function polishCharacter(job: PolishJob, body: unknown): Promise<{ 
   const old = readBundle(job.fighterId, job.baseUrl);
   const hash = crypto.createHash("sha1").update(b.source).update(oldVer);
   for (const c of Object.keys(b.cells).sort()) hash.update(c).update(b.cells[c]);
+  if (b.win !== undefined) hash.update(`win:${b.win}`);
   for (const [slot, s] of sounds.sort(([x], [y]) => x.localeCompare(y))) hash.update(slot).update(`${s.on}:${s.gain}`).update(files[slot]);
   const ver = hash.digest("hex").slice(0, 8);
   const dir = path.join(genDir, job.fighterId, ver);
@@ -169,6 +172,7 @@ export async function polishCharacter(job: PolishJob, body: unknown): Promise<{ 
     ...old, source: b.source,
     sprite: { ...old.sprite, cells: Object.fromEntries(cellNames.map((c) => [c, `${base}/${c}.png`])) },
     sounds: Object.fromEntries(sounds.map(([slot, s]) => [slot, { url: `${base}/sfx/${slot}.mp3`, on: s.on, gain: s.gain }])),
+    ...(b.win !== undefined ? { win: b.win } : {}),
   };
   const after = await buildGenerated(bundle);
   const changes = playChanges(await buildGenerated(old), after);

@@ -267,6 +267,8 @@ export interface FighterDef {
   cpu?: CpuStudy;
   /** Its own sounds, from its bundle (GeneratedBundle.sounds): presentation only, the sim never reads them. */
   sounds?: Record<string, SoundCue>;
+  /** The cell its win celebration strikes (GeneratedBundle.win); the taunt's without one. Presentation only. */
+  winCell?: string;
 }
 
 /**
