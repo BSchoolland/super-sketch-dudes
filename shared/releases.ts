@@ -2,12 +2,15 @@
 export const FRESH = ["characters", "community", "bounties", "maps"] as const;
 export type Fresh = (typeof FRESH)[number];
 
+/** A paragraph of a release's card, or a headed one. */
+export type Note = string | { head: string; text: string };
+
 /** A version that shows returning players a card the first time they play it. */
 export interface Release {
   version: string;
   title: string;
   /** Ben's note, one paragraph per entry; {made} becomes how many characters players have made. */
-  note: string[];
+  note: Note[];
   fresh: Fresh[];
   /** A picture for the card's art band, under client/public; without one, the most played community fighters hop there. */
   image?: string;
@@ -28,12 +31,11 @@ export const RELEASES: Release[] = [
   },
   {
     version: "0.3.0",
-    title: "SUPER SKETCH UPDATE",
+    title: "HUGE UPDATE!",
     note: [
-      "Hey Dudes!",
-      "This is the biggest update to the game so far! New characters now come with their own sound effects and a taunt. Press T (or Back on a controller) in a battle to show off.",
-      "You can draw your own maps now too, and when you battle with friends, everyone's maps are in the stage picker.",
-      "Bounties give out new characters and maps every day for playing the game. Maps only come from bounties, so get battling!",
+      { head: "Draw your own maps", text: "You can now draw your own maps and get them added to the game, just like characters. Map generations are rare, so use them wisely! I'm really excited about this one." },
+      { head: "Bounties", text: "I've also reworked how character limits work: rather than having exactly 10 a day, you now earn drawings by completing quests, and you can save up to 15. You should still get roughly the same number of characters per day as before." },
+      { head: "Meme sound effects", text: "All new characters now come with their very own sound effects. You can ask for specific things or the game will come up with sounds for you. I made it a little unhinged, so if you don't want to get spammed with meme sounds you can turn this off in settings." },
     ],
     fresh: ["bounties", "maps"],
     image: "news/0.3.0.jpg",

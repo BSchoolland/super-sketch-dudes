@@ -7,7 +7,7 @@ import { library } from "../account";
 import { fighterLoad } from "../gen";
 import { roster } from "../../../shared/fighters/index";
 import { FEATURED, type FeaturedCharacter } from "../../../shared/account";
-import type { Release } from "../../../shared/releases";
+import type { Note, Release } from "../../../shared/releases";
 import { drawImageIn, image } from "./images";
 import { site } from "../base";
 import { drawFighterHop } from "./portrait";
@@ -19,7 +19,7 @@ import { card, grow, hover, label, small, title, INK } from "./ui";
  * is drawn ART big, overlapping its neighbours' empty margins.
  */
 function cardLayout(): { W: number; H: number; X: number; Y: number; SLOT: number; FLOOR: number; GO: { w: number; h: number; x: number; y: number } } {
-  const W = small() ? 1600 : 1200, H = small() ? 1020 : 880, X = (VIEW_W - W) / 2, Y = (VIEW_H - H) / 2;
+  const W = small() ? 1600 : 1240, H = small() ? 1060 : 1040, X = (VIEW_W - W) / 2, Y = (VIEW_H - H) / 2;
   const go = small() ? { w: 400, h: 120 } : { w: 340, h: 96 };
   return { W, H, X, Y, SLOT: (W - 80) / FEATURED, FLOOR: Y + 340, GO: { ...go, x: VIEW_W / 2 - go.w / 2, y: Y + H - go.h - 34 } };
 }
@@ -85,13 +85,23 @@ export class UpdateCard {
     }
 
     let y = r.image ? FLOOR + 115 : Y + 410;
-    for (const p of r.note) y += wrapped(ctx, p.replace("{made}", this.made === null ? "…" : String(this.made)), VIEW_W / 2, y, W - 200, grow(28, 11), INK, 4, "center", 600) + 12;
+    for (const p of r.note) y += this.paragraph(ctx, p, y, W - 200);
 
     const over = hover(GO.x, GO.y, GO.w, GO.h);
     if (over) document.body.style.cursor = "pointer";
     card(ctx, GO.x, GO.y, GO.w, GO.h, INK, true);
     const go = grow(46, 17);
     title(ctx, "LET'S GO!", VIEW_W / 2, GO.y + GO.h / 2 + 16 + (go - 46) * 0.36, go, INK);
+  }
+
+  /** Draws a note's paragraph from `y` down, a heading over a headed one; returns the height it took. */
+  private paragraph(ctx: CanvasRenderingContext2D, p: Note, y: number, w: number): number {
+    const made = (text: string) => text.replace("{made}", this.made === null ? "…" : String(this.made));
+    const size = grow(28, 11);
+    if (typeof p === "string") return wrapped(ctx, made(p), VIEW_W / 2, y, w, size, INK, 4, "center", 600) + 12;
+    const head = grow(34, 13);
+    title(ctx, p.head.toUpperCase(), VIEW_W / 2, y, head, INK);
+    return head * 0.9 + wrapped(ctx, made(p.text), VIEW_W / 2, y + head * 0.9, w, size, INK, 5, "center", 600) + 18;
   }
 }
 
