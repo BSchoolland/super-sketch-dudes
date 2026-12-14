@@ -29,7 +29,7 @@ const VALUE_X = WIDE.x + WIDE.w - 150;
 /** CHANGE NAME and SIGN OUT, side by side under who is signed in. */
 const accountLayout = (rows: number): { w: number; h: number; y: number; gap: number; size: number } => {
   // under the rows and the focused row's note
-  const y = rowLayout().top + rows * rowLayout().gap + 80;
+  const y = rowLayout().top + rows * rowLayout().gap + 120;
   return small() ? { w: 340, h: 110, y, gap: 40, size: 38 } : { w: 340, h: 80, y, gap: 40, size: 32 };
 };
 
