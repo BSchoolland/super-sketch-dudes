@@ -4,6 +4,7 @@ import type { DrawPad } from "./pad";
 import type { Screen } from "./ui";
 import type { DeviceId } from "../input/devices";
 import type { MapSource } from "../mapgen/api";
+import type { PresetMap } from "./online";
 
 export interface CharacterHint { name: string; description: string }
 
@@ -29,7 +30,7 @@ export interface Nav {
   /** BATTLE: quick match, a lobby, or bots; `fighter` starts out picked there (a character's FIGHT button). */
   battle(fighter?: FighterChoice): Screen;
   /** VS BOTS straight away, `fighter` picked if given; leaving goes to BATTLE. */
-  bots(fighter?: FighterChoice): Screen;
+  bots(fighter?: FighterChoice, map?: PresetMap): Screen;
   /** PRACTICE: Proving Ground against the practice dummy, which never fights back. `back`: where leaving it goes. */
   practice(fighter: Pick<FighterChoice, "id" | "bundleUrl">, device: DeviceId, back: () => Screen): Screen;
   /** MAPS: the maps the player drew, and how each is coming along. */
@@ -38,6 +39,4 @@ export interface Nav {
   mapMaking(id: string): Screen;
   /** DRAW A MAP: the map pad, empty or starting from a copy of a map (`from`). */
   mapDraw(from?: MapSource): Screen;
-  /** A match on a map the player drew (already loaded as stage `stageId`): their newest fighter against a CPU. */
-  playMap(stageId: string, device: DeviceId, back: () => Screen): Screen;
 }

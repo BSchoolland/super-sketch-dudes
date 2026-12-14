@@ -54,7 +54,12 @@ interface OnlineContext {
   room: RoomState | null;
   /** VS BOTS or SAME KEYBOARD: the room's code isn't shown, and it starts with a bot, or a friend on keyboard 2, in it. */
   hidden?: "bots" | "local";
+  /** VS BOTS from a map's PLAY: FIGHT! starts on it, no stage screen. */
+  map?: PresetMap;
 }
+
+/** A map picked before the room: its stage id, name and bundle. */
+export interface PresetMap { id: string; name: string; bundleUrl: string }
 
 /** The links a swap handed over, if this bundle speaks their version; else fresh ones (the old ones close). */
 function adoptMesh(h: Handoff, context: OnlineContext): PeerMesh | null {
@@ -142,7 +147,7 @@ export class OnlineScreen implements Screen {
   }
 
   /** `fighter` is the one to bring into the room; a room that's resumed keeps whatever was picked there. */
-  constructor(private onExit: () => Screen, entry: OnlineEntry | null, fighter: FighterChoice | null, context?: OnlineContext) {
+  constructor(private onExit: () => Screen, entry: OnlineEntry | null, fighter: FighterChoice | null, context?: OnlineContext, map?: PresetMap) {
     this.bring = fighter;
     this.select = new CharacterSelect(() => this.selectRoom(), {
       pick: (seat, choice) => (seat.bot ? this.pickBot(seat.bot.index, choice) : this.pick(choice)),
@@ -156,7 +161,7 @@ export class OnlineScreen implements Screen {
     });
     if (context) this.context = context;
     else {
-      this.context = { transport: new WebSocketTransport(), mesh: null, id: 0, room: null };
+      this.context = { transport: new WebSocketTransport(), mesh: null, id: 0, room: null, ...(map ? { map } : {}) };
       this.context.mesh = roomMesh(this.context.transport, () => this.context.id);
     }
     if (this.context.room) this.phase = "lobby";
@@ -500,6 +505,8 @@ export class OnlineScreen implements Screen {
   fight(): void {
     const room = this.context.room;
     if (!room || this.phase !== "lobby" || this.picker || !this.canFight()) return;
+    const map = this.context.map;
+    if (room.host === this.context.id && map) { this.startMatch({ stage: map.id, stocks: settings.stocks, time: settings.time * 60 * 60, mapBundle: map.bundleUrl }); return; }
     if (room.host === this.context.id) { this.openStagePick(); return; }
     this.context.transport.sendLobby({ t: "fight" });
     sfx.menuConfirm();
@@ -706,7 +713,7 @@ export class OnlineScreen implements Screen {
       return;
     }
     const [head, aside] = this.context.hidden
-      ? [this.context.hidden === "local" ? "SAME KEYBOARD" : "VS BOTS", this.notice]
+      ? [this.context.hidden === "local" ? "SAME KEYBOARD" : "VS BOTS", this.context.map ? `on ${this.context.map.name}` : this.notice]
       : room.call ? ["THIS CALL", `room ${room.code}`] : [`ROOM ${room.code}`, room.public ? "public" : "private"];
     title(ctx, head, VIEW_W / 2, TITLE_Y, TITLE_SIZE);
     if (aside) {

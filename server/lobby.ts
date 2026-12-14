@@ -643,6 +643,7 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           const block = msg.pick === null ? null : fightBlock(room);
           if (block) { pushCapped(room.event.business, "fightRefused", { id: c.id, block, at: since(room.event) }); break; }
           const pick = msg.pick === null ? null : stagePick(msg.pick);
+          if (msg.pick !== null && !pick) { send(c, { t: "error", error: "invalid stage pick" }); break; }
           // a map that left with its maker (or was deleted or held) as the host picked it: their picker moves off it
           if (pick?.mapBundle && !offered(room, pick.stage, pick.mapBundle)) break;
           room.picking = pick;

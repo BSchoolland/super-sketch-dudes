@@ -194,18 +194,12 @@ export class MapsScreen implements Screen {
     return null;
   }
 
-  /** Loads the map and starts a match on it straight away: the player's newest fighter against a CPU. */
+  /** VS BOTS with this map picked: FIGHT! starts on it. */
   private play(sel: Shown): void {
-    this.busy = true;
-    loadMapBundle(sel.bundleUrl!, sel.id).then(
-      () => { this.busy = false; sfx.menuConfirm(); this.next = this.nav.playMap(sel.id, this.device, () => this.nav.maps()); },
-      (error: unknown) => {
-        this.busy = false;
-        console.error(`map ${sel.id} failed to load`, error);
-        this.problem = "That map didn't load. Try again in a moment.";
-      },
-    );
+    sfx.menuConfirm();
+    this.next = this.nav.bots(undefined, { id: sel.id, name: sel.name, bundleUrl: sel.bundleUrl! });
   }
+
 
   /** Opens the pad on a copy of the map: what it was drawn and written with. */
   private copy(id: string): void {

@@ -160,6 +160,8 @@ describe("map generator", () => {
     expect(thumb.headers.get("content-type")).toBe("image/webp");
     expect(isMadeMapBundlePath(ready.bundleUrl, id)).toBe(true);
     expect(isMadeMapBundlePath(ready.bundleUrl, "fmap-0000000000")).toBe(false);
+    // under a site's base path, as staging serves it
+    expect(isMadeMapBundlePath(`/super-sketch-staging${ready.bundleUrl}`, id)).toBe(true);
     expect(isMadeMapBundlePath("/map-gen/../secrets/bundle.json", id)).toBe(false);
 
     // the token's holder can replace a finished map's files: a new version, the old one gone

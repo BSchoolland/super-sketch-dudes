@@ -1,7 +1,6 @@
 // DEFAULT, drawn live from the maker's strokes (art/strokes.json: the island in "rest", the three platforms, the five
 // grass tufts), straightened where they had to be floors. Nothing here changes play; it just keeps the island
-// breathing: the tufts sway in a breeze and bend away from whoever walks through them, a butterfly sits on one and
-// flutters up when someone comes close, and now and then flits to another. Behind it, a sky made from the drawing.
+// breathing: the tufts sway in a breeze and bend away from whoever walks through them. Behind it, a sky made from the drawing.
 //
 // Render only: everything is a function of the frame and where the fighters are.
 export default function make(kit) {
@@ -30,47 +29,6 @@ export default function make(kit) {
     const k = Math.min(1, -y / t.h), a = (lean * k * Math.PI) / 180;
     return [t.x + (x - t.x) * Math.cos(a) - y * Math.sin(a), (x - t.x) * Math.sin(a) + y * Math.cos(a)];
   };
-
-  // The butterfly: rests on one tuft a while (ORDER, HOLD frames), then flies to the next over FLY frames.
-  const ORDER = [2, 4, 1, 3, 0], HOLD = 900, FLY = 200;
-  function butterfly(ctx, state, now, tick, leans) {
-    const cycle = Math.floor(now / (HOLD + FLY)), t = now % (HOLD + FLY);
-    const from = TUFTS[ORDER[cycle % 5]], to = TUFTS[ORDER[(cycle + 1) % 5]];
-    const perch = (tf, k) => bend(tf, leans[TUFTS.indexOf(tf)])([tf.x + 4, -tf.h - 4 + k]);
-    let [x, y] = perch(from, 0), flying = 0;
-    if (t >= HOLD) {
-      const k = (t - HOLD) / FLY, e = k * k * (3 - 2 * k), [bx, by] = perch(to, 0);
-      x = x + (bx - x) * e + Math.sin(k * 19) * 22;
-      y = y + (by - y) * e - Math.sin(k * Math.PI) * 170 + Math.sin(k * 31) * 12;
-      flying = 1;
-    }
-    // shy: lifts off its perch while anyone is close, settles when they go
-    let shy = 0;
-    for (const f of state.fighters) {
-      if (!live(f)) continue;
-      const d = Math.hypot(f.x - x, f.y - 60 - y);
-      shy = Math.max(shy, 1 - Math.min(1, Math.max(0, d - 60) / 160));
-    }
-    const up = Math.max(flying, shy);
-    y -= shy * 110 * (1 - flying) + Math.sin(now * 0.21) * 8 * up;
-    x += Math.sin(now * 0.13) * 14 * shy * (1 - flying);
-    const flap = up ? Math.abs(Math.sin(now * 0.75)) : 0.25 + Math.sin(now * 0.04) * 0.15;
-    const dir = flying && to.x < from.x ? -1 : 1;
-    ctx.save();
-    ctx.translate(x, y); ctx.scale(dir * 1.7, 1.7);
-    for (const s of [-1, 1]) {
-      const w = 15 * (0.35 + 0.65 * (1 - flap));
-      const wing = (ox, oy, r) => [[0, 0], [ox * s * w / 15, -oy], [(ox + r) * s * w / 15, -oy + r * 0.6], [0, 2]];
-      ctx.beginPath(); wing(10, 14, 6).forEach(([a, b], i) => (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b))); ctx.closePath();
-      ctx.fillStyle = "#f6c64a"; ctx.fill();
-      marker(ctx, wing(10, 14, 6), 2.5, "orange", 700 + s, tick);
-      marker(ctx, [[0, 2], [s * w * 0.6, 10], [0, 6]], 2.5, "orange", 710 + s, tick);
-    }
-    marker(ctx, [[0, -6], [0, 6]], 3.5, "black", 720, tick);
-    marker(ctx, [[0, -6], [-3, -13]], 1.5, "black", 721, tick);
-    marker(ctx, [[0, -6], [3, -13]], 1.5, "black", 722, tick);
-    ctx.restore();
-  }
 
   // Two clouds of its own drifting across, slower than the fighters' world, in front of the sky's.
   function clouds(ctx, cam, now) {
@@ -116,7 +74,6 @@ export default function make(kit) {
 
       const leans = TUFTS.map((t, k) => tuftLean(state, t, k, now));
       TUFTS.forEach((t, k) => piece(ctx, t.v, bend(t, leans[k]), tick, 30 + k));
-      butterfly(ctx, state, now, tick, leans);
     },
   };
 }
