@@ -8,6 +8,7 @@ import { AgentLimit } from "./limit";
 import { GenerationError } from "./character";
 import { LIMIT_BACKOFF_MS, type ClaimPause } from "./claim-pause";
 import { fetchLive, runPolish, type PolishJobSpec } from "./polish";
+import { draining, drainCounts } from "./drain";
 
 export interface PolishWorkerIO {
   site: string;
@@ -64,8 +65,9 @@ async function handle(io: PolishWorkerIO, job: PolishJobSpec): Promise<void> {
 /** The second-pass loop: its own slots, paused with the character loop, and still while the worker waits to update. */
 export async function pollPolish(io: PolishWorkerIO): Promise<void> {
   let running = 0;
+  drainCounts(() => running);
   for (;;) {
-    if (running >= POLISH_CONCURRENCY || !io.pause.open(Date.now()) || fs.existsSync(UPDATE_WAITING)) { await sleep(1000); continue; }
+    if (draining || running >= POLISH_CONCURRENCY || !io.pause.open(Date.now()) || fs.existsSync(UPDATE_WAITING)) { await sleep(1000); continue; }
     let job: PolishJobSpec | null = null;
     try {
       const res = await io.api("/polish/next", undefined, false);

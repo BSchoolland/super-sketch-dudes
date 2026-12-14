@@ -10,6 +10,7 @@ import { pollMaps } from "./map-worker";
 import { pollPolish } from "./polish-worker";
 import { abandonCharacter, prepareCharacter, runCharacter, stopSheet, type JobSpec, type PreparedCharacter } from "./character";
 import { ClaimPause, endUnmade } from "./claim-pause";
+import { draining, drainCounts } from "./drain";
 import { moderate, moderateName, ModerationUnavailable } from "./moderate";
 import { alertFlagged, alertFlaggedName, alertUnavailable, checkAlertConfig, queueReview, tellBen, type Submission } from "./mod-alerts";
 
@@ -144,8 +145,9 @@ async function judgeName(n: NameClaim): Promise<void> {
 /** Names never wait behind character jobs: their own loop, judges and slots. */
 async function pollNames(): Promise<void> {
   let judging = 0;
+  drainCounts(() => judging);
   for (;;) {
-    if (judging >= NAME_CONCURRENCY || Date.now() < namesDownUntil) { await sleep(500); continue; }
+    if (draining || judging >= NAME_CONCURRENCY || Date.now() < namesDownUntil) { await sleep(500); continue; }
     let n: NameClaim | null = null;
     try {
       const res = await api("/names/next", undefined, false);
@@ -164,13 +166,14 @@ async function pollNames(): Promise<void> {
 }
 
 let running = 0;
+drainCounts(() => running);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 log("characters", `polling ${SITE} with ${CONCURRENCY} slots, and for names, maps and second passes`);
 void pollNames();
 void pollMaps({ api, post, log, runs: RUNS, pause });
 void pollPolish({ site: SITE, api, post, log, runs: RUNS, pause });
 for (;;) {
-  if (running >= CONCURRENCY || !pause.open(Date.now())) { await sleep(500); continue; }
+  if (draining || running >= CONCURRENCY || !pause.open(Date.now())) { await sleep(500); continue; }
   let job: Claimed | null = null;
   try {
     const res = await api("/jobs/next", undefined, false);
