@@ -281,6 +281,34 @@ describe("map generator", () => {
     expect(roomMaps(["dev-comm-bob"])).toEqual([]);
   });
 
+  it("SHARE WITH EVERYONE unticked keeps a map to its maker; FAVORITE puts one first in its player's rooms", async () => {
+    const s = await site({ devLogin: true });
+    const cy = await s.signIn("Priv Cy"), dee = await s.signIn("Priv Dee");
+    const first = await s.ready(cy, "FIRST"), second = await s.ready(cy, "SECOND");
+    await s.call("POST", `/maps/saved/${first}`, undefined, dee);
+    const listed = async () => ((await (await s.call("GET", "/maps/community?sort=newest", undefined, dee)).json()).maps as { id: string }[]).map((m) => m.id).filter((id) => id === first || id === second);
+    expect(await listed()).toEqual([second, first]);
+    expect((await s.call("POST", `/maps/${first}/public`, { public: false }, dee)).status).toBe(404);
+    expect((await (await s.call("POST", `/maps/${first}/public`, { public: false }, cy)).json())).toMatchObject({ public: false, shared: false });
+    expect(await listed()).toEqual([second]);
+    expect(roomMaps(["dev-priv-dee"])).toEqual([]);
+    expect((await s.call("GET", `/maps/community/${first}`, undefined, dee)).status).toBe(404);
+    expect((await s.call("GET", `/maps/${first}/source`, undefined, dee)).status).toBe(404);
+    // still its maker's, alone and with others
+    expect(roomMaps(["dev-priv-cy", "dev-priv-dee"]).map((m) => m.id)).toEqual([second]);
+    expect(roomMaps(["dev-priv-cy"]).map((m) => m.id)).toEqual([second, first]);
+    await s.call("POST", `/maps/${first}/public`, { public: true }, cy);
+    expect(await listed()).toEqual([second, first]);
+    // favorites: your own or saved ones only, first in your rooms
+    expect((await s.call("POST", `/maps/${second}/favorite`, { favorite: true }, dee)).status).toBe(404);
+    expect((await s.call("POST", `/maps/${first}/favorite`, { favorite: true }, cy)).status).toBe(200);
+    expect(roomMaps(["dev-priv-cy"]).map((m) => m.id)).toEqual([first, second]);
+    expect((await (await s.call("GET", "/maps/favorites", undefined, cy)).json()).favorites).toHaveProperty(first);
+    expect((await s.call("POST", `/maps/${first}/favorite`, { favorite: true }, dee)).status).toBe(200);
+    await s.call("POST", `/maps/${first}/favorite`, { favorite: false }, cy);
+    expect(roomMaps(["dev-priv-cy"]).map((m) => m.id)).toEqual([second, first]);
+  });
+
   it("claims maps only while the character generator isn't resting, and each claim spends MAP_CLAIM_COST of its week", async () => {
     const resting = { now: true };
     const s = await site({ devLogin: true, resting });

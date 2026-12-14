@@ -3,14 +3,14 @@ import { PENCIL } from "../render/paper";
 import type { DeviceId, MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { sfx } from "../audio/audio";
-import { communityMaps, communityMapsApi, mapJobsApi, myMadeMaps, refreshCommunityMaps, refreshMadeMaps, refreshSavedMaps, savedMaps, thumbOf, type CommunityMap, type MapEntry } from "../mapgen/api";
+import { communityMaps, communityMapsApi, mapFavorites, mapJobsApi, refreshMapFavorites, myMadeMaps, refreshCommunityMaps, refreshMadeMaps, refreshSavedMaps, savedMaps, thumbOf, type CommunityMap, type MapEntry } from "../mapgen/api";
 import { MAP_SORTS, type MapSort } from "../../../shared/map-community";
 import { SHARE_COPY } from "../../../shared/share";
 import { shareMap, sharing } from "../share";
 import { inkLine } from "../render/paper";
 import { backRect, bg, card, grow, label, small, title, type Screen, INK } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
-import { RED } from "./character";
+import { drawFavoriteStar, RED } from "./character";
 import { wrapped } from "./text";
 import type { Nav } from "./nav";
 import { ScrollView, type Rect } from "./scroll";
@@ -36,6 +36,8 @@ function readyIn(at: number): string {
   return min < 60 ? `about ${min} min` : `about ${Math.floor(min / 60)}h ${min % 60}m`;
 }
 
+/** A map's picture on its own page. */
+const DETAIL = { x: 100, y: 110, w: 1040, h: 1040 / 1.6 };
 const COLS = 4, W = 400, H = 340, GAP = 40, TOP = 140, BOTTOM = VIEW_H - 180;
 /** COMMUNITY's sorts, words on a row under the tabs at the right; its grid starts under them. */
 const SORTS_Y = 140, SORTS_H = 76, SORT_W = 220, COMMUNITY_TOP = 230;
@@ -118,13 +120,15 @@ export class MapsScreen implements Screen {
     }
   }
 
-  enter(): void { void refreshMadeMaps(); void refreshSavedMaps(); void refreshBounties(); void refreshCommunityMaps(); }
+  enter(): void { void refreshMadeMaps(); void refreshSavedMaps(); void refreshMapFavorites(); void refreshBounties(); void refreshCommunityMaps(); }
 
   private get scroll(): ScrollView { return this.scrolls[this.tab]; }
   private get maps(): MapEntry[] { return myMadeMaps.maps ?? []; }
   /** The grid's maps on the tab it's on. */
   private get shown(): Shown[] {
-    if (this.tab === "mine") return [...this.maps.map(shownMine), ...(savedMaps.maps ?? []).map(shownListed)];
+    // your favorites first, the latest starred first
+    const star = (s: Shown) => mapFavorites.at?.get(s.id) ?? 0;
+    if (this.tab === "mine") return [...this.maps.map(shownMine), ...(savedMaps.maps ?? []).map(shownListed)].sort((a, b) => star(b) - star(a));
     return (communityMaps.maps ?? []).map(shownListed);
   }
   private get selected(): Shown | null {
@@ -170,6 +174,13 @@ export class MapsScreen implements Screen {
     const w = Math.min(320, (VIEW_W - 80 - (b.length - 1) * gap) / b.length);
     let x = (VIEW_W - (b.length * w + (b.length - 1) * gap)) / 2;
     for (const btn of b) { btn.w = w; btn.x = x; x += w + gap; }
+    // under the picture, in MINE: your own made map's sharing, then FAVORITE (yours or saved)
+    if (this.tab === "mine" && (m?.status === "ready" || l)) {
+      const top = DETAIL.y + DETAIL.h + 24, th = small() ? 100 : 80, half = (DETAIL.w - 20) / 2, size = small() ? 36 : 32;
+      const own = m?.status === "ready";
+      if (own) b.push({ id: "public", x: DETAIL.x, y: top, w: half, h: th, text: "SHARE WITH EVERYONE", size, checked: m.public, disabled: this.busy });
+      b.push({ id: "favorite", x: own ? DETAIL.x + half + 20 : DETAIL.x, y: top, w: half, h: th, text: "FAVORITE", size, checked: mapFavorites.at?.has(s.id) ?? false, disabled: this.busy || !mapFavorites.at });
+    }
     return b;
   }
 
@@ -229,6 +240,8 @@ export class MapsScreen implements Screen {
     const id = sel.id;
     if (pressed === "play" && sel.bundleUrl) this.play(sel);
     if (pressed === "copy") this.copy(id);
+    if (pressed === "public" && sel.mine) this.flipPublic(sel.mine);
+    if (pressed === "favorite") this.flipFavorite(id);
     if (pressed === "share") this.share(sel);
     if (pressed === "save" && sel.listed) this.toggleSave(sel.listed);
     if (pressed === "best" && sel.listed) this.toggleBest(sel.listed);
@@ -296,6 +309,31 @@ export class MapsScreen implements Screen {
     );
   }
 
+  private flipPublic(m: MapEntry): void {
+    this.busy = true;
+    mapJobsApi.setPublic(m.id, !m.public).then(
+      async () => { await refreshMadeMaps(); this.busy = false; sfx.menuConfirm(); },
+      (error: unknown) => {
+        console.error(`sharing map ${m.id} failed`, error);
+        this.problem = error instanceof Error ? error.message : String(error);
+        this.busy = false;
+      },
+    );
+  }
+
+  private flipFavorite(id: string): void {
+    const on = !mapFavorites.at?.has(id);
+    this.busy = true;
+    communityMapsApi.favorite(id, on).then(
+      async () => { await refreshMapFavorites(); this.busy = false; sfx.menuConfirm(); },
+      (error: unknown) => {
+        console.error(`favorite map ${id} failed`, error);
+        this.problem = error instanceof Error ? error.message : String(error);
+        this.busy = false;
+      },
+    );
+  }
+
   /** Opens the pad on a copy of the map: what it was drawn and written with. */
   private copy(id: string): void {
     this.busy = true;
@@ -349,6 +387,7 @@ export class MapsScreen implements Screen {
       title(ctx, m.name, c.x + W / 2, y + th + 50, grow(28, 12), INK, "center", W - 30);
       const s = m.status;
       label(ctx, s.text, c.x + W / 2, y + th + 84, grow(22, 10), s.color, "center", 500, W - 30);
+      if (this.tab === "mine" && mapFavorites.at?.has(m.id)) drawFavoriteStar(ctx, c.x + W - 34, y + 36, 24);
     }));
     for (const b of buttons) {
       if (!MAP_SORTS.some((s) => s === b.id)) continue;
@@ -361,7 +400,7 @@ export class MapsScreen implements Screen {
   }
 
   private drawDetail(ctx: CanvasRenderingContext2D, m: Shown): void {
-    const x = 100, y = 110, w = 1040, h = w / 1.6;
+    const { x, y, w, h } = DETAIL;
     card(ctx, x - 6, y - 6, w + 12, h + 12, INK, false);
     if (m.img) contain(ctx, m.img, x, y, w, h);
     const rx = x + w + 60, rw = VIEW_W - rx - 80;

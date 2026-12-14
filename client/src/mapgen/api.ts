@@ -20,8 +20,10 @@ export interface MapEntry {
   readyAt: number | null;
   /** When the worker took it, while it's being made. */
   startedAt: number | null;
-  /** Made and offered to everyone (not held): in COMMUNITY, with a share link that opens. */
+  /** Made and offered to everyone (not held, not private): in COMMUNITY, with a share link that opens. */
   shared: boolean;
+  /** SHARE WITH EVERYONE, as the player left it. */
+  public: boolean;
 }
 
 /** Someone's map in COMMUNITY, or one the player saved (server/map-community.ts). */
@@ -56,9 +58,21 @@ export async function refreshSavedMaps(): Promise<void> {
   }
 }
 
+/** The player's starred maps (their own and saved ones), by id, with when; null until fetched. */
+export const mapFavorites: { at: Map<string, number> | null; error: string } = { at: null, error: "" };
+export async function refreshMapFavorites(): Promise<void> {
+  try {
+    mapFavorites.at = new Map(Object.entries((await api<{ favorites: Record<string, number> }>("/maps/favorites")).favorites)); mapFavorites.error = "";
+  } catch (error) {
+    console.error("map favorites fetch failed", error);
+    mapFavorites.error = error instanceof Error ? error.message : String(error);
+  }
+}
+
 export const communityMapsApi = {
   one: (id: string) => api<{ map: CommunityMap }>(`/maps/community/${encodeURIComponent(id)}`),
   save: (id: string, on: boolean) => api<{ saved: boolean }>(`/maps/saved/${encodeURIComponent(id)}`, { method: on ? "POST" : "DELETE", body: on ? "{}" : undefined }),
+  favorite: (id: string, favorite: boolean) => api<{ favorite: boolean }>(`/maps/${encodeURIComponent(id)}/favorite`, { method: "POST", body: JSON.stringify({ favorite }) }),
   best: (id: string, best: boolean) => api<{ best: boolean }>(`/maps/community/${encodeURIComponent(id)}/best`, { method: "POST", body: JSON.stringify({ best }) }),
 };
 
@@ -74,6 +88,7 @@ export const mapJobsApi = {
   retry: (id: string) => api<MapEntry>(`/maps/${id}/retry`, { method: "POST", body: "{}" }),
   remove: (id: string) => api<void>(`/maps/${id}`, { method: "DELETE" }),
   source: (id: string) => api<MapSource>(`/maps/${id}/source`),
+  setPublic: (id: string, on: boolean) => api<MapEntry>(`/maps/${id}/public`, { method: "POST", body: JSON.stringify({ public: on }) }),
 };
 
 export async function refreshMadeMaps(): Promise<void> {
@@ -89,6 +104,7 @@ export async function refreshMadeMaps(): Promise<void> {
 export function forgetMadeMaps(): void {
   myMadeMaps.maps = null; myMadeMaps.error = "";
   savedMaps.maps = null; savedMaps.error = "";
+  mapFavorites.at = null; mapFavorites.error = "";
 }
 
 const pictures = new Map<string, HTMLImageElement | "loading" | "failed">();

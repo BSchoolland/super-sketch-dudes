@@ -16,12 +16,19 @@ const COMMUNITY_MAPS = 200;
 /** player id → map id → when they saved it */
 const saves = new Map<string, Map<string, number>>();
 let best: string[] = [];
-let savesFile = "", bestFile = "";
+/** player id → map id → when they starred it: their own made maps and the ones they saved */
+const favorites = new Map<string, Map<string, number>>();
+let savesFile = "", bestFile = "", favoritesFile = "";
 
 const persistSaves = (): void => {
   if (savesFile) fs.writeFileSync(savesFile, JSON.stringify(Object.fromEntries([...saves].map(([p, m]) => [p, Object.fromEntries(m)]))));
 };
 const persistBest = (): void => { if (bestFile) fs.writeFileSync(bestFile, JSON.stringify(best)); };
+const persistFavorites = (): void => {
+  if (favoritesFile) fs.writeFileSync(favoritesFile, JSON.stringify(Object.fromEntries([...favorites].map(([p, m]) => [p, Object.fromEntries(m)]))));
+};
+const starredFirst = (player: string) => (a: MapJob, b: MapJob): number =>
+  (favorites.get(player)?.get(b.id) ?? 0) - (favorites.get(player)?.get(a.id) ?? 0);
 
 const saveCount = (): Map<string, number> => {
   const n = new Map<string, number>();
@@ -37,8 +44,8 @@ export function savedMapsOf(player: string): MapJob[] {
 }
 
 /**
- * The maps a room offers: each member's made maps, newest first, then the ones they saved, member by member (a player in
- * the room twice counts once, a map twice is offered once). A held map is its maker's alone, so it's on offer only while
+ * The maps a room offers: each member's made maps, newest first, then the ones they saved, their favorites ahead of
+ * both, member by member (a player in the room twice counts once, a map twice is offered once). A held map is its maker's alone, so it's on offer only while
  * they're the room's one member.
  */
 export function roomMaps(members: readonly string[]): RoomMap[] {
@@ -46,7 +53,7 @@ export function roomMaps(members: readonly string[]): RoomMap[] {
   const offered = members.length === 1 ? made : offerable;
   const out: RoomMap[] = [], seen = new Set<string>();
   for (const owner of players) {
-    for (const job of [...mapJobsOf(owner).filter(offered), ...savedMapsOf(owner)]) {
+    for (const job of [...mapJobsOf(owner).filter(offered), ...savedMapsOf(owner)].sort(starredFirst(owner))) {
       if (seen.has(job.id)) continue;
       seen.add(job.id);
       out.push(roomMapOf(job));
@@ -76,11 +83,15 @@ function asCommunity(job: MapJob, caller: string, count: Map<string, number>): C
 export function attachMapCommunity(api: express.Router, opts: { dataDir: string }): void {
   savesFile = path.join(opts.dataDir, "map-saves.json");
   bestFile = path.join(opts.dataDir, "map-best.json");
-  saves.clear(); best = [];
+  favoritesFile = path.join(opts.dataDir, "map-favorites.json");
+  saves.clear(); best = []; favorites.clear();
   if (fs.existsSync(savesFile)) {
     for (const [p, m] of Object.entries(JSON.parse(fs.readFileSync(savesFile, "utf8")) as Record<string, Record<string, number>>)) saves.set(p, new Map(Object.entries(m)));
   }
   if (fs.existsSync(bestFile)) best = JSON.parse(fs.readFileSync(bestFile, "utf8")) as string[];
+  if (fs.existsSync(favoritesFile)) {
+    for (const [p, m] of Object.entries(JSON.parse(fs.readFileSync(favoritesFile, "utf8")) as Record<string, Record<string, number>>)) favorites.set(p, new Map(Object.entries(m)));
+  }
 
   const listed = (req: express.Request, res: express.Response): MapJob | null => {
     const job = mapJob(req.params.id);
@@ -125,6 +136,30 @@ export function attachMapCommunity(api: express.Router, opts: { dataDir: string 
       res.json({ saved: on });
     });
   }
+
+  // FAVORITE: the caller's starred maps, by id, with when
+  api.get("/maps/favorites", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    res.json({ favorites: Object.fromEntries(favorites.get(player.id) ?? []) });
+  });
+
+  // { favorite: true } stars one of the caller's own made maps or one they saved; false unstars it
+  api.post("/maps/:id/favorite", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    if (typeof req.body?.favorite !== "boolean") return res.status(400).json({ error: "favorite: true or false" });
+    const job = mapJob(req.params.id);
+    const theirs = !!job && made(job) && (job.owner === player.id || !!saves.get(player.id)?.has(job.id));
+    if (!theirs) return res.status(404).json({ error: "not one of your maps or one you saved" });
+    const mine = favorites.get(player.id) ?? new Map<string, number>();
+    if (req.body.favorite) mine.set(job!.id, Date.now());
+    else mine.delete(job!.id);
+    favorites.set(player.id, mine);
+    persistFavorites();
+    mapsChanged(player.id);
+    res.json({ favorite: req.body.favorite });
+  });
 
   // staff pick what leads BEST: { best: true } puts it first, false drops it
   api.post("/maps/community/:id/best", (req, res) => {

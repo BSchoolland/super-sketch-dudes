@@ -53,6 +53,8 @@ export interface MapJob {
   version: string | null;
   /** One judge flagged it (or Ben held it): its maker can play it, nobody else is offered it, until Ben releases it. */
   held?: true;
+  /** Its maker unticked SHARE WITH EVERYONE: theirs alone, like a held one, until they tick it again. */
+  private?: true;
   /** Every time the worker claimed it: each spends MAP_CLAIM_COST of the generator's week. */
   claims: number[];
 }
@@ -71,8 +73,10 @@ export interface MapEntry {
   readyAt: number | null;
   /** When the worker took it, while it's being made. */
   startedAt: number | null;
-  /** Made and offered to everyone (not held): in COMMUNITY, with a share link that opens. */
+  /** Made and offered to everyone (not held, not private): in COMMUNITY, with a share link that opens. */
   shared: boolean;
+  /** SHARE WITH EVERYONE, as its maker left it. */
+  public: boolean;
 }
 
 /** Everyone's map, offered to play in MAPS' COMMUNITY tab: how many players saved it, whether the caller did, whether it's a BEST pick. */
@@ -141,6 +145,7 @@ export function entryOf(job: MapJob): MapEntry {
     readyAt: readyAt(job),
     startedAt: job.status === "running" ? job.claimedAt : null,
     shared: offerable(job),
+    public: !job.private,
   };
 }
 
@@ -164,8 +169,8 @@ function readyAt(job: MapJob): number | null {
 const bundleUrlOf = (job: MapJob): string | null => (job.status === "done" && job.version ? `${genBase}/${job.id}/${job.version}/bundle.json` : null);
 /** Made and playable by its maker. */
 export const made = (job: MapJob): boolean => job.status === "done" && !!job.version && !job.blocked;
-/** Made, and nothing the judges or Ben said keeps it from other players. */
-export const offerable = (job: MapJob): boolean => made(job) && !job.held;
+/** Made, and nothing the judges, Ben or its maker said keeps it from other players. */
+export const offerable = (job: MapJob): boolean => made(job) && !job.held && !job.private;
 const thumbUrlOf = (job: MapJob): string => `/maps/${job.id}/thumb.webp`;
 /** A map by id, whatever its state. */
 export const mapJob = (id: string): MapJob | undefined => (MAP_ID_RE.test(id) ? jobs.get(id) : undefined);
@@ -356,6 +361,17 @@ export function attachMapJobs(api: express.Router, opts: MapJobOptions): string 
     const ready = fs.existsSync(file) ? Promise.resolve() : sharp(picked ? path.join(version, picked) : path.join(jobDir(job.id), "drawing.png")).resize(THUMB.w, THUMB.h, { fit: "inside" }).webp({ quality: 80 }).toFile(file).then(() => {});
     // asked again each time, so a hold or a delete stops it at once
     ready.then(() => res.sendFile(file, { headers: { "cache-control": "no-cache" } }), next);
+  });
+
+  // SHARE WITH EVERYONE: { public: false } keeps it to its maker
+  api.post("/maps/:id/public", (req, res) => {
+    const job = own(req, res);
+    if (!job) return;
+    if (typeof req.body?.public !== "boolean") return res.status(400).json({ error: "public: true or false" });
+    if (req.body.public) delete job.private; else job.private = true;
+    touch(job);
+    mapsChanged(job.owner);
+    res.json(entryOf(job));
   });
 
   api.post("/maps/:id/retry", (req, res) => {
