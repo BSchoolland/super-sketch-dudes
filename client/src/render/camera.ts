@@ -12,6 +12,8 @@ export class Camera {
   fixed = false;
   /** Hold this spot and zoom whatever the fighters do (a move preview's close-up). */
   pinned: { x: number; y: number; zoom: number } | null = null;
+  /** Frames the stage's whole camera box, whoever is where (a map's picture). */
+  whole = false;
   /** View pixels drawn past each edge of the view (a match filling a phone's wider screen); the frame is still solved for the view. */
   bleed = { x: 0, y: 0 };
   private seed = 1;
@@ -24,6 +26,12 @@ export class Camera {
   solve(state: State, stage: Stage, interp: { x: number; y: number }[]): void {
     if (this.fixed) { this.x = this.tx = VIEW_W / 2; this.y = this.ty = VIEW_H / 2; this.zoom = this.tz = 1; return; }
     if (this.pinned) { this.x = this.tx = this.pinned.x; this.y = this.ty = this.pinned.y; this.zoom = this.tz = this.pinned.zoom; return; }
+    if (this.whole) {
+      const b = stage.camera;
+      this.x = this.tx = (b.left + b.right) / 2; this.y = this.ty = (b.top + b.bottom) / 2;
+      this.zoom = this.tz = Math.max(VIEW_W / (b.right - b.left), VIEW_H / (b.bottom - b.top));
+      return;
+    }
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, n = 0;
     state.fighters.forEach((f, i) => {
       if (f.action === "dead" || f.stocks <= 0) return;
