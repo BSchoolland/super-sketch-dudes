@@ -10,7 +10,7 @@ import { wrapped } from "./text";
 import { MoveDemo } from "./movedemo";
 import { demoMoves, type DemoMove } from "./demorun";
 import { roster } from "../../../shared/fighters/index";
-import { madeAt } from "./character";
+import { madeOn } from "./character";
 
 export const DEMO = { x: 90, y: 100, w: 1060 };
 export const COL_X = 1210, COL_W = 620, ROW_H = 56, ROW_GAP = 10;
@@ -35,8 +35,8 @@ export interface Credit { creator: Pick<Player, "name">; plays: number }
 
 /**
  * A ready library character big: a live preview of it (against the practice dummy) on the left,
- * name, when it was made, tagline and its moves on the right. Hover or focus a move and the preview does it; otherwise
- * it cycles through them all.
+ * name, tagline and its moves on the right. Hover or focus a move and the preview does it; otherwise
+ * it cycles through them all. The pinned drawing is dated with the day it was made.
  */
 export class CharacterDetail {
   private demo: MoveDemo | null = null;
@@ -79,6 +79,8 @@ export class CharacterDetail {
     ctx.rotate(0.04);
     drawImageIn(ctx, e.drawingUrl, 0, 0, pin);
     inkRect(ctx, 0, 0, pin, pin, INK, 1.6);
+    // dated under the sketch, ending inside the demo frame (its edge is 24 in from the pin's)
+    label(ctx, madeOn(e.createdAt), pin - 34, pin + 22, grow(20, 10), PENCIL, "right", 800, pin);
     ctx.restore();
 
     title(ctx, e.name ?? "?", COL_X, DEMO.y + 70, 80, INK, "left", COL_W);
@@ -90,8 +92,6 @@ export class CharacterDetail {
       label(ctx, `${plays} online ${plays === 1 ? "game" : "games"}`, COL_X + COL_W, cy + 10, size, PENCIL, "right", 800, 250);
       ty += 64;
     }
-    label(ctx, `made ${madeAt(e.createdAt)}`, COL_X, ty, grow(26, 12), PENCIL, "left", 800, COL_W);
-    ty += 50;
     if (e.tagline) ty += wrapped(ctx, e.tagline, COL_X, ty, COL_W, grow(30, 12), INK, 3, "left") + 24;
     this.movesTop = ty;
     const head = grow(24, 12), note = grow(22, 10);
