@@ -69,6 +69,8 @@ export interface MapEntry {
   thumbUrl: string | null;
   /** When it should be ready, while it's in line or being made. */
   readyAt: number | null;
+  /** When the worker took it, while it's being made. */
+  startedAt: number | null;
 }
 
 /** Everyone's map, offered to play in MAPS' COMMUNITY tab. */
@@ -137,6 +139,7 @@ export function entryOf(job: MapJob): MapEntry {
     bundleUrl: bundleUrlOf(job),
     thumbUrl: made(job) ? thumbUrlOf(job) : null,
     readyAt: readyAt(job),
+    startedAt: job.status === "running" ? job.claimedAt : null,
   };
 }
 

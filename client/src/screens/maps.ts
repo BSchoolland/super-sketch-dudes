@@ -4,7 +4,8 @@ import type { DeviceId, MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { sfx } from "../audio/audio";
 import { communityMaps, mapJobsApi, myMadeMaps, refreshCommunityMaps, refreshMadeMaps, thumbOf, type CommunityMap, type MapEntry } from "../mapgen/api";
-import { loadMapBundle } from "../mapgen/load";
+import { loadMapBundle, PICKABLE_MAPS, pickable, SHIPPED_MAKER, SHIPPED_MAPS, shippedThumb } from "../mapgen/load";
+import { stages } from "../../../shared/stages/index";
 import { backRect, bg, card, grow, label, small, title, type Screen, INK } from "./ui";
 import { ButtonMenu, type Button } from "./buttons";
 import { RED } from "./character";
@@ -23,6 +24,10 @@ const TABS: Tabs<MapTab> = { left: { id: "mine", text: "MINE" }, right: { id: "c
 type Shown = { id: string; name: string; description: string; bundleUrl: string | null; img: HTMLImageElement | null; status: { text: string; color: string }; mine: MapEntry | null };
 const shownMine = (m: MapEntry): Shown => ({ id: m.id, name: m.name, description: m.description, bundleUrl: m.bundleUrl, img: thumbOf(m), status: statusWords(m), mine: m });
 const shownCommunity = (m: CommunityMap): Shown => ({ id: m.id, name: m.name, description: m.description, bundleUrl: m.bundleUrl, img: thumbOf(m), status: { text: `by ${m.maker}`, color: PENCIL }, mine: null });
+/** The maps that ship with the game, after the players' (they're the oldest), once loaded. */
+const shownShipped = (): Shown[] => PICKABLE_MAPS.filter(pickable).map((id) => ({
+  id, name: stages[id].name, description: "", bundleUrl: SHIPPED_MAPS[id], img: shippedThumb(id)!, status: { text: `by ${SHIPPED_MAKER}`, color: PENCIL }, mine: null,
+}));
 
 /** "about 12 min" */
 function readyIn(at: number): string {
@@ -40,7 +45,7 @@ const EARN = "Bounties earn map generations";
 const POLL_S = 3;
 
 /** A drawing of any shape (the page can be grown) inside a box, whole and centered. */
-function contain(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+export function contain(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
   const k = Math.min(w / img.width, h / img.height);
   ctx.drawImage(img, x + (w - img.width * k) / 2, y + (h - img.height * k) / 2, img.width * k, img.height * k);
 }
@@ -81,13 +86,16 @@ export class MapsScreen implements Screen {
 
   private tab: MapTab = "mine";
 
-  constructor(private nav: Nav) {}
+  /** `open`: one of the player's maps to open on its own page. */
+  constructor(private nav: Nav, open?: string) {
+    if (open) this.selectedId = open;
+  }
 
   enter(): void { void refreshMadeMaps(); void refreshBounties(); void refreshCommunityMaps(); }
 
   private get maps(): MapEntry[] { return myMadeMaps.maps ?? []; }
   /** The grid's maps on the tab it's on. */
-  private get shown(): Shown[] { return this.tab === "mine" ? this.maps.map(shownMine) : (communityMaps.maps ?? []).map(shownCommunity); }
+  private get shown(): Shown[] { return this.tab === "mine" ? this.maps.map(shownMine) : communityMaps.maps ? [...communityMaps.maps.map(shownCommunity), ...shownShipped()] : []; }
   private get selected(): Shown | null { return this.selectedId ? this.shown.find((m) => m.id === this.selectedId) ?? null : null; }
 
   private cell(i: number): Rect {
@@ -155,6 +163,8 @@ export class MapsScreen implements Screen {
     if (pressed === "back" || m.back) { sfx.menuBack(); return this.nav.title(); }
     if (pressed?.startsWith("m")) {
       const picked = this.shown[Number(pressed.slice(1))];
+      const making = picked?.mine && (picked.mine.status === "queued" || picked.mine.status === "judging" || picked.mine.status === "making");
+      if (making) { sfx.menuConfirm(); return this.nav.mapMaking(picked.id); }
       if (picked) { sfx.menuConfirm(); this.selectedId = picked.id; this.deleteArmed = -1; this.detailMenu.focus = 0; this.problem = ""; }
     }
     return null;
@@ -165,7 +175,12 @@ export class MapsScreen implements Screen {
     const id = sel.id;
     if (pressed === "play" && sel.bundleUrl) this.play(sel);
     if (pressed === "copy") this.copy(id);
-    if (pressed === "retry") this.act(() => mapJobsApi.retry(id));
+    if (pressed === "retry") {
+      mapJobsApi.retry(id).then(
+        () => { sfx.menuConfirm(); this.next = this.nav.mapMaking(id); },
+        (error: unknown) => { console.error(`retry map ${id} failed`, error); this.problem = "That didn't work. Try again in a moment."; },
+      );
+    }
     if (pressed === "delete") {
       if (this.deleteArmed >= 0 && this.t - this.deleteArmed < 3) this.remove(id);
       else this.deleteArmed = this.t;
@@ -213,12 +228,6 @@ export class MapsScreen implements Screen {
     );
   }
 
-  private act(call: () => Promise<unknown>): void {
-    call().then(
-      () => { sfx.menuConfirm(); void refreshMadeMaps(); },
-      (error: unknown) => { console.error("map action failed", error); this.problem = "That didn't work. Try again in a moment."; },
-    );
-  }
 
   draw(ctx: CanvasRenderingContext2D): void {
     bg(ctx, this.t);
@@ -238,7 +247,7 @@ export class MapsScreen implements Screen {
       else if (!canSendMap() && !this.problem && !myMadeMaps.error) label(ctx, EARN, VIEW_W / 2, NEW.y - 24, grow(26, 12), PENCIL);
       drawMapBalance(ctx, NEW.x + NEW.w + 30, NEW.y + NEW.h / 2);
     } else if (!communityMaps.maps) label(ctx, "…", VIEW_W / 2, 500, 60, PENCIL);
-    else if (!communityMaps.maps.length) label(ctx, "nobody's map is ready yet", VIEW_W / 2, 480, 40, PENCIL);
+    else if (!this.shown.length) label(ctx, "nobody's map is ready yet", VIEW_W / 2, 480, 40, PENCIL);
     const focus = this.menu.focus;
     this.scroll.draw(ctx, () => this.shown.forEach((m, i) => {
       const c = this.cell(i);

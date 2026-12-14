@@ -220,7 +220,7 @@ export class MapDrawScreen implements Screen {
     this.sending = true; this.problem = "";
     const p = this.pad;
     mapJobsApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
-      () => { sfx.menuConfirm(); void refreshMadeMaps(); void refreshBounties(); this.next = this.nav.maps(); },
+      ({ id }) => { sfx.menuConfirm(); void refreshMadeMaps(); void refreshBounties(); this.next = this.nav.mapMaking(id); },
       (error: unknown) => {
         this.sending = false;
         console.error("map submit failed", error);

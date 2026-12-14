@@ -4,6 +4,7 @@ import { activity } from "../activity";
 import { crazyGames, crazyGamesLogin, crazyGamesPlayer } from "../crazygames";
 import { allChoices, forgetLibrary, practiceDummy, refreshLibrary, type FighterChoice } from "../fighters";
 import { forgetMadeMaps } from "../mapgen/api";
+import { MapMakingScreen } from "./mapmaking";
 import { MapsScreen } from "./maps";
 import { MapDrawScreen } from "./mapdraw";
 import { settings } from "./ui";
@@ -71,7 +72,8 @@ export function menus(): Nav {
       };
       return new LoadingScreen([you.bundleUrl, dummy.bundleUrl], make, back);
     },
-    maps: () => new MapsScreen(nav),
+    maps: (open) => new MapsScreen(nav, open),
+    mapMaking: (id) => new MapMakingScreen(nav, id),
     mapDraw: (from) => new MapDrawScreen(nav, from),
     playMap: (stageId, device, back) => {
       const { mine, house } = allChoices();

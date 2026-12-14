@@ -13,6 +13,8 @@ import { wrapped } from "./text";
 import { CharacterDetail, DEMO, moveRows, type MoveRow } from "./charcard";
 import { canShare, shareCharacter } from "../share";
 import { SHARE_COPY } from "../../../shared/share";
+import { roster } from "../../../shared/fighters/index";
+import { hasSecondPass } from "../../../shared/gen/load";
 import { DrawPad } from "./pad";
 import { picturePixels } from "./padtools";
 import { PAD } from "./create";
@@ -42,6 +44,8 @@ export class LibraryScreen implements Screen {
   /** The focus the scroll last followed: scrolling away from it leaves it be until it moves. */
   private followed = -1;
   private deleteArmed = -1;
+  /** ADD SOUNDS is on its way to the server. */
+  private asking = false;
   private problem = "";
   private next: Screen | null = null;
   /** What SHARE last said ("link copied"), and when. */
@@ -80,12 +84,14 @@ export class LibraryScreen implements Screen {
     const b: Button[] = [];
     if (e.status === "ready") b.push({ id: "practice", x: 0, y, w, h: 110, text: "PRACTICE", size: 44, disabled: !practiceDummy.choice });
     if (e.retryable) b.push({ id: "retry", x: 0, y, w, h: 110, text: "TRY AGAIN", size: 44 });
+    if (this.canAddSounds(e)) b.push({ id: "sounds", x: 0, y, w, h: 110, text: "ADD SOUNDS", size: 40, disabled: this.asking });
     if (canShare(e)) b.push({ id: "share", x: 0, y, w, h: 110, text: SHARE_COPY.share, size: 44 });
     b.push({ id: "copy", x: 0, y, w, h: 110, text: "COPY DRAWING", size: 34 });
     if (!e.starter) b.push({ id: "delete", x: 0, y, w, h: 110, text: armed ? "SURE?" : e.saved ? "UNSAVE" : "DELETE", size: 44 });
     b.push({ id: "back", x: 0, y, w, h: 110, text: "BACK", size: 44 });
-    const x0 = (VIEW_W - (b.length * w + (b.length - 1) * gap)) / 2;
-    b.forEach((btn, i) => { btn.x = x0 + i * (w + gap); });
+    const bw = Math.min(w, (VIEW_W - 80 - (b.length - 1) * gap) / b.length);
+    const x0 = (VIEW_W - (b.length * bw + (b.length - 1) * gap)) / 2;
+    b.forEach((btn, i) => { btn.x = x0 + i * (bw + gap); btn.w = bw; });
     // under the preview: your own character's sharing (in COMMUNITY or not), then FAVORITE
     if (this.detail) {
       const top = SHARING_Y + 30, h = small() ? 100 : 80, half = (DEMO.w - 20) / 2, size = small() ? 36 : 32;
@@ -159,6 +165,7 @@ export class LibraryScreen implements Screen {
     if (pressed === "practice") return this.nav.practice(libraryChoices([e])[0], this.device, () => this.nav.library());
     if (pressed === "copy") { sfx.menuConfirm(); this.copyDrawing(e); }
     if (pressed === "retry") this.retry(e);
+    if (pressed === "sounds") this.addSounds(e);
     if (pressed === "public") this.flipPublic(e);
     if (pressed === "favorite") this.flipFavorite(e);
     if (pressed === "share") this.share(e);
@@ -213,6 +220,23 @@ export class LibraryScreen implements Screen {
       (text) => { this.shareNote = text ? { text, at: this.t } : null; },
       (error: unknown) => { this.shareNote = null; this.problem = error instanceof Error ? error.message : String(error); },
     );
+  }
+
+  /** Their own character from before the second pass, which gave characters their sounds and a taunt. */
+  private canAddSounds(e: LibraryEntry): boolean {
+    const def = roster[e.id];
+    return ownReady(e) && !e.polishing && !playingAsGuest() && !!def && !hasSecondPass(def);
+  }
+
+  private addSounds(e: LibraryEntry): void {
+    this.asking = true;
+    library.addSounds(e.id).then(
+      () => { sfx.menuConfirm(); return refreshLibrary(); },
+      (error: unknown) => {
+        console.error(`add sounds ${e.id} failed`, error);
+        this.problem = error instanceof Error ? error.message : String(error);
+      },
+    ).finally(() => { this.asking = false; });
   }
 
   private retry(e: LibraryEntry): void {

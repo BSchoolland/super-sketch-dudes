@@ -18,6 +18,8 @@ export const SHIPPED_MAPS: Record<string, string> = Object.fromEntries(
 );
 /** The shipped maps in the stage select, in order (Sky Island is the map generator's exemplar, playable by id only). */
 export const PICKABLE_MAPS = ["overpass", "skyline", "island", "default"];
+/** Who drew the pickable ones: they're in MAPS' COMMUNITY tab as his. */
+export const SHIPPED_MAKER = "Ben (Developer)";
 
 const thumbs = new Map<string, HTMLImageElement>();
 /** A shipped map's card picture (the maker's drawing), once loaded. */

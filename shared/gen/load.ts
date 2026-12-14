@@ -143,6 +143,9 @@ export async function buildGenerated(b: GeneratedBundle): Promise<FighterDef> {
   return def;
 }
 
+/** Whether the character generator's second pass has been on it: it has its own sounds or a drawn taunt. */
+export const hasSecondPass = (c: { sounds?: unknown; sprite: { cells: Record<string, unknown> } }): boolean => !!c.sounds || !!c.sprite.cells.taunt;
+
 /**
  * A taunt comes with its own drawing (the sheet's `taunt` cell, from the character generator's second pass). Fighters
  * made before that carry a stand-in `taunt` move from the old exemplar, a bob on an attack cell: it isn't playable.

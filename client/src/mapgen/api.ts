@@ -17,6 +17,8 @@ export interface MapEntry {
   thumbUrl: string | null;
   /** When it should be ready, while it's in line or being made. */
   readyAt: number | null;
+  /** When the worker took it, while it's being made. */
+  startedAt: number | null;
 }
 
 /** Someone's map in COMMUNITY (server/map-jobs.ts). */

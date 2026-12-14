@@ -33,7 +33,9 @@ export interface Nav {
   /** PRACTICE: Proving Ground against the practice dummy, which never fights back. `back`: where leaving it goes. */
   practice(fighter: Pick<FighterChoice, "id" | "bundleUrl">, device: DeviceId, back: () => Screen): Screen;
   /** MAPS: the maps the player drew, and how each is coming along. */
-  maps(): Screen;
+  maps(open?: string): Screen;
+  /** One of the player's maps while the map generator makes it; its page in MAPS once it's done. */
+  mapMaking(id: string): Screen;
   /** DRAW A MAP: the map pad, empty or starting from a copy of a map (`from`). */
   mapDraw(from?: MapSource): Screen;
   /** A match on a map the player drew (already loaded as stage `stageId`): their newest fighter against a CPU. */
