@@ -13,6 +13,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      WHISPER_MODEL: tiny
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +24,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # the sound tests cut audio with it
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      # and read the words in it with this (the tiny model: the tests only need it to run)
+      - run: pip install -q faster-whisper
       - name: SSH to personal-server as ssd
         run: |
           mkdir -p ~/.ssh

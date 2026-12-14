@@ -1,5 +1,6 @@
 // A fighter's sounds. You can't hear, so every command describes the audio as text: its length, its loudness over time
-// (one mark per slice, where it starts and stops), how bright it is, whether it's clipped.
+// (one mark per slice, where it starts and stops), how bright it is, whether it's clipped, and the words in it (speech
+// recognition, lyrics included).
 //   npx tsx generator/tools/sound.ts get <url> <rawDir> [--section 12-15.5]   download into a new folder of its own under rawDir
 //   npx tsx generator/tools/sound.ts look <file> [--from s] [--to s]           describe any audio file, or a stretch of it
 //   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--keep-silence]

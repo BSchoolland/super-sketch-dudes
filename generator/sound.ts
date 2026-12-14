@@ -3,7 +3,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { soundSlot, SOUND_SLOT_WORDS } from "../shared/gen/load";
+
+const TRANSCRIBE = path.join(path.dirname(fileURLToPath(import.meta.url)), "transcribe.py");
 
 /** The level every fighter's sound is cut to (the game's 1.0 gain), in LUFS. */
 export const SOUND_LUFS = -16;
@@ -35,7 +38,23 @@ function loudness(file: string, from?: number, to?: number): { lufs: number; tru
   return { lufs: Number.isFinite(lufs) ? lufs : -Infinity, truePeak: Number.isFinite(truePeak) ? truePeak : -Infinity };
 }
 
-export interface SoundStats { seconds: number; lufs: number; truePeak: number; clipped: number; channels: number; codec: string; text: string }
+export interface SoundStats { seconds: number; lufs: number; truePeak: number; clipped: number; channels: number; codec: string; text: string; /** What it says, as Whisper heard it ("" for no words). */ words: string }
+
+/** The words in an audio file (or a stretch of it), as Whisper hears them. */
+export function wordsIn(file: string, from?: number, to?: number): string {
+  let src = file, tmp: string | null = null;
+  if (from !== undefined || to !== undefined) {
+    tmp = path.join(fs.mkdtempSync(path.join(path.dirname(file), ".words-")), "part.wav");
+    run("ffmpeg", ["-v", "error", ...range(from, to), "-i", file, tmp]);
+    src = tmp;
+  }
+  try {
+    const said = JSON.parse(run("python3", ["-E", TRANSCRIBE, src]).out.toString()) as Record<string, string>;
+    return said[src];
+  } finally {
+    if (tmp) fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+  }
+}
 
 const db = (x: number) => (x > 0 ? 20 * Math.log10(x) : -Infinity);
 const BARS = " ▁▂▃▄▅▆▇█";
@@ -47,6 +66,7 @@ export function look(file: string, from?: number, to?: number): SoundStats {
   const probe = JSON.parse(run("ffprobe", ["-v", "error", "-show_streams", "-select_streams", "a:0", "-of", "json", file]).out.toString()).streams?.[0] ?? {};
   const { lufs, truePeak } = loudness(file, from, to);
   const clipped = clipFraction(file, from, to);
+  const words = wordsIn(file, from, to);
   // one mark per window: 50 ms for a short sound, longer for a long recording, so a line stays readable
   const win = seconds <= 4 ? 0.05 : seconds <= 30 ? 0.25 : 1;
   const n = Math.max(1, Math.ceil(seconds / win)), per = Math.max(1, Math.round(win * RATE));
@@ -74,8 +94,9 @@ export function look(file: string, from?: number, to?: number): SoundStats {
     ...lines,
     on === null ? "no sound above -40 dBFS anywhere: it's silent" : `sound from ${(start + on).toFixed(2)} s to ${(start + off!).toFixed(2)} s${onsets.length ? `; sudden starts at ${onsets.join(", ")} s` : ""}`,
     `tone: ${tone} (zero crossings about ${Math.round(hz)} Hz)${clipped ? `; ${(clipped * 100).toFixed(2)}% of it clipped flat` : ""}`,
+    words ? `words (as speech recognition heard them, lyrics included): "${words}"` : "words: none heard",
   ].join("\n");
-  return { seconds, lufs, truePeak, clipped, channels: probe.channels ?? 0, codec: probe.codec_name ?? "", text };
+  return { seconds, lufs, truePeak, clipped, channels: probe.channels ?? 0, codec: probe.codec_name ?? "", text, words };
 }
 
 /** The share of samples, at the file's own rate and channels, in flat tops: runs of 3 or more at full scale. */
