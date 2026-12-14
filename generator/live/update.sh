@@ -27,6 +27,8 @@ main() {
   unit=sketch-generator
   systemctl --user cat "$unit.service" >/dev/null 2>&1 || unit=sketch-forge
   systemctl --user restart "$unit"
+  # the sound passes' whisper server runs this checkout's code too
+  if systemctl --user is-active --quiet sketch-whisper.service; then systemctl --user restart sketch-whisper.service; fi
   rm -f "$waiting"
   echo "worker moved $here -> ${build:0:7} and restarted"
 }
