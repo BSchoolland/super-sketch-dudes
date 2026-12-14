@@ -122,6 +122,11 @@ describe("a full CPU match ends", () => {
     let frames = 0;
     while (!s.ended && frames < 60 * 240) { step(s, [cpuInput(s, 0, 5), cpuInput(s, 1, 5)]); s.events.length = 0; frames++; }
     expect(s.ended).toBe(true);
+    // the loser is out on the frame it lost its last stock; the winner never is
+    const loser = s.fighters.find((f) => f.slot !== s.winner)!;
+    expect(loser.outFrame).toBeGreaterThan(0);
+    expect(loser.outFrame).toBeLessThanOrEqual(s.frame);
+    expect(s.fighters[s.winner].outFrame).toBe(-1);
   });
 });
 

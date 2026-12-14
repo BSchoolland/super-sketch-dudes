@@ -12,7 +12,7 @@ import { Renderer } from "../render/render";
 import { drawBanner, TEAM_COLORS, TEAM_NAMES } from "../render/hud";
 import { music, StateSounds, playEvents, sfx } from "../audio/audio";
 import { prepareFighterSounds } from "../audio/fighter-sounds";
-import { card, label, title, button, goTo, type Screen, INK, settings } from "./ui";
+import { card, label, title, button, goTo, small, type Screen, INK, settings } from "./ui";
 import { spawnFor, type MatchConfig } from "../../../shared/sim";
 import { stages } from "../../../shared/stages/index";
 import type { Fighter } from "../../../shared/types";
@@ -24,7 +24,9 @@ import { DEFAULT_TIER } from "../../../shared/cpu-skill";
 import type { LocalMatchRecord } from "../telemetry/localmatch";
 import type { State } from "../../../shared/types";
 import type { Payout } from "../../../shared/bounties";
-import { drawPayout } from "./payout";
+import { drawPayout, payoutSize } from "./payout";
+import { drawResults } from "./results";
+import { drawPaper } from "../render/paper";
 import { Celebration } from "../render/celebration";
 import { celebrantsOf } from "../render/celebration-plan";
 import { cellImages } from "../render/sprite";
@@ -79,6 +81,8 @@ export class VersusScreen implements Screen {
   private celebrated = false;
   /** How long the result screen has been up; null before it is. */
   private resultFor: number | null = null;
+  /** How long the result screen has been drawn, the celebration's fade off it included. */
+  private resultsT = 0;
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
     this.match = driver ?? new LocalMatch(cfg, sources);
     prepareFighterSounds(this.match.state.fighters.map((f) => f.id));
@@ -287,6 +291,11 @@ export class VersusScreen implements Screen {
     const st = this.match.state;
     const c = this.celebration;
     if (c && c.cover >= 1) { c.draw(ctx, { x: 0, y: 0, w: VIEW_W, h: VIEW_H }, this.renderer.cam.seen(), true); return; }
+    if (st.ended && this.celebrated) {
+      this.paintResults(ctx, dt);
+      c?.draw(ctx, { x: 0, y: 0, w: VIEW_W, h: VIEW_H }, this.renderer.cam.seen(), true);
+      return;
+    }
     const alpha = this.alpha();
     const touch = touchLive();
     // on touch the HUD keeps between the controls, paused too, and is drawn up to a readable size on a small screen
@@ -312,27 +321,9 @@ export class VersusScreen implements Screen {
     if (this.hookErr && !st.ended) drawBanner(ctx, this.hookErr.text, this.hookErr.detail, "#ff4d2e", Math.min(1, this.hookErr.t * 2 + 0.2));
     if (st.ended) {
       this.bannerT += dt;
-      // a team battle's winner is a team
-      const w = st.winner, teams = st.rules.teams, colors = this.renderer.colors;
-      const won = (f: Fighter): boolean => w >= 0 && (teams ? f.team === w : f.slot === w);
+      const w = st.winner, teams = st.rules.teams;
       const who = teams ? `${TEAM_NAMES[w]} TEAM` : this.renderer.names[w];
-      drawBanner(ctx, w >= 0 ? "GAME!" : "DRAW", w >= 0 ? `${who} wins` : "", w >= 0 ? (teams ? TEAM_COLORS[w] : colors[w]) : INK, this.bannerT);
-      if (this.celebrated) {
-        // results; on touch bigger, as wide as six cards allow
-        const y = VIEW_H / 2 + 90, n = st.fighters.length;
-        const k = this.touchView ? Math.min(1.35, (VIEW_W - 80) / (n * 220)) : 1, cw = 200 * k, step = 220 * k;
-        st.fighters.forEach((f, i) => {
-          const x = VIEW_W / 2 - (n * step) / 2 + i * step + (this.touchView ? (step - cw) / 2 : 0);
-          card(ctx, x, y, cw, 130 * k, colors[i], won(f));
-          label(ctx, this.renderer.names[i], x + cw / 2, y + 32 * k, 22 * k, INK, "center", 900, cw - 16);
-          label(ctx, roster[f.id].name, x + cw / 2, y + 56 * k, 16 * k, INK, "center", 700, cw - 16);
-          label(ctx, `KOs ${f.kos}   falls ${f.falls}`, x + cw / 2, y + 86 * k, 18 * k, INK);
-          label(ctx, `dealt ${Math.round(f.dealt)}%`, x + cw / 2, y + 112 * k, 18 * k, INK);
-        });
-        if (this.payout) { this.payout.t += dt; drawPayout(ctx, this.payout.p, VIEW_W / 2, VIEW_H / 2 - 150, this.payout.t); }
-        if (this.endButtons && !c) this.drawEndButtons(ctx);
-      }
-      c?.draw(ctx, { x: 0, y: 0, w: VIEW_W, h: VIEW_H }, this.renderer.cam.seen(), true);
+      drawBanner(ctx, w >= 0 ? "GAME!" : "DRAW", w >= 0 ? `${who} wins` : "", w >= 0 ? (teams ? TEAM_COLORS[w] : this.renderer.colors[w]) : INK, this.bannerT);
     } else if (this.match.paused) {
       const items = this.pauseItems();
       drawBanner(ctx, "PAUSED", "", INK, 1);
@@ -352,6 +343,31 @@ export class VersusScreen implements Screen {
     }
   }
 
+  /** The result screen in place of the stage: the players' columns, what the match paid, REMATCH and MENU. */
+  private paintResults(ctx: CanvasRenderingContext2D, dt: number): void {
+    const st = this.match.state, seen = this.renderer.cam.seen();
+    this.resultsT += dt;
+    ctx.save();
+    ctx.translate(seen.x1, seen.y1);
+    drawPaper(ctx, seen.x2 - seen.x1, seen.y2 - seen.y1);
+    ctx.restore();
+    const { rematch, menu } = this.endButtonRects();
+    const bottom = this.touchView ? Math.min(rematch.y, menu.y) - 28 : VIEW_H - (small() ? 230 : 190);
+    drawResults(ctx, { state: st, names: this.renderer.names, colors: this.renderer.colors, t: this.resultsT, bottom });
+    if (this.payout) {
+      this.payout.t += dt;
+      // between the thumbs on touch, left of the buttons otherwise
+      const lo = this.touchView ? menu.x + menu.w : 60, hi = rematch.x;
+      const rowBottom = Math.max(rematch.y + rematch.h, menu.y + menu.h), size = payoutSize(this.payout.p);
+      const k = Math.min(1, (hi - lo - 40) / size.w, (rowBottom - bottom - 16) / size.h), cx = (lo + hi) / 2;
+      ctx.save();
+      ctx.translate(cx, rowBottom); ctx.scale(k, k); ctx.translate(-cx, -rowBottom);
+      drawPayout(ctx, this.payout.p, cx, rowBottom, this.payout.t);
+      ctx.restore();
+    }
+    if (this.endButtons && !this.celebration) this.drawEndButtons(ctx);
+  }
+
   /**
    * REMATCH and MENU. On touch they're where the thumbs already are, MENU under the stick and REMATCH under ATTACK,
    * finger-sized, with no keys written on them, and they take a tap only once the result has been up a moment: a
@@ -360,8 +376,9 @@ export class VersusScreen implements Screen {
   private drawEndButtons(ctx: CanvasRenderingContext2D): void {
     const { rematch, menu } = this.endButtonRects();
     if (!this.touchView) {
-      if (button(ctx, rematch.x, rematch.y, rematch.w, rematch.h, "REMATCH", { key: "Enter", size: 28 })) goTo(this.onRematch());
-      if (button(ctx, menu.x, menu.y, menu.w, menu.h, "MENU", { key: "Esc", size: 28 })) goTo(this.onExit());
+      const size = small() ? 44 : 30;
+      if (button(ctx, rematch.x, rematch.y, rematch.w, rematch.h, "REMATCH", { key: "Enter", size, focused: true })) goTo(this.onRematch());
+      if (button(ctx, menu.x, menu.y, menu.w, menu.h, "MENU", { key: "Esc", size })) goTo(this.onExit());
       return;
     }
     const disabled = (this.resultFor ?? 0) < END_TAPS_AFTER;
@@ -372,8 +389,10 @@ export class VersusScreen implements Screen {
   /** Where REMATCH and MENU are on the result screen, in view pixels. */
   endButtonRects(): { rematch: Rect; menu: Rect } {
     if (!this.touchView) {
-      const y = VIEW_H / 2 + 90 + 160;
-      return { rematch: { x: VIEW_W / 2 - 330, y, w: 300, h: 70 }, menu: { x: VIEW_W / 2 + 30, y, w: 300, h: 70 } };
+      // to the right when a payout note will take the left
+      const big = small(), w = big ? 380 : 300, h = big ? 120 : 76, y = VIEW_H - (big ? 40 : 50) - h;
+      const right = this.reportEnd ? VIEW_W - 60 : VIEW_W / 2 + w + 12;
+      return { rematch: { x: right - w * 2 - 24, y, w, h }, menu: { x: right - w, y, w, h } };
     }
     const l = pad.layout, w = 440, h = 150, y = l.buttons.attack.y - h / 2;
     return {

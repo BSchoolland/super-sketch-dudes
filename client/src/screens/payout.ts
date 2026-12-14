@@ -26,16 +26,26 @@ function rewardLine(ctx: CanvasRenderingContext2D, text: string, r: Reward, cx: 
   for (let i = 0; i < maps; i++, ix += ICON.map) drawMapIcon(ctx, ix + ICON.map / 2, iy, 32, seed + 20 + i * 3, 1.6);
 }
 
-/**
- * What a match paid, on a note pinned above the results: its XP with the drawings and map generations it added, each
- * bounty it finished and each level it reached. `t`: seconds it has been up (it drops in).
- */
-export function drawPayout(ctx: CanvasRenderingContext2D, p: Payout, cx: number, bottom: number, t: number): void {
+function payoutLines(p: Payout): { text: string; reward: Reward; big?: boolean }[] {
   const lines: { text: string; reward: Reward; big?: boolean }[] = [];
   for (const l of p.levels) lines.push({ text: `LEVEL ${l.level}`, reward: l.reward, big: true });
   for (const b of p.bounties) lines.push({ text: `✓ ${b.text}`, reward: b.reward });
   if (p.waiting.draws || p.waiting.maps) lines.push({ text: "you're full: waiting on BOUNTIES", reward: p.waiting });
-  const w = 760, lh = 42, h = 76 + lines.length * lh;
+  return lines;
+}
+
+const LINE_H = 42;
+/** The note's size. */
+export function payoutSize(p: Payout): { w: number; h: number } {
+  return { w: 760, h: 76 + payoutLines(p).length * LINE_H };
+}
+
+/**
+ * What a match paid, on a note beside the result screen's buttons: its XP with the drawings and map generations it added, each
+ * bounty it finished and each level it reached. `t`: seconds it has been up (it drops in).
+ */
+export function drawPayout(ctx: CanvasRenderingContext2D, p: Payout, cx: number, bottom: number, t: number): void {
+  const lines = payoutLines(p), lh = LINE_H, { w, h } = payoutSize(p);
   const drop = Math.min(1, t * 4), y = bottom - h - (1 - drop) * 30;
   ctx.save();
   ctx.globalAlpha = drop;
