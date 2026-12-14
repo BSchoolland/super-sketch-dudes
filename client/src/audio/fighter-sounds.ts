@@ -12,6 +12,15 @@ import { live, play } from "./engine";
  * release): each replaces the one playing the same way. A projectile's hit has its own (`<kind>@hit`).
  */
 
+/** The MEME SOUNDS setting: off, fighters play only the game's own sounds. */
+let enabled = true;
+export function setMemeSounds(on: boolean): void {
+  enabled = on;
+  if (!on) cutFighterSounds();
+}
+/** A fighter's own cue, if MEME SOUNDS is on. */
+export const ownCue = (cue: SoundCue | undefined): SoundCue | null => (enabled && cue) || null;
+
 /** Per file, its decoded sound; null while it loads or after it failed (reported once). */
 const buffers = new Map<string, AudioBuffer | null>();
 
@@ -69,7 +78,7 @@ function frameSounds(state: State): void {
     const sounds = defOf(f).sounds;
     if (!sounds) continue;
     for (let n = from + 1; n <= f.frame; n++) {
-      const cue = sounds[`${move}@${n}`];
+      const cue = ownCue(sounds[`${move}@${n}`]);
       if (!cue) continue;
       cut(f.slot);
       sound(cue, f.x, { slot: f.slot, move });
@@ -79,7 +88,7 @@ function frameSounds(state: State): void {
 
 function cueOf(state: State, slot: number, name: string): SoundCue | null {
   const f = state.fighters[slot];
-  return (f && defOf(f).sounds?.[name]) ?? null;
+  return f ? ownCue(defOf(f).sounds?.[name]) : null;
 }
 
 /** Starts a cue's buffer on the sfx bus; `plan` stops it early, fading out over its last stretch. */
@@ -117,6 +126,7 @@ export interface CueVoice { fade(secs: number): void }
 
 /** Plays a cue centred; `plan` (celebration-plan.ts clipPlan) stops it early with a fade. Null when it hasn't loaded. */
 export function playCue(cue: SoundCue, plan: { stop: number; fadeFrom: number | null } | null = null): CueVoice | null {
+  if (!enabled) return null;
   const buffer = buffers.get(cue.url);
   if (!buffer) return null;
   let voice: { source: AudioBufferSourceNode; gain: GainNode } | null = null;

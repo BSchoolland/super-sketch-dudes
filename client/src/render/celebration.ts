@@ -4,7 +4,7 @@ import { cellImages, type CellImages } from "./sprite";
 import { FONT, INK, PAPER, PENCIL, drawPaper } from "./paper";
 import { VIEW_H, VIEW_W } from "./camera";
 import { BEAT, OUTRO, celebrationLength, clipPlan, inkColour } from "./celebration-plan";
-import { cueSeconds, playCue, type CueVoice } from "../audio/fighter-sounds";
+import { cueSeconds, ownCue, playCue, type CueVoice } from "../audio/fighter-sounds";
 import { play } from "../audio/engine";
 import * as S from "../audio/sounds";
 
@@ -72,7 +72,7 @@ export class Celebration {
       return { def, idle: cellImages(d.idle), pose: d.pose ? cellImages(d.pose) : null, scale: null };
     });
     this.ring = spec.ring;
-    const win = spec.voice?.sounds?.win;
+    const win = ownCue(spec.voice?.sounds?.win);
     this.winClip = win ? cueSeconds(win) : null;
     this.length = celebrationLength(this.winClip);
   }

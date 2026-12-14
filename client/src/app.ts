@@ -18,6 +18,7 @@ import { menus, signInScreen } from "./screens/flow";
 import { loadSettings, settings, takeHandoff, type Screen } from "./screens/ui";
 import { music, setMusicVolume, setVolume } from "./audio/audio";
 import { watchAudio } from "./audio/health";
+import { setMemeSounds } from "./audio/fighter-sounds";
 import { classTime, watchClassTime } from "./classtime";
 import { ClassScreen, FeedbackScreen, SketchScreen } from "./screens/classtime";
 import { FeedbackDetailScreen, FeedbackListScreen } from "./screens/feedbacklist";
@@ -88,6 +89,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   loadPickableMaps();
   setVolume(settings.volume);
   setMusicVolume(settings.music);
+  setMemeSounds(settings.memeSounds);
 
   const ctx = canvas.getContext("2d", { alpha: false })!;
   const stopCanvasLoss = watchCanvasLoss(canvas);

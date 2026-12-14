@@ -3,6 +3,7 @@ import { PENCIL } from "../render/paper";
 import type { MenuInput } from "../input/devices";
 import { consumeTaps } from "../input/pointer";
 import { setMusicVolume, setVolume, sfx } from "../audio/audio";
+import { setMemeSounds } from "../audio/fighter-sounds";
 import { bg, card, grow, hint, keyHint, label, small, backButton, goTo, type Screen, INK, MAYHEM, settings, saveSettings } from "./ui";
 import { account, nameStanding, playingAsGuest } from "../account";
 import type { NameRequest } from "../../../shared/account";
@@ -38,6 +39,7 @@ export class SettingsScreen implements Screen {
   private rows: Row[] = [
     { id: "sound", name: "SOUND VOLUME", get: () => `${Math.round(settings.volume * 100)}%`, step: (d) => { settings.volume = clamp01(settings.volume + d * 0.1); setVolume(settings.volume); } },
     { id: "music", name: "MUSIC VOLUME", get: () => `${Math.round(settings.music * 100)}%`, step: (d) => { settings.music = clamp01(settings.music + d * 0.1); setMusicVolume(settings.music); } },
+    { id: "meme", name: "MEME SOUNDS", get: () => (settings.memeSounds ? "ON" : "OFF"), step: () => { settings.memeSounds = !settings.memeSounds; setMemeSounds(settings.memeSounds); } },
     { id: "mayhem", name: "MENU MAYHEM", get: () => MAYHEM[settings.mayhem].name, step: (d) => { settings.mayhem = Math.max(0, Math.min(MAYHEM.length - 1, settings.mayhem + d)); } },
     {
       id: "stages", name: "EXTRA STAGES", get: () => (settings.extraStages ? "ON" : "OFF"), step: () => { settings.extraStages = !settings.extraStages; },
