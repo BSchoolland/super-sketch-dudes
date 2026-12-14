@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import OpenAI, { toFile } from "openai";
-import { codexBusy, codexFellBack, codexRecovered, drawSheetCodex } from "./codex-sheet";
+import { codexBusy, codexFellBack, drawSheetCodex } from "./codex-sheet";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
 
 export const SHEET_MODEL = "gpt-image-2.5-sunburst";
@@ -49,9 +49,7 @@ export async function drawFromDrawing(drawingPath: string, outPath: string, prom
   let codexError = await codexBusy();
   if (!codexError) {
     try {
-      const r = await drawSheetCodex(drawingPath, outPath, prompt);
-      await codexRecovered();
-      return r;
+      return await drawSheetCodex(drawingPath, outPath, prompt);
     } catch (e) {
       codexError = e instanceof Error ? e.message : String(e);
     }

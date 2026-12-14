@@ -1,5 +1,5 @@
-// Sheets through the codex CLI's image_generation tool on Ben's ChatGPT login, and the bookkeeping for when the
-// generator has to use the paid API instead: one ping when that starts, one when codex is back.
+// Sheets through the codex CLI's image_generation tool on Ben's ChatGPT login, and a ping to Ben for each sheet
+// the generator has to draw on the paid API instead.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,10 +11,6 @@ const CODEX_DRIVER = "gpt-6-luna";
 /** The codex pool is shared with BenBot's gpt-* work; past this weekly % the character generator leaves it alone. */
 const WEEKLY_CAP = Number(process.env.GENERATOR_CODEX_WEEKLY_CAP ?? 85);
 const LIMITS = process.env.USAGE_LIMITS ?? path.join(os.homedir(), "Projects/benbot/scripts/usage-limits");
-const STATE = path.join(os.homedir(), ".local/state/sketch-generator/codex-sheet.json");
-
-interface FallbackState { since: string; sheets: number; reason: string }
-const readState = (): FallbackState | null => (fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, "utf8")) : null);
 
 /** Why codex shouldn't draw this sheet, or "" if it should. */
 export async function codexBusy(): Promise<string> {
@@ -33,17 +29,7 @@ export async function codexBusy(): Promise<string> {
 }
 
 export async function codexFellBack(reason: string, apiModel: string): Promise<void> {
-  const s = readState();
-  fs.mkdirSync(path.dirname(STATE), { recursive: true });
-  fs.writeFileSync(STATE, JSON.stringify({ since: s?.since ?? new Date().toISOString(), sheets: (s?.sheets ?? 0) + 1, reason }));
-  if (!s) await tellBen(`⚠️ generator sheets are falling back from codex to the paid ${apiModel} API. I'll ping again when codex is back.\n\`${reason.slice(0, 300)}\``);
-}
-
-export async function codexRecovered(): Promise<void> {
-  const s = readState();
-  if (!s) return;
-  fs.rmSync(STATE);
-  await tellBen(`✅ generator sheets are back on codex after ${s.sheets} on the paid API since ${s.since}.`);
+  await tellBen(`⚠️ a generator sheet went to the paid ${apiModel} API.\n\`${reason.slice(0, 300)}\``);
 }
 
 /** One `codex exec` turn whose only job is a single image_generation call; the image lands in ~/.codex/generated_images/<thread>/. */
