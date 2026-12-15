@@ -37,7 +37,7 @@ export class NoteCard {
     inkPath(ctx, [[X, y], [X + W, y], [X + W, y + h], [X, y + h]], true, 17);
     ctx.fillStyle = PAPER; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-    title(ctx, "A note from Ben", VIEW_W / 2, y + 95, 64);
+    title(ctx, "A note from the developer", VIEW_W / 2, y + 95, 64);
     fit.lines.forEach((l, i) => label(ctx, l, X + PAD, y + HEAD + fit.size + i * fit.size * LINE, fit.size, INK, "left", 500));
     const ok = this.ok;
     ok.y = y + h - OK_H - 40;
