@@ -41,13 +41,25 @@ function rgb(hex: string): [number, number, number] {
   return [n >> 16, (n >> 8) & 255, n & 255];
 }
 
+/**
+ * The page each fill was made on. A fill spreads to the page's edge, so replayed on a page that has grown since it
+ * would run around line ends that used to stop at that edge; it stays inside the page it was made on.
+ */
+const fillPage = new WeakMap<StrokesMark, Page>();
+
 /** Paints one mark onto a layer's canvas (which holds `page`) the way it was drawn. */
 function paint(g: CanvasRenderingContext2D, m: StrokesMark, layer: Layer, page: Page): void {
   if (m.kind === "clear") {
     if (layer === "drawing") { g.fillStyle = PAPER; g.fillRect(0, 0, page.w, page.h); } else g.clearRect(0, 0, page.w, page.h);
     return;
   }
-  if (m.kind === "fill") { flood(g, m.x - page.x, m.y - page.y, m.color, page.w, page.h); return; }
+  if (m.kind === "fill") {
+    const made = fillPage.get(m) ?? page;
+    const x0 = Math.max(made.x, page.x), y0 = Math.max(made.y, page.y);
+    const x1 = Math.min(made.x + made.w, page.x + page.w), y1 = Math.min(made.y + made.h, page.y + page.h);
+    if (x1 > x0 && y1 > y0) flood(g, m.x - x0, m.y - y0, m.color, { x: x0 - page.x, y: y0 - page.y, w: x1 - x0, h: y1 - y0 });
+    return;
+  }
   if (m.kind !== "pen" && m.kind !== "eraser") return;
   g.save();
   g.translate(-page.x, -page.y);
@@ -71,8 +83,10 @@ function paint(g: CanvasRenderingContext2D, m: StrokesMark, layer: Layer, page: 
  * instead of left as a pale seam; it may run off the page. The notes layer is read as if on paper, and what's filled
  * is opaque.
  */
-function flood(g: CanvasRenderingContext2D, x: number, y: number, color: string, w: number, h: number): void {
-  const img = g.getImageData(0, 0, w, h), d = img.data;
+function flood(g: CanvasRenderingContext2D, x: number, y: number, color: string, area: Page): void {
+  const { w, h } = area;
+  if (x < 0 || y < 0 || x >= w || y >= h) return;
+  const img = g.getImageData(area.x, area.y, w, h), d = img.data;
   const flat = new Uint8ClampedArray(d.length), [pr, pg, pb] = rgb(PAPER);
   for (let i = 0; i < d.length; i += 4) {
     const a = d[i + 3] / 255;
@@ -88,7 +102,7 @@ function flood(g: CanvasRenderingContext2D, x: number, y: number, color: string,
       d[k] = px.data[o]; d[k + 1] = px.data[o + 1]; d[k + 2] = px.data[o + 2]; d[k + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
+  g.putImageData(img, area.x, area.y);
 }
 
 export class MapPad {
@@ -127,12 +141,14 @@ export class MapPad {
     this.repaint("drawing");
   }
 
-  /** The page becomes `next`: both layers are made again at its size and repainted from their marks. */
+  /** The page becomes `next`: both layers are made again at its size, keeping what was painted where it was. */
   private resize(next: Page): void {
+    const before = this.page, old = this.canvas;
     this.page = next;
     this.canvas = { drawing: surface(next.w, next.h), markup: surface(next.w, next.h) };
-    this.repaint("drawing");
-    this.repaint("markup");
+    const g = this.canvas.drawing[1];
+    g.fillStyle = PAPER; g.fillRect(0, 0, next.w, next.h);
+    for (const layer of ["drawing", "markup"] as const) this.canvas[layer][1].drawImage(old[layer][0], before.x - next.x, before.y - next.y);
     this.revision++;
   }
 
@@ -142,7 +158,13 @@ export class MapPad {
     this.texts.splice(0, this.texts.length, ...s.texts.map((t) => ({ ...t })));
     this.done = { drawing: [], markup: [] };
     this.undone = { drawing: [], markup: [] };
-    this.resize({ x: 0, y: 0, w: s.size[0], h: s.size[1] });
+    const page = { x: 0, y: 0, w: s.size[0], h: s.size[1] };
+    for (const m of [...this.marks.drawing, ...this.marks.markup]) if (m.kind === "fill") fillPage.set(m, page);
+    this.page = page;
+    this.canvas = { drawing: surface(page.w, page.h), markup: surface(page.w, page.h) };
+    this.repaint("drawing");
+    this.repaint("markup");
+    this.revision++;
     this.fit();
   }
 
@@ -304,7 +326,12 @@ export class MapPad {
       const p = pts[pts.length - 1];
       const pg = this.page;
       const ix = Math.max(pg.x, Math.min(pg.x + pg.w - 1, Math.floor(p.x))), iy = Math.max(pg.y, Math.min(pg.y + pg.h - 1, Math.floor(p.y)));
-      if (this.tool === "fill") { this.add({ kind: "fill", x: ix, y: iy, color: this.layer === "markup" ? this.noteColor : this.color }); return; }
+      if (this.tool === "fill") {
+        const mark: StrokesMark = { kind: "fill", x: ix, y: iy, color: this.layer === "markup" ? this.noteColor : this.color };
+        fillPage.set(mark, { ...pg });
+        this.add(mark);
+        return;
+      }
       if (this.tool === "pick") {
         // the color as it shows: the notes' ink where there is some, the drawing under it otherwise
         const note = this.canvas.markup[1].getImageData(ix - pg.x, iy - pg.y, 1, 1).data;
