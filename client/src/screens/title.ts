@@ -15,7 +15,7 @@ import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicke
 import { pointer } from "../input/pointer";
 import { drawAvatar } from "./images";
 import { MenuBrawl } from "./brawl";
-import { drawNewSticker } from "./sticker";
+import { drawBetaSticker, drawNewSticker } from "./sticker";
 import { UpdateCard } from "./updatecard";
 import { leaving } from "../telemetry/events";
 import { FeedbackResponseCard } from "./feedbackcard";
@@ -257,6 +257,7 @@ export class TitleScreen implements Screen {
       title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK);
       const fresh = it.id === "library" ? "characters" : it.id === "maps" ? it.id : null;
       if (fresh && isNew(fresh)) drawNewSticker(ctx, x + w + 14, y + h / 2 - 4);
+      if (it.id === "maps") drawBetaSticker(ctx, x - 14, y + h / 2 - 4, 0.85);
     });
     // the brawl plays over the menu: fighters stand on the cards and the logo
     if (this.brawl) { this.brawl.update(dt); this.brawl.draw(ctx, dt); }
