@@ -9,12 +9,12 @@ import { drawImageIn } from "./images";
 import { wrapLines } from "./text";
 import { card, hover, label, title, FONT, INK } from "./ui";
 
-const LINE = 1.25;
+export const LINE = 1.25;
 /** The "Developer (Ben):" line over a response. */
 const BY = 46;
 
 /** Every line of `text` (its own line breaks kept) at the largest size from `size` down to `min` that fits `maxH`; cut with "…" if even `min` doesn't. */
-function fitLines(ctx: CanvasRenderingContext2D, text: string, w: number, maxH: number, size: number, min: number): { lines: string[]; size: number } {
+export function fitLines(ctx: CanvasRenderingContext2D, text: string, w: number, maxH: number, size: number, min: number): { lines: string[]; size: number } {
   for (let s = size; ; s -= 2) {
     const lines = text.split("\n").flatMap((p) => (p.trim() ? wrapLines(ctx, p, w, s, 999, 500) : [""]));
     const fits = Math.floor(maxH / (s * LINE));
