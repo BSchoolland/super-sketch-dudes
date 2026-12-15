@@ -47,7 +47,10 @@ export interface MapJob {
   retries: number;
   claimedAt: number;
   createdAt: number;
+  /** Bumped by anything that changes it later (sharing, holds), so it says nothing about how long making it took. */
   updatedAt: number;
+  /** When the worker last finished it; absent on maps finished before this was recorded. */
+  doneAt?: number;
   moderation: Judgements | null;
   /** The live version's folder name under map-gen/<id>/, once one is made. Earlier versions stay on disk. */
   version: string | null;
@@ -152,8 +155,8 @@ export function entryOf(job: MapJob): MapEntry {
 /** How long a map takes to make once claimed: the middle of the last finished ones, or MAP_TYPICAL_MS before any. */
 const MAP_TYPICAL_MS = 15 * 60_000;
 function typicalMs(): number {
-  const took = [...jobs.values()].filter((j) => j.status === "done" && j.claims.length).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20)
-    .map((j) => j.updatedAt - j.claims[j.claims.length - 1]).filter((ms) => ms > 0).sort((a, b) => a - b);
+  const took = [...jobs.values()].flatMap((j) => (j.status === "done" && j.doneAt && j.claims.length ? [{ doneAt: j.doneAt, ms: j.doneAt - j.claims[j.claims.length - 1] }] : []))
+    .sort((a, b) => b.doneAt - a.doneAt).slice(0, 20).map((t) => t.ms).filter((ms) => ms > 0).sort((a, b) => a - b);
   return took.length ? took[Math.floor(took.length / 2)] : MAP_TYPICAL_MS;
 }
 /** When a map in line or being made should be ready: being made, its claim plus the usual; in line, behind the ones ahead of it, MAP_SLOTS at a time. */
@@ -281,6 +284,7 @@ export function attachMapJobs(api: express.Router, opts: MapJobOptions): string 
 
   const set = (job: MapJob, status: MapJob["status"], stage: string, error: string | null = null): void => {
     job.status = status; job.stage = stage; job.error = error;
+    if (status === "done") job.doneAt = Date.now();
     touch(job);
   };
 
