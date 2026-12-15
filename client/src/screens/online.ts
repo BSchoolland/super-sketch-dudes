@@ -164,6 +164,8 @@ export class OnlineScreen implements Screen {
       this.context = { transport: new WebSocketTransport(), mesh: null, id: 0, room: null, ...(map ? { map } : {}) };
       this.context.mesh = roomMesh(this.context.transport, () => this.context.id);
     }
+    // before the way in: a page that names its player takes over from their other tabs, which leave their rooms first
+    if (account.session) this.context.transport.sendLobby({ t: "name", session: account.session });
     if (this.context.room) this.phase = "lobby";
     else if (typeof entry === "object" && entry) { this.context.transport.sendLobby({ t: "join", code: entry.join }); this.phase = "waiting"; }
     else if (entry === "private") { this.context.transport.sendLobby({ t: "create", public: false }); this.phase = "waiting"; }
@@ -178,14 +180,13 @@ export class OnlineScreen implements Screen {
     else throw new Error("online screen with neither a room nor a way in");
     this.unsubscribers.push(
       this.context.transport.onLobby((message) => this.onMessage(message)),
-      this.context.transport.onClose(() => { this.error = "CONNECTION LOST"; this.phase = "error"; }),
+      this.context.transport.onClose((cause) => { this.error = cause === "elsewhere" ? "OPENED IN ANOTHER TAB" : "CONNECTION LOST"; this.phase = "error"; }),
     );
     this.context.transport.ready.catch((error) => {
       console.error(error);
       this.error = "COULD NOT CONNECT";
       this.phase = "error";
     });
-    if (account.session) this.context.transport.sendLobby({ t: "name", session: account.session });
   }
 
   update(dt: number, m: MenuInput): Screen | null {
