@@ -3,7 +3,7 @@
 // The image comes back on a flat paper background; generator/map-tools/key.py makes that see-through.
 // Look at every image before it ships: anything it added that generator/moderate.ts would block must not go in.
 import fs from "node:fs";
-import { codexBusy, drawSheetCodex } from "../codex-sheet";
+import { drawSheetCodex } from "../codex-sheet";
 
 const args = process.argv.slice(2);
 const i = args.indexOf("--prompt");
@@ -12,11 +12,6 @@ const [ref, out] = args.filter((a, k) => !a.startsWith("--") && (k === 0 || args
 if (!ref || !out || !prompt) { console.error('usage: npx tsx generator/map-tools/image.ts <reference.png> <out.png> --prompt "…"'); process.exit(2); }
 if (!fs.existsSync(ref)) { console.error(`no reference image at ${ref}`); process.exit(2); }
 
-const busy = await codexBusy();
-if (busy) {
-  console.error(`the image model isn't available for maps right now (${busy}). Draw what you needed with the kit instead (marker strokes, coloring in), in the maker's colors.`);
-  process.exit(3);
-}
 try {
   const r = await drawSheetCodex(ref, out, prompt);
   console.log(`wrote ${out} in ${(r.ms / 1000).toFixed(0)}s`);

@@ -3,30 +3,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tellBen } from "./mod-alerts";
 import type { SheetResult } from "./sheet";
 
 const CODEX_DRIVER = "gpt-6-luna";
-/** The codex pool is shared with BenBot's gpt-* work; past this weekly % the character generator leaves it alone. */
-const WEEKLY_CAP = Number(process.env.GENERATOR_CODEX_WEEKLY_CAP ?? 85);
-const LIMITS = process.env.USAGE_LIMITS ?? path.join(os.homedir(), "Projects/benbot/scripts/usage-limits");
-
-/** Why codex shouldn't draw this sheet, or "" if it should. */
-export async function codexBusy(): Promise<string> {
-  let out: string;
-  try {
-    out = execFileSync(LIMITS, ["codex", "--json"], { encoding: "utf8", timeout: 20_000 });
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return `can't check the codex pool: ${LIMITS} is missing`;
-    // the usage endpoint 403s now and then; a broken login will show up in the codex call itself
-    console.error(`usage-limits codex failed, drawing with codex anyway: ${e instanceof Error ? e.message : e}`);
-    return "";
-  }
-  const weekly = JSON.parse(out).limits?.weekly?.percent;
-  if (typeof weekly !== "number") return `can't check the codex pool: no limits.weekly.percent in ${out.slice(0, 200)}`;
-  return weekly >= WEEKLY_CAP ? `codex weekly pool at ${weekly}% (the generator stops at ${WEEKLY_CAP}%)` : "";
-}
 
 export async function codexFellBack(reason: string, apiModel: string): Promise<void> {
   await tellBen(`⚠️ a generator sheet went to the paid ${apiModel} API.\n\`${reason.slice(0, 300)}\``);

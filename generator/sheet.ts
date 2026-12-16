@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import OpenAI, { toFile } from "openai";
-import { codexBusy, codexFellBack, drawSheetCodex } from "./codex-sheet";
+import { codexFellBack, drawSheetCodex } from "./codex-sheet";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
 
 export const SHEET_MODEL = "gpt-image-2.5-sunburst";
@@ -45,18 +45,14 @@ export async function drawFromDrawing(drawingPath: string, outPath: string, prom
   const backend = process.env.GENERATOR_SHEET_BACKEND ?? "api";
   if (backend === "api") return drawSheetApi(drawingPath, outPath, prompt);
   if (backend !== "codex") throw new Error(`GENERATOR_SHEET_BACKEND must be api or codex, not ${backend}`);
-  // GENERATOR_SHEET_BACKEND=codex draws through Ben's ChatGPT login; the paid API covers a failed or rationed codex
-  let codexError = await codexBusy();
-  if (!codexError) {
-    try {
-      return await drawSheetCodex(drawingPath, outPath, prompt);
-    } catch (e) {
-      codexError = e instanceof Error ? e.message : String(e);
-    }
+  try {
+    return await drawSheetCodex(drawingPath, outPath, prompt);
+  } catch (e) {
+    const codexError = e instanceof Error ? e.message : String(e);
+    console.error(`no codex sheet, drawing with ${SHEET_MODEL} instead: ${codexError}`);
+    await codexFellBack(codexError, SHEET_MODEL);
+    return { ...(await drawSheetApi(drawingPath, outPath, prompt)), codexError };
   }
-  console.error(`no codex sheet, drawing with ${SHEET_MODEL} instead: ${codexError}`);
-  await codexFellBack(codexError, SHEET_MODEL);
-  return { ...(await drawSheetApi(drawingPath, outPath, prompt)), codexError };
 }
 
 async function drawSheetApi(drawingPath: string, outPath: string, prompt: string): Promise<SheetResult> {
