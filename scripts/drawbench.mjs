@@ -39,7 +39,8 @@ async function bench(root, opts) {
 }
 
 const SAME = { w: 4800, h: 3000, load: 3000, loadFills: 150, strokes: 150, fills: 40, undos: 190 };
-const BIG = { w: 48000, h: 30000, load: 100_000, loadFills: 3000, strokes: 150, fills: 40, undos: 190, background: 1 };
+// fills tapped at random here would mostly land on the open background, each a page-wide flood: the load has one
+const BIG = { w: 48000, h: 30000, load: 100_000, loadFills: 3000, strokes: 150, fills: 0, undos: 150, background: 1 };
 const rows = [];
 // the old pad repaints every fill on each undo: a handful is all it can do in a sitting
 if (only !== "new") rows.push(["old, 4800x3000", await bench(other, { ...SAME, fills: 10, undos: 3 })]);
