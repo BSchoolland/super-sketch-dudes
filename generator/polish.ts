@@ -9,11 +9,12 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { POLISH_JOB_MINUTES } from "../shared/config";
 import type { GeneratedBundle } from "../shared/gen/load";
-import { GenerationError, makeWorktree, removeWorktree, runAgent, runsTool, sheetCost, type GeneratorIO } from "./character";
+import { AGENT_MODEL, GenerationError, makeWorktree, removeWorktree, runAgent, runsTool, sheetCost, type GeneratorIO } from "./character";
 import { polishGate, workOf } from "./polish-gate";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TIMEOUT_MS = Number(process.env.POLISH_TIMEOUT_MIN ?? POLISH_JOB_MINUTES) * 60_000;
+const MODEL = process.env.GENERATOR_POLISH_MODEL ?? AGENT_MODEL;
 
 export interface PolishJobSpec {
   id: string;
@@ -115,7 +116,7 @@ export async function runPolish(job: PolishJobSpec, live: string, dir: string, r
   const payloadFile = path.join(work, "polish.json");
   try {
     const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(payloadFile),
-      { timeoutMs: TIMEOUT_MS, stages: POLISH_STAGES, stageOf: polishStage, resume });
+      { timeoutMs: TIMEOUT_MS, stages: POLISH_STAGES, stageOf: polishStage, resume, model: MODEL });
     fs.writeFileSync(path.join(dir, "agent-final.txt"), result.text);
     // keep what it made, payload or not
     for (const f of ["polish.json", `${job.fighterId}.fighter.js`]) if (fs.existsSync(path.join(work, f))) fs.copyFileSync(path.join(work, f), path.join(dir, f));
