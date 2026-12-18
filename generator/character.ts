@@ -9,6 +9,7 @@ import type { CheckReport } from "./checks";
 import type { CpuStudy } from "../shared/cpu-study";
 import { CHARACTER_JOB_MINUTES } from "../shared/config";
 import { AGENT_STAGES } from "../shared/generation-steps";
+import { playerSaid, type CharacterHint } from "../shared/account";
 import { agentLimit } from "./limit";
 
 export const AGENT_MODEL = process.env.GENERATOR_MODEL ?? "claude-opus-5-5";
@@ -19,7 +20,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const TIMEOUT_MS = Number(process.env.GENERATOR_TIMEOUT_MIN ?? CHARACTER_JOB_MINUTES) * 60_000;
 
-export interface JobSpec { id: string; fighterId: string; playerName: string; hint?: { name: string; description: string } | null }
+export interface JobSpec { id: string; fighterId: string; playerName: string; hint?: CharacterHint | null }
 
 export interface CharacterReport {
   fighterId: string;
@@ -88,9 +89,7 @@ export async function runCharacter(job: JobSpec, prep: PreparedCharacter, dir: s
   const t0 = Date.now();
   const { wt, work, drawing } = prep;
   const rel = (p: string) => path.relative(wt, p);
-  const notes = job.hint
-    ? [job.hint.name ? `The player named it "${job.hint.name}".` : "", job.hint.description ? `The player says: "${job.hint.description}".` : ""].filter(Boolean).join(" ")
-    : "The player didn't name or describe it.";
+  const notes = (job.hint && playerSaid(job.hint, "says")) || "The player didn't name or describe it.";
   // read per job, so a prompt edit reaches the next character without restarting the worker
   const prompt = fs.readFileSync(path.join(here, "PROMPT.md"), "utf8").replace(/\{\{DRAWING\}\}/g, rel(drawing)).replace(/\{\{WORK\}\}/g, rel(work)).replace(/\{\{ID\}\}/g, job.fighterId).replace("{{NOTES}}", notes);
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt);

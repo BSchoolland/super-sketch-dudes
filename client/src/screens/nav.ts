@@ -1,4 +1,4 @@
-import type { LibraryEntry } from "../../../shared/account";
+import type { CharacterHint, LibraryEntry } from "../../../shared/account";
 import type { FighterChoice } from "../fighters";
 import type { DrawPad } from "./pad";
 import type { Screen } from "./ui";
@@ -6,7 +6,7 @@ import type { DeviceId } from "../input/devices";
 import type { MapSource } from "../mapgen/api";
 import type { PresetMap } from "./online";
 
-export interface CharacterHint { name: string; description: string }
+export type { CharacterHint };
 
 /** Where the account screens can go; app.ts builds it so screens don't import each other in a circle. */
 export interface Nav {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import type express from "express";
-import type { LibraryEntry, Player } from "../shared/account";
+import type { CharacterHint, LibraryEntry, Player } from "../shared/account";
 import type { CharStatus } from "../shared/account";
 import { buildGenerated } from "../shared/gen/load";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
@@ -47,7 +47,7 @@ export interface CharacterJob extends BudgetJob {
   retries: number;
   origin: LibraryEntry["origin"];
   /** What the player typed about it, if anything: the design pass reads it. */
-  hint: { name: string; description: string } | null;
+  hint: CharacterHint | null;
   /** Listed in COMMUNITY once it's done. */
   public: boolean;
   createdAt: number;
@@ -228,7 +228,7 @@ export function retryJob(player: Player | null, fighterId: string, parent: strin
  * as "queued". Strokes that can't be kept don't stop the character. `parent` is the trace the job came from: the
  * creator's request.
  */
-export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): CharacterJob {
+export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: CharacterHint | null; public: boolean; parent: string | null }): CharacterJob {
   const drawingPath = path.join(genDir, "drawings", `${spec.fighterId}.png`);
   fs.mkdirSync(path.dirname(drawingPath), { recursive: true });
   fs.writeFileSync(drawingPath, spec.png);

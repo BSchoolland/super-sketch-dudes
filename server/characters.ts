@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type express from "express";
-import { COMMUNITY_PAGE, COMMUNITY_SORTS, DRAW_PNG_MAX_BYTES, isGuest, HINT_DESCRIPTION_MAX, HINT_NAME_MAX, FEATURED, FEATURED_PER_CREATOR, brawlWeight, type CommunityCharacter, type FeaturedCharacter } from "../shared/account";
+import { COMMUNITY_PAGE, COMMUNITY_SORTS, DRAW_PNG_MAX_BYTES, isGuest, parseHint, FEATURED, FEATURED_PER_CREATOR, brawlWeight, type CommunityCharacter, type FeaturedCharacter } from "../shared/account";
 import { playerOf } from "./auth";
 import type { WideEvent } from "../shared/wide";
 import type { LibraryEntry } from "../shared/account";
@@ -167,16 +167,14 @@ export function attachCharacters(api: express.Router, token = "", dataDir = ""):
     });
   }
 
-  // { png: <data URL>, strokes? (shared/strokes.ts), name?, description? } -> the new library entry, queued for the character generator
+  // { png: <data URL>, strokes? (shared/strokes.ts), name?, description?, moves? { special?, side?, up?, down? } } -> the new library entry, queued for the character generator
   api.post("/characters", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
     const png = typeof req.body?.png === "string" ? decodePng(req.body.png) : null;
     if (!png) return res.status(400).json({ error: "drawing must be a PNG data URL" });
     if (png.length > DRAW_PNG_MAX_BYTES) return res.status(400).json({ error: "drawing too large" });
-    const name = String(req.body?.name ?? "").replace(/[^\w .'!?-]/g, "").trim().slice(0, HINT_NAME_MAX).toUpperCase();
-    const description = String(req.body?.description ?? "").replace(/\s+/g, " ").trim().slice(0, HINT_DESCRIPTION_MAX);
-    const hint = name || description ? { name, description } : null;
+    const hint = parseHint(req.body ?? {});
     if (req.body?.public !== undefined && typeof req.body.public !== "boolean") return res.status(400).json({ error: "public must be true or false" });
     const event = res.locals.event as WideEvent | undefined;
     const ip = clientIp(req);

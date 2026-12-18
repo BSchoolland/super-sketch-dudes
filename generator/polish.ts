@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { POLISH_JOB_MINUTES } from "../shared/config";
+import { playerSaid, type CharacterHint } from "../shared/account";
 import type { GeneratedBundle } from "../shared/gen/load";
 import { AGENT_MODEL, GenerationError, makeWorktree, removeWorktree, runAgent, runsTool, sheetCost, type GeneratorIO } from "./character";
 import { polishGate, workOf } from "./polish-gate";
@@ -27,7 +28,7 @@ export interface PolishJobSpec {
   name: string | null;
   tagline: string | null;
   description: string | null;
-  hint: { name: string; description: string } | null;
+  hint: CharacterHint | null;
 }
 
 export interface PolishReport { fighterId: string; mode: "resumed" | "fresh"; why: string; wallMs: number; costUsd: number; imageCostUsd: number; sessionId: string; sounds: string[]; taunt: string[]; notes: string }
@@ -103,7 +104,7 @@ export async function runPolish(job: PolishJobSpec, live: string, dir: string, r
   fs.mkdirSync(path.join(work, "sfx"), { recursive: true });
 
   const rel = path.relative(wt, work);
-  const said = job.hint ? [job.hint.name ? `The player named it "${job.hint.name}".` : "", job.hint.description ? `The player said: "${job.hint.description}".` : ""].filter(Boolean).join(" ") || "The player didn't name or describe it." : "What the player typed about it isn't on record.";
+  const said = job.hint ? playerSaid(job.hint, "said") || "The player didn't name or describe it." : "What the player typed about it isn't on record.";
   // read per job, so a prompt edit reaches the next pass without restarting the worker
   const read = (f: string) => fs.readFileSync(path.join(here, f), "utf8");
   const prompt = (read(mode === "resumed" ? "POLISH-RESUMED.md" : "POLISH-FRESH.md") + "\n" + read("POLISH-PROMPT.md"))

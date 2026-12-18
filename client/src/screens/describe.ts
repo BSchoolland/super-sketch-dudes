@@ -5,7 +5,7 @@ import { consumeTaps } from "../input/pointer";
 import { fingers } from "../input/fingers";
 import { uncoveredView } from "../input/keyboard";
 import { sfx } from "../audio/audio";
-import { HINT_DESCRIPTION_MAX, HINT_NAME_MAX } from "../../../shared/account";
+import { HINT_DESCRIPTION_MAX, HINT_MOVE_MAX, HINT_MOVES, HINT_NAME_MAX, type CharacterHint, type HintMove } from "../../../shared/account";
 import { library, playingAsGuest } from "../account";
 import { bg, card, label, title, type Screen, INK } from "./ui";
 import { ButtonMenu, inside, type Button } from "./buttons";
@@ -15,7 +15,7 @@ import type { DrawPad } from "./pad";
 import { padPng } from "./padtools";
 import { STROKES_MAX_BYTES } from "../../../shared/strokes";
 import { TextField } from "./textfield";
-import type { CharacterHint, Nav } from "./nav";
+import type { Nav } from "./nav";
 import { tourBegin } from "./tour";
 import { wrapped } from "./text";
 
@@ -31,6 +31,8 @@ interface Layout {
   hint: { y: number; size: number };
   resting: { x: number; y: number; w: number; size: number };
   pub: Rect & { size: number };
+  /** DESCRIBE MOVES, beside SHARE WITH EVERYONE; `cap` is the moves' caption column inside the description's card. */
+  moves: Rect & { size: number; cap: number };
   send: Rect & { size: number };
   /** KEEP DRAWING's x; the rest as `send`. */
   backX: number;
@@ -45,6 +47,7 @@ const DESK: Layout = {
   hint: { y: 668, size: 24 },
   resting: { x: 960, y: 960, w: 960, size: 24 },
   pub: { x: 960, y: 690, w: 480, h: 80, size: 32 },
+  moves: { x: 1460, y: 690, w: 340, h: 80, size: 30, cap: 220 },
   send: { x: 960, y: 800, w: 400, h: 110, size: 34 },
   backX: 1400,
 };
@@ -59,12 +62,15 @@ const TOUCH: Layout = {
   hint: { y: 778, size: 34 },
   resting: { x: 50, y: 820, w: 600, size: 30 },
   pub: { x: 720, y: 800, w: 640, h: 100, size: 40 },
+  moves: { x: 1380, y: 800, w: 490, h: 100, size: 38, cap: 330 },
   send: { x: 720, y: 930, w: 560, h: 130, size: 46 },
   backX: 1310,
 };
 
 const NAME_CAPTION = "NAME (optional)";
 const DESC_CAPTION = "WHAT IS IT? WHAT DOES IT DO? (optional)";
+const MOVES_CAPTION = "WHAT DO ITS SPECIALS DO? (optional)";
+const MOVES = Object.keys(HINT_MOVES) as HintMove[];
 
 /**
  * Between the pad and creation: an optional name and a line or two about the character, so the
@@ -75,6 +81,9 @@ export class DescribeScreen implements Screen {
   private menu = new ButtonMenu();
   private name: TextField;
   private description: TextField;
+  /** A box for each special, shown in the description's place while `showMoves`. */
+  private moves: Record<HintMove, TextField>;
+  private showMoves: boolean;
   private sending = false;
   /** Listed in COMMUNITY for anyone to save. */
   private pub = true;
@@ -87,8 +96,13 @@ export class DescribeScreen implements Screen {
     const touch = fingers();
     this.L = touch ? TOUCH : DESK;
     // on a phone the keyboard would cover the page before it's been seen: it comes up when a field is tapped
-    this.name = new TextField({ maxLength: HINT_NAME_MAX, upper: true, quiet: touch, value: hint?.name, onSubmit: () => this.description.el.focus(), onCancel: () => this.back() });
+    this.name = new TextField({ maxLength: HINT_NAME_MAX, upper: true, quiet: touch, value: hint?.name, onSubmit: () => (this.showMoves ? this.moves[MOVES[0]] : this.description).el.focus(), onCancel: () => this.back() });
     this.description = new TextField({ maxLength: HINT_DESCRIPTION_MAX, multiline: true, quiet: true, value: hint?.description, onSubmit: () => this.send(), onCancel: () => this.back() });
+    this.moves = Object.fromEntries(MOVES.map((k, i) => [k, new TextField({
+      maxLength: HINT_MOVE_MAX, quiet: true, value: hint?.moves?.[k],
+      onSubmit: () => (i + 1 < MOVES.length ? this.moves[MOVES[i + 1]].el.focus() : this.send()), onCancel: () => this.back(),
+    })])) as Record<HintMove, TextField>;
+    this.showMoves = !!hint?.moves && Object.keys(hint.moves).length > 0;
     this.menu.focus = playingAsGuest() ? 0 : 1;
   }
 
@@ -103,19 +117,32 @@ export class DescribeScreen implements Screen {
       ...(playingAsGuest() ? [] : [{ id: "public", ...pub, text: "SHARE WITH EVERYONE", checked: this.pub, disabled: this.sending }]),
       { id: "send", ...send, text: this.sending ? "…" : "CREATE CHARACTER", disabled: this.sending },
       { id: "back", ...send, x: backX, text: "KEEP DRAWING", disabled: this.sending },
+      // last, so focus still starts on CREATE CHARACTER
+      { id: "moves", ...this.L.moves, text: this.showMoves ? "DESCRIPTION" : "DESCRIBE MOVES", disabled: this.sending },
     ];
   }
 
   /** The field being typed into while a phone's keyboard covers part of the screen, and where it goes instead. */
   private typing(): { field: TextField; at: Field; caption: string; open: Rect } | null {
     if (this.L !== TOUCH) return null;
-    const field = [this.name, this.description].find((f) => document.activeElement === f.el);
+    const field = this.fields().find((f) => document.activeElement === f.el);
     const open = field && uncoveredView();
     if (!field || !open) return null;
-    const desc = field === this.description, base = desc ? this.L.desc : this.L.name;
+    const desc = field === this.description, move = MOVES.find((k) => this.moves[k] === field), base = desc ? this.L.desc : this.L.name;
     const w = Math.min(base.w, open.w - 80), y = open.y + Math.min(110, open.h * 0.2);
     const h = desc ? Math.max(base.font * 2.4, Math.min(base.h, open.y + open.h - y - 30)) : base.h;
-    return { field, at: { x: open.x + (open.w - w) / 2, y, w, h, font: base.font }, caption: desc ? DESC_CAPTION : NAME_CAPTION, open };
+    const caption = desc ? DESC_CAPTION : move ? `${HINT_MOVES[move].toUpperCase()} (optional)` : NAME_CAPTION;
+    return { field, at: { x: open.x + (open.w - w) / 2, y, w, h, font: move ? this.L.desc.font : base.font }, caption, open };
+  }
+
+  private fields(): TextField[] {
+    return [this.name, this.description, ...MOVES.map((k) => this.moves[k])];
+  }
+
+  /** Each special's row in the description's card: its caption on the left, its box on the right. */
+  private moveRows(): { k: HintMove; at: Rect }[] {
+    const d = this.L.desc, gap = 10, h = (d.h - gap * (MOVES.length - 1)) / MOVES.length;
+    return MOVES.map((k, i) => ({ k, at: { x: d.x, y: d.y + i * (h + gap), w: d.w, h } }));
   }
 
   update(dt: number, m: MenuInput): Screen | null {
@@ -130,6 +157,10 @@ export class DescribeScreen implements Screen {
     }
     const pressed = this.menu.update(this.buttons(), m, taps);
     if (pressed === "public") this.pub = !this.pub;
+    else if (pressed === "moves") {
+      (document.activeElement as HTMLElement | null)?.blur();
+      this.showMoves = !this.showMoves;
+    }
     else if (pressed === "send") this.send();
     else if (pressed === "back" || (m.back && !this.sending)) return this.back();
     return null;
@@ -138,9 +169,8 @@ export class DescribeScreen implements Screen {
   draw(ctx: CanvasRenderingContext2D): void {
     bg(ctx, this.t);
     const L = this.L, typing = this.typing();
-    this.name.el.style.visibility = this.description.el.style.visibility = "";
+    for (const f of this.fields()) f.el.style.visibility = typing ? (f === typing.field ? "" : "hidden") : "";
     if (typing) {
-      (typing.field === this.name ? this.description : this.name).el.style.visibility = "hidden";
       this.field(ctx, typing.field, typing.caption, typing.at);
       // the drawing, in what room is left under the field
       const { at, open } = typing, top = at.y + at.h + 40, size = Math.min(520, open.y + open.h - top - 30, open.w - 80);
@@ -150,13 +180,37 @@ export class DescribeScreen implements Screen {
     title(ctx, "WHO IS THIS?", VIEW_W / 2, 90, L === TOUCH ? 64 : 56);
     this.drawArt(ctx, L.art);
     this.field(ctx, this.name, NAME_CAPTION, L.name);
-    this.field(ctx, this.description, DESC_CAPTION, L.desc);
-    if (!this.name.value && !this.description.value) label(ctx, "leave both empty and it's all read from the drawing", L.form.x, L.hint.y, L.hint.size, PENCIL, "left");
+    if (this.showMoves) this.drawMoves(ctx);
+    else {
+      for (const k of MOVES) this.moves[k].el.style.visibility = "hidden";
+      this.field(ctx, this.description, DESC_CAPTION, L.desc);
+    }
+    if (!this.name.value && !this.description.value && !this.hint().moves) label(ctx, "leave both empty and it's all read from the drawing", L.form.x, L.hint.y, L.hint.size, PENCIL, "left");
     const buttons = this.buttons();
     this.menu.draw(ctx, buttons);
     const resting = myLibrary.standing?.resting;
     if (resting) wrapped(ctx, restWords(resting).sent, L.resting.x, L.resting.y, L.resting.w, L.resting.size, PENCIL, 2, "left");
     if (this.problem) label(ctx, this.problem, VIEW_W / 2, VIEW_H - 40, L === TOUCH ? 36 : 28, RED);
+  }
+
+  /** The specials' boxes in the description's place. */
+  private drawMoves(ctx: CanvasRenderingContext2D): void {
+    const L = this.L, font = Math.min(L.desc.font, 38);
+    this.description.el.style.visibility = "hidden";
+    label(ctx, MOVES_CAPTION, L.desc.x, L.desc.y - 22, L.label, PENCIL, "left", 800);
+    for (const { k, at } of this.moveRows()) {
+      const field = this.moves[k];
+      card(ctx, at.x, at.y, at.w, at.h, INK, document.activeElement === field.el);
+      label(ctx, HINT_MOVES[k].toUpperCase(), at.x + 20, at.y + at.h / 2 + font * 0.36, font * 0.8, PENCIL, "left", 800, L.moves.cap - 30);
+      field.el.style.textAlign = "left";
+      field.place(at.x + L.moves.cap, at.y + 8, at.w - L.moves.cap - 20, at.h - 16, font);
+    }
+  }
+
+  /** What's been typed so far, as it's sent. */
+  private hint(): CharacterHint {
+    const moves = Object.fromEntries(MOVES.map((k) => [k, this.moves[k].value.trim()]).filter(([, v]) => v));
+    return { name: this.name.value.trim(), description: this.description.value.trim(), ...(Object.keys(moves).length ? { moves } : {}) };
   }
 
   private drawArt(ctx: CanvasRenderingContext2D, art: Rect): void {
@@ -174,22 +228,21 @@ export class DescribeScreen implements Screen {
 
   private back(): Screen {
     sfx.menuBack();
-    const hint = { name: this.name.value.trim(), description: this.description.value.trim() };
+    const hint = this.hint();
     this.dispose();
     this.pad.locked = false;
     return this.nav.create(this.pad, hint);
   }
 
   private dispose(): void {
-    this.name.remove();
-    this.description.remove();
+    for (const f of this.fields()) f.remove();
   }
 
   private send(): void {
     if (this.sending) return;
     this.sending = true;
     this.problem = "";
-    const hint = { name: this.name.value.trim(), description: this.description.value.trim() };
+    const hint = this.hint();
     (async () => {
       const out = await padPng(this.pad);
       if ("problem" in out) throw new Error(out.problem);

@@ -149,8 +149,37 @@ export const FEATURED = 8, FEATURED_PER_CREATOR = 2;
 
 /** Longest side of the drawing the client uploads; the server rejects bigger. */
 export const DRAW_PNG_MAX_BYTES = 900_000;
-/** The optional name and description a player gives a new character. */
-export const HINT_NAME_MAX = 28, HINT_DESCRIPTION_MAX = 720;
+/** The optional name, description and words on each special a player gives a new character. */
+export const HINT_NAME_MAX = 28, HINT_DESCRIPTION_MAX = 720, HINT_MOVE_MAX = 200;
+/** The moves a player can say something about, as the describe page and the generator name them. */
+export const HINT_MOVES = { special: "special", side: "side special", up: "up special", down: "down special" } as const;
+export type HintMove = keyof typeof HINT_MOVES;
+export interface CharacterHint { name: string; description: string; moves?: Partial<Record<HintMove, string>> }
+
+const oneLine = (v: unknown, max: number): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+/** What a player typed about a drawing they sent (POST /characters' body), cleaned; null if they typed nothing. */
+export function parseHint(body: { name?: unknown; description?: unknown; moves?: unknown }): CharacterHint | null {
+  const name = String(body.name ?? "").replace(/[^\w .'!?-]/g, "").trim().slice(0, HINT_NAME_MAX).toUpperCase();
+  const description = oneLine(body.description, HINT_DESCRIPTION_MAX);
+  const given = body.moves && typeof body.moves === "object" ? (body.moves as Record<string, unknown>) : {};
+  const moves: Partial<Record<HintMove, string>> = {};
+  for (const k of Object.keys(HINT_MOVES) as HintMove[]) {
+    const text = oneLine(given[k], HINT_MOVE_MAX);
+    if (text) moves[k] = text;
+  }
+  const any = Object.keys(moves).length > 0;
+  return name || description || any ? { name, description, ...(any ? { moves } : {}) } : null;
+}
+
+/** The player's words for the generator: `The player named it "X". The player says: "…". About its up special, the player says: "…".` */
+export function playerSaid(hint: CharacterHint, verb: "says" | "said"): string {
+  return [
+    hint.name ? `The player named it "${hint.name}".` : "",
+    hint.description ? `The player ${verb}: "${hint.description}".` : "",
+    ...(Object.keys(HINT_MOVES) as HintMove[]).map((k) => (hint.moves?.[k] ? `About its ${HINT_MOVES[k]}, the player ${verb}: "${hint.moves[k]}".` : "")),
+  ].filter(Boolean).join(" ");
+}
 
 /** The Google OAuth client (project super-sketch-dudes) whose ID tokens the server accepts. */
 export const GOOGLE_CLIENT_ID = "568376323404-395dbb6rf9c6p8n3mhnd1obh4u4r1gc3.apps.googleusercontent.com";

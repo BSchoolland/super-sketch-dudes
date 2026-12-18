@@ -1,6 +1,6 @@
 import { site } from "./base";
 import type { ChosenSettings } from "../../shared/settings";
-import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Played, type Player, type LibraryEntry, isGuest } from "../../shared/account";
+import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type CharacterHint, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Played, type Player, type LibraryEntry, isGuest } from "../../shared/account";
 import { FRESH_MS, releasesSince, type Fresh, type Release } from "../../shared/releases";
 import type { Strokes } from "../../shared/strokes";
 import { sessionTrace } from "./telemetry/events";
@@ -280,7 +280,7 @@ export const library = {
   setBest: (id: string, best: boolean) => api<{ best: boolean }>(`/characters/community/${id}/best`, { method: "POST", body: JSON.stringify({ best }) }),
   featured: () => api<{ characters: FeaturedCharacter[]; made: number }>("/characters/featured"),
   /** `hint` is what the player typed on the describe page; the character generator's design pass reads it. */
-  create: (png: string, strokes: Strokes | null, hint: { name: string; description: string }, pub: boolean) => api<{ character: LibraryEntry; standing: GeneratorStanding }>("/characters", { method: "POST", body: JSON.stringify({ png, strokes, ...hint, public: pub }) }),
+  create: (png: string, strokes: Strokes | null, hint: CharacterHint, pub: boolean) => api<{ character: LibraryEntry; standing: GeneratorStanding }>("/characters", { method: "POST", body: JSON.stringify({ png, strokes, ...hint, public: pub }) }),
   /** TRY AGAIN on a character that failed through no fault of the player's (`retryable`): free, once. */
   retry: (id: string) => api<{ character: LibraryEntry; standing: GeneratorStanding }>(`/characters/${id}/retry`, { method: "POST" }),
   get: (id: string) => api<{ character: LibraryEntry }>(`/characters/${id}`),
