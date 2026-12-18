@@ -1,3 +1,4 @@
+// The fill as it was before draw/flood.ts (client/src/screens/fill.ts at 692cd20), kept to check the tiled fill paints the same pixels.
 /** How far (summed RGB) a pixel can be from the tapped one and still fill: soaks up a line's antialiased fringe. */
 const FILL_TOLERANCE = 96;
 /** The fill reaches this far past its region to recolor the line's fringe instead of leaving a pale seam. */

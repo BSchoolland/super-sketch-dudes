@@ -219,7 +219,7 @@ export class MapDrawScreen implements Screen {
     if (!name || this.sending) { this.problem = name ? "" : "Give your map a name first."; return; }
     this.sending = true; this.problem = "";
     const p = this.pad;
-    mapJobsApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing: p.drawingPng(), markup: p.markupPng(), strokes: p.strokes() }).then(
+    p.drawingPng().then((drawing) => mapJobsApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing, markup: p.markupPng(), strokes: p.strokes() })).then(
       ({ id }) => { sfx.menuConfirm(); void refreshMadeMaps(); void refreshBounties(); this.next = this.nav.mapMaking(id); },
       (error: unknown) => {
         this.sending = false;

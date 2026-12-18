@@ -123,3 +123,11 @@ export async function decodePng(bytes: Uint8Array): Promise<Pixels> {
   }
   return { w, h, data };
 }
+
+/** Pixels as a PNG data URL. */
+export async function pngDataUrl(p: Pixels): Promise<string> {
+  const bytes = await encodePng(p);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:image/png;base64,${btoa(bin)}`;
+}

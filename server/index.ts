@@ -56,7 +56,7 @@ app.set("etag", false);
 app.use(legacyWorkerRoutes, legacyPageCalls);
 // a finished character carries nine PNG cells + a sheet as base64; a new character carries its drawing
 // a made map's files (MAP_PAYLOAD_MAX, base64) and a map maker's two drawings with their strokes: generous, a developer tool for now
-app.use((req, res, next) => express.json({ limit: req.path.includes("/worker/map-jobs/") ? "90mb" : req.path.endsWith("/maps") ? "24mb" : req.path.includes("/worker/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") ? "4mb" : req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : "8kb" })(req, res, next));
+app.use((req, res, next) => express.json({ limit: req.path.includes("/worker/map-jobs/") ? "90mb" : req.path.endsWith("/maps") ? "100mb" : req.path.includes("/worker/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") ? "4mb" : req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : "8kb" })(req, res, next));
 const api = express.Router();
 app.use(at("/api", `${PLAY}/api`), api);
 api.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });

@@ -1,16 +1,20 @@
 import { onPointer, type PointerStroke } from "../input/pointer";
 import { PAPER } from "../render/paper";
 import { FONT } from "../screens/ui";
-import { fillPixels } from "../screens/fill";
+import { pngDataUrl } from "../screens/png";
+import { Surface, type Op } from "../draw/surface";
+import { paintLive } from "../draw/live";
+import { hexRgba, type Rect } from "../draw/tile";
 import type { StrokesMark } from "../../../shared/strokes";
 import { MAP_PAD, MAP_PAD_MAX, MAP_STROKES_VERSION, type MapStrokes, type MapText } from "../../../shared/map-strokes";
 
 /**
  * The map pad: a page (1600x1000 to start) with two layers. Drawing is the map's art; Markup is the maker's notes to
  * whoever builds it (strokes and text), drawn over a faded drawing. Every point is kept in surface pixels; zoom only
- * changes the view, and scrolling past an edge grows the page that way (and the other way too, to keep its shape). Surface coordinates never move as it grows
- * (the page's corner can go negative); strokes() hands them out from the page's corner. Each layer is a canvas repainted from its marks, so undo is a replay. Not the character pad
- * (screens/pad.ts), which is square and kept exactly as it is.
+ * changes the view, and scrolling past an edge grows the page that way (and the other way too, to keep its shape).
+ * Surface coordinates never move as it grows (the page's corner can go negative); strokes() hands them out from the
+ * page's corner. Each layer is a Surface (draw/surface.ts), the character pad's: the same lines, fills and undo; here a
+ * fill may run off to the page's edge, and the notes are see-through over the drawing.
  */
 export const MAP_SIZES = [2, 4, 7, 11, 16, 22, 30, 40, 55, 75] as const;
 export const TEXT_SIZES = [18, 22, 26, 30, 36, 44, 52, 62, 74, 90] as const;
@@ -20,90 +24,15 @@ const { w: W, h: H } = MAP_PAD;
 const ZOOM_MAX = 8;
 /** The page grows in steps of this many surface pixels. */
 const GROW = 100;
+/** The pictures sent are at most this big; a bigger page is sent scaled down by halves to fit. */
+const PICTURE_MAX = { w: 4800, h: 3000 };
 
 /** The page: where its corner is in surface pixels, and its size. */
-interface Page { x: number; y: number; w: number; h: number }
-/** A view's own canvas, which is in surface pixels already: for the stroke being drawn. */
-const AS_IS: Page = { x: 0, y: 0, w: 0, h: 0 };
+type Page = Rect;
 
-type Entry = { kind: "mark"; mark: StrokesMark } | { kind: "text"; before: MapText | null; after: MapText | null; at: number };
+type Entry = { kind: "mark"; op: Op } | { kind: "text"; before: MapText | null; after: MapText | null; at: number };
 
-function surface(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  const g = c.getContext("2d", { willReadFrequently: true });
-  if (!g) throw new Error("the map pad needs Canvas 2D");
-  return [c, g];
-}
-
-function rgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  return [n >> 16, (n >> 8) & 255, n & 255];
-}
-
-/**
- * The page each fill was made on. A fill spreads to the page's edge, so replayed on a page that has grown since it
- * would run around line ends that used to stop at that edge; it stays inside the page it was made on.
- */
-const fillPage = new WeakMap<StrokesMark, Page>();
-
-/** Paints one mark onto a layer's canvas (which holds `page`) the way it was drawn. */
-function paint(g: CanvasRenderingContext2D, m: StrokesMark, layer: Layer, page: Page): void {
-  if (m.kind === "clear") {
-    if (layer === "drawing") { g.fillStyle = PAPER; g.fillRect(0, 0, page.w, page.h); } else g.clearRect(0, 0, page.w, page.h);
-    return;
-  }
-  if (m.kind === "fill") {
-    const made = fillPage.get(m) ?? page;
-    const x0 = Math.max(made.x, page.x), y0 = Math.max(made.y, page.y);
-    const x1 = Math.min(made.x + made.w, page.x + page.w), y1 = Math.min(made.y + made.h, page.y + page.h);
-    if (x1 > x0 && y1 > y0) flood(g, m.x - x0, m.y - y0, m.color, { x: x0 - page.x, y: y0 - page.y, w: x1 - x0, h: y1 - y0 });
-    return;
-  }
-  if (m.kind !== "pen" && m.kind !== "eraser") return;
-  g.save();
-  g.translate(-page.x, -page.y);
-  if (m.kind === "eraser") {
-    if (layer === "drawing") g.strokeStyle = g.fillStyle = PAPER;
-    else { g.globalCompositeOperation = "destination-out"; g.strokeStyle = g.fillStyle = "#000"; }
-  } else g.strokeStyle = g.fillStyle = m.color;
-  g.lineWidth = m.width; g.lineCap = "round"; g.lineJoin = "round";
-  const p = m.points;
-  if (p.length === 2) { g.beginPath(); g.arc(p[0], p[1], m.width / 2, 0, Math.PI * 2); g.fill(); }
-  else {
-    g.beginPath(); g.moveTo(p[0], p[1]);
-    for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
-    g.stroke();
-  }
-  g.restore();
-}
-
-/**
- * Fills the region around (x, y) the way the character pad does (screens/fill.ts), so a line's soft edge is recolored
- * instead of left as a pale seam; it may run off the page. The notes layer is read as if on paper, and what's filled
- * is opaque.
- */
-function flood(g: CanvasRenderingContext2D, x: number, y: number, color: string, area: Page): void {
-  const { w, h } = area;
-  if (x < 0 || y < 0 || x >= w || y >= h) return;
-  const img = g.getImageData(area.x, area.y, w, h), d = img.data;
-  const flat = new Uint8ClampedArray(d.length), [pr, pg, pb] = rgb(PAPER);
-  for (let i = 0; i < d.length; i += 4) {
-    const a = d[i + 3] / 255;
-    flat[i] = d[i] * a + pr * (1 - a); flat[i + 1] = d[i + 1] * a + pg * (1 - a); flat[i + 2] = d[i + 2] * a + pb * (1 - a); flat[i + 3] = 255;
-  }
-  const px = fillPixels(flat, w, h, x, y, rgb(color), true);
-  if (!px) return;
-  for (let j = 0; j < px.h; j++) {
-    for (let i = 0; i < px.w; i++) {
-      const o = (j * px.w + i) * 4;
-      if (!px.data[o + 3]) continue;
-      const k = ((px.y + j) * w + px.x + i) * 4;
-      d[k] = px.data[o]; d[k + 1] = px.data[o + 1]; d[k + 2] = px.data[o + 2]; d[k + 3] = 255;
-    }
-  }
-  g.putImageData(img, area.x, area.y);
-}
+const measure = document.createElement("canvas").getContext("2d")!;
 
 export class MapPad {
   layer: Layer = "drawing";
@@ -125,10 +54,9 @@ export class MapPad {
   onPick: ((r: number, g: number, b: number) => void) | null = null;
 
   readonly texts: MapText[] = [];
-  private marks: Record<Layer, StrokesMark[]> = { drawing: [], markup: [] };
+  private surfaces: Record<Layer, Surface> = MapPad.surfaces();
   private done: Record<Layer, Entry[]> = { drawing: [], markup: [] };
   private undone: Record<Layer, Entry[]> = { drawing: [], markup: [] };
-  private canvas: Record<Layer, [HTMLCanvasElement, CanvasRenderingContext2D]>;
   private current: { id: number; mark: Extract<StrokesMark, { kind: "pen" | "eraser" }> } | null = null;
   /** Fingers down for a pinch: id -> last point. */
   private touches = new Map<number, { x: number; y: number }>();
@@ -136,42 +64,46 @@ export class MapPad {
   private pan: { id: number; x: number; y: number } | null = null;
   private unsubscribe: (() => void) | null = null;
 
-  constructor(public rect: { x: number; y: number; w: number; h: number }) {
-    this.canvas = { drawing: surface(W, H), markup: surface(W, H) };
-    this.repaint("drawing");
-  }
+  constructor(public rect: { x: number; y: number; w: number; h: number }) {}
 
-  /** The page becomes `next`: both layers are made again at its size, keeping what was painted where it was. */
-  private resize(next: Page): void {
-    const before = this.page, old = this.canvas;
-    this.page = next;
-    this.canvas = { drawing: surface(next.w, next.h), markup: surface(next.w, next.h) };
-    const g = this.canvas.drawing[1];
-    g.fillStyle = PAPER; g.fillRect(0, 0, next.w, next.h);
-    for (const layer of ["drawing", "markup"] as const) this.canvas[layer][1].drawImage(old[layer][0], before.x - next.x, before.y - next.y);
-    this.revision++;
+  private static surfaces(): Record<Layer, Surface> {
+    return { drawing: new Surface(hexRgba(PAPER), hexRgba(PAPER)), markup: new Surface([0, 0, 0, 0], hexRgba(PAPER)) };
   }
 
   /** Starts from a map's strokes (a copy to edit): both layers and the notes' text, nothing to undo yet. */
   load(s: MapStrokes): void {
-    this.marks = { drawing: [...s.layers.drawing], markup: [...s.layers.markup] };
+    const page = { x: 0, y: 0, w: s.size[0], h: s.size[1] };
+    this.page = page;
+    this.surfaces = MapPad.surfaces();
+    for (const layer of ["drawing", "markup"] as const) {
+      for (const m of s.layers[layer]) {
+        const op = this.opOf(layer, m);
+        if (op) this.surfaces[layer].push(op);
+      }
+    }
     this.texts.splice(0, this.texts.length, ...s.texts.map((t) => ({ ...t })));
     this.done = { drawing: [], markup: [] };
     this.undone = { drawing: [], markup: [] };
-    const page = { x: 0, y: 0, w: s.size[0], h: s.size[1] };
-    for (const m of [...this.marks.drawing, ...this.marks.markup]) if (m.kind === "fill") fillPage.set(m, page);
-    this.page = page;
-    this.canvas = { drawing: surface(page.w, page.h), markup: surface(page.w, page.h) };
-    this.repaint("drawing");
-    this.repaint("markup");
     this.revision++;
     this.fit();
   }
 
-  attach(): void { if (!this.unsubscribe) this.unsubscribe = onPointer((s) => this.pointer(s)); }
-  detach(): void { this.unsubscribe?.(); this.unsubscribe = null; this.finish(); }
+  /** A mark made ready for a layer as it is now: a fill floods what's there, within the page. */
+  private opOf(layer: Layer, m: StrokesMark): Op | null {
+    const s = this.surfaces[layer];
+    if (m.kind === "pen" || m.kind === "eraser") return s.line(m);
+    if (m.kind === "fill") return s.fill(m, { ...this.page }, true);
+    if (m.kind === "clear") return s.clear();
+    throw new Error(`a map has no ${m.kind} marks`);
+  }
 
-  get blank(): boolean { return !this.marks.drawing.some((m) => m.kind === "pen" || m.kind === "fill"); }
+  attach(): void { if (!this.unsubscribe) this.unsubscribe = onPointer((s) => this.pointer(s)); }
+  detach(): void {
+    this.unsubscribe?.(); this.unsubscribe = null; this.finish();
+    this.surfaces.drawing.release(); this.surfaces.markup.release();
+  }
+
+  get blank(): boolean { return !this.surfaces.drawing.ops.some((o) => o.kind === "line" && o.mark.kind === "pen" || o.kind === "fill"); }
   get canUndo(): boolean { return this.done[this.layer].length > 0; }
   get canRedo(): boolean { return this.undone[this.layer].length > 0; }
   /** The pen's width in surface pixels. */
@@ -224,27 +156,29 @@ export class MapPad {
     const shape = W / H;
     if (w < h * shape) { const nw = Math.min(MAP_PAD_MAX.w, Math.ceil((h * shape) / GROW) * GROW); x -= Math.round((nw - w) / 2 / GROW) * GROW; w = nw; }
     if (h < w / shape) { const nh = Math.min(MAP_PAD_MAX.h, Math.ceil((w / shape) / GROW) * GROW); y -= Math.round((nh - h) / 2 / GROW) * GROW; h = nh; }
-    if (x !== this.page.x || y !== this.page.y || w !== this.page.w || h !== this.page.h) this.resize({ x, y, w, h });
+    if (x !== this.page.x || y !== this.page.y || w !== this.page.w || h !== this.page.h) { this.page = { x, y, w, h }; this.revision++; }
     this.keepInView();
   }
 
   undo(): void {
+    if (this.locked) return;
     const e = this.done[this.layer].pop();
-    if (!e || this.locked) return;
+    if (!e) return;
     this.undone[this.layer].push(e);
-    if (e.kind === "mark") { this.marks[this.layer].pop(); this.repaint(this.layer); }
+    if (e.kind === "mark") this.surfaces[this.layer].pop();
     else this.swapText(e.at, e.after, e.before);
     this.revision++;
   }
   redo(): void {
+    if (this.locked) return;
     const e = this.undone[this.layer].pop();
-    if (!e || this.locked) return;
+    if (!e) return;
     this.done[this.layer].push(e);
-    if (e.kind === "mark") { this.marks[this.layer].push(e.mark); paint(this.canvas[this.layer][1], e.mark, this.layer, this.page); }
+    if (e.kind === "mark") this.surfaces[this.layer].push(e.op);
     else this.swapText(e.at, e.before, e.after);
     this.revision++;
   }
-  clearLayer(): void { this.add({ kind: "clear" }); }
+  clearLayer(): void { this.add(this.surfaces[this.layer].clear()); }
 
   /** Puts down, changes (same index) or removes (empty text) a note's text. */
   setText(index: number | null, text: MapText | null): void {
@@ -263,11 +197,10 @@ export class MapPad {
   }
   /** The note's text under a surface point, if any. */
   textAt(px: number, py: number): number | null {
-    const g = this.canvas.markup[1];
     for (let i = this.texts.length - 1; i >= 0; i--) {
       const t = this.texts[i];
-      g.font = `700 ${t.size}px ${FONT}`;
-      const w = g.measureText(t.text).width;
+      measure.font = `700 ${t.size}px ${FONT}`;
+      const w = measure.measureText(t.text).width;
       if (px >= t.x - 8 && px <= t.x + w + 8 && py >= t.y - t.size && py <= t.y + t.size * 0.3) return i;
     }
     return null;
@@ -278,16 +211,10 @@ export class MapPad {
     this.undone[layer].length = 0;
     this.revision++;
   }
-  private add(mark: StrokesMark): void {
-    this.marks[this.layer].push(mark);
-    paint(this.canvas[this.layer][1], mark, this.layer, this.page);
-    this.push(this.layer, { kind: "mark", mark });
-  }
-  private repaint(layer: Layer): void {
-    const g = this.canvas[layer][1];
-    const p = this.page;
-    if (layer === "drawing") { g.fillStyle = PAPER; g.fillRect(0, 0, p.w, p.h); } else g.clearRect(0, 0, p.w, p.h);
-    for (const m of this.marks[layer]) paint(g, m, layer, p);
+  private add(op: Op | null): void {
+    if (!op) return;
+    this.surfaces[this.layer].push(op);
+    this.push(this.layer, { kind: "mark", op });
   }
 
   private pointer(e: PointerStroke): void {
@@ -327,15 +254,13 @@ export class MapPad {
       const pg = this.page;
       const ix = Math.max(pg.x, Math.min(pg.x + pg.w - 1, Math.floor(p.x))), iy = Math.max(pg.y, Math.min(pg.y + pg.h - 1, Math.floor(p.y)));
       if (this.tool === "fill") {
-        const mark: StrokesMark = { kind: "fill", x: ix, y: iy, color: this.layer === "markup" ? this.noteColor : this.color };
-        fillPage.set(mark, { ...pg });
-        this.add(mark);
+        this.add(this.opOf(this.layer, { kind: "fill", x: ix, y: iy, color: this.layer === "markup" ? this.noteColor : this.color }));
         return;
       }
       if (this.tool === "pick") {
         // the color as it shows: the notes' ink where there is some, the drawing under it otherwise
-        const note = this.canvas.markup[1].getImageData(ix - pg.x, iy - pg.y, 1, 1).data;
-        const [r, g, b] = note[3] > 128 ? note : this.canvas.drawing[1].getImageData(ix - pg.x, iy - pg.y, 1, 1).data;
+        const note = this.surfaces.markup.pixel(ix, iy);
+        const [r, g, b] = note[3] > 128 ? note : this.surfaces.drawing.pixel(ix, iy);
         this.onPick?.(r, g, b);
         return;
       }
@@ -359,7 +284,7 @@ export class MapPad {
     const m = this.current.mark;
     this.current = null;
     if (m.points.length === 4 && m.points[0] === m.points[2] && m.points[1] === m.points[3]) m.points.length = 2;
-    this.add(m);
+    this.add(this.opOf(this.layer, m));
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
@@ -369,17 +294,17 @@ export class MapPad {
     ctx.fillStyle = "#d9d3c4"; ctx.fillRect(x, y, w, h);
     const o = this.toView(0, 0), s = this.scale;
     ctx.translate(o.x, o.y); ctx.scale(s, s);
+    const tl = this.toPad(x, y), br = this.toPad(x + w, y + h), view = { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
     // the layer being worked on is the one at full strength
     ctx.globalAlpha = this.layer === "markup" ? 0.45 : 1;
-    ctx.drawImage(this.canvas.drawing[0], this.page.x, this.page.y);
+    this.surfaces.drawing.draw(ctx, view, this.page);
     ctx.globalAlpha = this.layer === "markup" ? 1 : 0.55;
-    ctx.drawImage(this.canvas.markup[0], this.page.x, this.page.y);
+    this.surfaces.markup.draw(ctx, view, this.page);
     this.drawTexts(ctx);
     ctx.globalAlpha = 1;
     if (this.current) {
       const m = this.current.mark;
-      if (m.kind === "eraser") paint(ctx, { ...m, kind: "pen", color: this.layer === "drawing" ? PAPER : "#ffffff" }, this.layer, AS_IS);
-      else paint(ctx, m, this.layer, AS_IS);
+      paintLive(ctx, m.points, m.width, m.kind === "pen" ? m.color : this.layer === "drawing" ? PAPER : "#ffffff");
     }
     ctx.restore();
   }
@@ -389,16 +314,39 @@ export class MapPad {
     for (const t of this.texts) { ctx.fillStyle = t.color; ctx.font = `700 ${t.size}px ${FONT}`; ctx.fillText(t.text, t.x, t.y); }
   }
 
+  /** How many halvings the page is sent at: none unless it's bigger than PICTURE_MAX. */
+  private get pictureLevel(): number {
+    let level = 0;
+    while (this.page.w / 2 ** level > PICTURE_MAX.w || this.page.h / 2 ** level > PICTURE_MAX.h) level++;
+    return level;
+  }
+  /** The page at the picture level, in that level's pixels. */
+  private get pictureRect(): Rect {
+    const k = 2 ** this.pictureLevel, p = this.page;
+    const x = Math.floor(p.x / k), y = Math.floor(p.y / k);
+    return { x, y, w: Math.ceil((p.x + p.w) / k) - x, h: Math.ceil((p.y + p.h) / k) - y };
+  }
+
   /** The Drawing layer alone, on paper, as a PNG. */
-  drawingPng(): string { return this.canvas.drawing[0].toDataURL("image/png"); }
+  drawingPng(): Promise<string> { return pngDataUrl(this.surfaces.drawing.read(this.pictureRect, this.pictureLevel)); }
 
   /** The notes (strokes and text) over the drawing at 35%, as a PNG: what the judges and the builder look at. */
   markupPng(): string {
-    const p = this.page, [c, g] = surface(p.w, p.h);
-    g.fillStyle = PAPER; g.fillRect(0, 0, p.w, p.h);
-    g.globalAlpha = 0.35; g.drawImage(this.canvas.drawing[0], 0, 0); g.globalAlpha = 1;
-    g.drawImage(this.canvas.markup[0], 0, 0);
-    g.translate(-p.x, -p.y);
+    const r = this.pictureRect, level = this.pictureLevel, k = 2 ** level;
+    const layer = (s: Surface) => {
+      const px = s.read(r, level), c = document.createElement("canvas");
+      c.width = r.w; c.height = r.h;
+      c.getContext("2d")!.putImageData(new ImageData(px.data, r.w, r.h), 0, 0);
+      return c;
+    };
+    const c = document.createElement("canvas");
+    c.width = r.w; c.height = r.h;
+    const g = c.getContext("2d")!;
+    g.fillStyle = PAPER; g.fillRect(0, 0, r.w, r.h);
+    g.globalAlpha = 0.35; g.drawImage(layer(this.surfaces.drawing), 0, 0); g.globalAlpha = 1;
+    g.drawImage(layer(this.surfaces.markup), 0, 0);
+    g.scale(1 / k, 1 / k);
+    g.translate(-r.x * k, -r.y * k);
     this.drawTexts(g);
     return c.toDataURL("image/png");
   }
@@ -412,7 +360,7 @@ export class MapPad {
       : m.kind === "fill" ? { ...m, x: m.x - x, y: m.y - y } : m;
     return {
       version: MAP_STROKES_VERSION, size: [w, h],
-      layers: { drawing: this.marks.drawing.map(shift), markup: this.marks.markup.map(shift) },
+      layers: { drawing: this.surfaces.drawing.ops.map((o) => shift(o.mark)), markup: this.surfaces.markup.ops.map((o) => shift(o.mark)) },
       texts: this.texts.map((t) => ({ ...t, x: t.x - x, y: t.y - y })),
     };
   }
