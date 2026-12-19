@@ -60,10 +60,6 @@ api.use(requestEvents());
 api.get("/health", (_req, res) => res.json({ ok: true, build: process.env.BUILD ?? "dev" }));
 
 const GENERATOR_TOKEN = process.env.GENERATOR_TOKEN ?? "";
-for (const old of ["FORGE_TOKEN", "FORGE_ALERT_WEBHOOK"]) {
-  const now = old.replace("FORGE_", "GENERATOR_");
-  if (process.env[old] && !process.env[now]) throw new Error(`${old} is set and ${now} isn't: it's ${now} now (scripts/deploy.sh adds it to a site's .env)`);
-}
 if (!GENERATOR_TOKEN) console.warn("GENERATOR_TOKEN unset: the generator worker and game bundle uploads are disabled");
 const ice = iceConfigured();
 if (!ice.stun || !ice.turn) console.warn(`peer-to-peer: ${ice.stun} STUN and ${ice.turn} TURN servers (RTC_STUN, RTC_TURN, RTC_TURN_SECRET); pairs that can't connect directly play over the relay`);
