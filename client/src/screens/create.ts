@@ -10,11 +10,16 @@ import { standingWords, RED } from "./character";
 import { myLibrary, refreshLibrary } from "../fighters";
 import { library } from "../account";
 import { wrapped } from "./text";
-import { DrawPad } from "./pad";
+import { DrawPad, type SavedMark } from "./pad";
+import { Draft } from "../draft";
 import { DESK_PAD, PadTools, TOUCH_PAD, type PadLayout } from "./padtools";
 import type { CharacterHint, Nav } from "./nav";
 
 export const PAD = DESK_PAD.pad;
+
+/** A character being made, as its draft keeps it: the drawing, and what was typed about it on the describe page. */
+export interface CharacterDraft { marks: SavedMark[]; hint: CharacterHint | null }
+export const characterDraft = (): Draft<CharacterDraft> => new Draft<CharacterDraft>("character");
 /** Fewer lines than this and DONE DRAWING asks first: a stray stroke or two isn't a fighter yet. */
 const FEW_LINES = 3;
 
@@ -71,6 +76,9 @@ export class CreateScreen implements Screen {
   private next: Screen | null = null;
   /** The question over the pad, if one is up. */
   confirming: Confirm | null = null;
+  private draft = characterDraft();
+  /** Putting the last unsent drawing back on the pad. */
+  private restoring = false;
 
   constructor(private nav: Nav, private given?: DrawPad, private hint?: CharacterHint) {
     const touch = fingers();
@@ -78,6 +86,22 @@ export class CreateScreen implements Screen {
     this.col = touch ? TOUCH : DESK;
     this.tools = new PadTools(given ?? new DrawPad(layout.pad), layout);
     this.tools.pad.locked = false;
+    const kept = given ? null : this.draft.load();
+    if (kept) this.restore(kept);
+  }
+
+  /** The drawing a closed tab (or a crash) left unsent, back on the pad, with what was typed about it. */
+  private restore(kept: CharacterDraft): void {
+    this.restoring = true;
+    this.tools.pad.restore(kept.marks).then(
+      () => { this.hint ??= kept.hint ?? undefined; this.restoring = false; },
+      (error: unknown) => {
+        console.error("the character draft couldn't be put back", error);
+        this.problem = "couldn't bring back your last drawing";
+        this.draft.clear();
+        this.restoring = false;
+      },
+    );
   }
 
   enter(): void {
@@ -90,7 +114,7 @@ export class CreateScreen implements Screen {
   }
 
   get walled(): boolean {
-    return !this.given && this.tools.pad.blank && !!this.words?.blocked;
+    return !this.given && !this.restoring && this.tools.pad.blank && !!this.words?.blocked;
   }
 
   abandon(): void {
@@ -126,12 +150,14 @@ export class CreateScreen implements Screen {
 
   update(dt: number, m: MenuInput): Screen | null {
     this.t += dt;
-    this.tools.pad.locked = this.walled || !!this.confirming;
+    this.tools.pad.locked = this.walled || !!this.confirming || this.restoring;
     if (this.next) return this.leave(this.next);
+    const pad = this.tools.pad;
+    if (!this.restoring) this.draft.keep(pad.revision, async () => (pad.blank ? null : { marks: await pad.saved(), hint: this.hint ?? null }));
     const pressed = this.menu.update(this.buttons(), m, consumeTaps());
     if (this.confirming) {
       if (pressed === "done") return this.leave(this.nav.describe(this.tools.pad, this.hint));
-      if (pressed === "leave") return this.leave(this.nav.title());
+      if (pressed === "leave") { this.draft.clear(); return this.leave(this.nav.title()); }
       if (pressed === "keep" || m.back) { if (m.back) sfx.menuBack(); this.ask(null); }
       return null;
     }
@@ -143,7 +169,6 @@ export class CreateScreen implements Screen {
         (error: unknown) => { console.error("allowance reset failed", error); this.problem = error instanceof Error ? error.message : String(error); },
       );
     }
-    const pad = this.tools.pad;
     if (pressed === "done") {
       if (pad.lines < FEW_LINES) { this.ask("send"); return null; }
       return this.leave(this.nav.describe(pad, this.hint));

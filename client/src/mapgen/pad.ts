@@ -356,6 +356,11 @@ export class MapPad {
 
   strokes(): MapStrokes {
     this.finish();
+    return this.finishedStrokes();
+  }
+
+  /** As `strokes`, leaving a stroke still being drawn alone. */
+  finishedStrokes(): MapStrokes {
     // from the page's corner
     const { x, y, w, h } = this.page, r = (v: number) => Math.round(v * 10) / 10;
     const shift = (m: StrokesMark): StrokesMark =>

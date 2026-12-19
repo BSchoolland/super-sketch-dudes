@@ -14,7 +14,8 @@ import { onPointer, type PointerStroke } from "../input/pointer";
 import { ButtonMenu, inside, type Button } from "./buttons";
 import { RED } from "./character";
 import { TextField } from "./textfield";
-import { MAP_NAME_MAX } from "../../../shared/map-strokes";
+import { MAP_NAME_MAX, type MapStrokes } from "../../../shared/map-strokes";
+import { Draft } from "../draft";
 import { ApiError } from "../account";
 /** The server's MAP_DESCRIPTION_MAX. */
 const DESCRIPTION_MAX = 2000;
@@ -36,6 +37,9 @@ const WHEEL = { cx: PAD.x + PAD.w - 230, cy: PAD.y + PAD.h - 230, r: 170 };
  * words, for whoever builds it), the tools beside it, zoom by wheel, pinch or the buttons; DONE goes on to naming it
  * and sending it. BACK asks before throwing a drawing away.
  */
+/** A map being made, as its draft keeps it. */
+interface MapDraft { strokes: MapStrokes; name: string; description: string }
+
 export class MapDrawScreen implements Screen {
   t = 0;
   private pad = new MapPad(PAD);
@@ -48,6 +52,7 @@ export class MapDrawScreen implements Screen {
   private sending = false;
   private next: Screen | null = null;
   private wheel = new ColorWheel(WHEEL.cx, WHEEL.cy, WHEEL.r);
+  private draft = new Draft<MapDraft>("map");
   private wheelOpen = false;
   /** The last color picked on the wheel or with the eyedropper, kept for its swatch. */
   private custom: string | null = null;
@@ -66,6 +71,20 @@ export class MapDrawScreen implements Screen {
     if (from) {
       this.pad.load(from.strokes);
       this.kept = { name: from.name, description: from.description };
+    } else {
+      // what a closed tab (or a crash) left unsent
+      const kept = this.draft.load();
+      if (kept) {
+        try {
+          this.pad.load(kept.strokes);
+          this.kept = { name: kept.name, description: kept.description };
+        } catch (error) {
+          console.error("the map draft couldn't be put back", error);
+          this.problem = "couldn't bring back your last map";
+          this.draft.clear();
+          this.pad = new MapPad(PAD);
+        }
+      }
     }
     this.pad.onPick = (r, g, b) => {
       this.wheel.setRgb(r, g, b);
@@ -139,6 +158,8 @@ export class MapDrawScreen implements Screen {
     this.t += dt;
     if (this.next) { this.close(); return this.next; }
     const p = this.pad;
+    const name = this.name?.value ?? this.kept.name, description = this.description?.value ?? this.kept.description;
+    this.draft.keep(`${p.revision} ${JSON.stringify(p.texts)} ${name} ${description}`, () => (p.blank ? null : { strokes: p.finishedStrokes(), name, description }));
     if (!settings.advanced) this.wheelOpen = false;
     p.locked = this.step !== "draw" || !!this.note || this.wheelOpen;
     // a two-finger scroll or the wheel scrolls the pad (past an edge, the page grows); a pinch or ctrl+wheel zooms
@@ -160,7 +181,7 @@ export class MapDrawScreen implements Screen {
       return null;
     }
     if (this.step === "leave") {
-      if (pressed === "leave") { this.close(); return this.nav.maps(); }
+      if (pressed === "leave") { this.draft.clear(); this.close(); return this.nav.maps(); }
       if (pressed === "keep" || m.back) this.step = "draw";
       return null;
     }
@@ -220,7 +241,7 @@ export class MapDrawScreen implements Screen {
     this.sending = true; this.problem = "";
     const p = this.pad;
     p.drawingPng().then((drawing) => mapJobsApi.submit({ name, description: (this.description?.value ?? "").trim(), drawing, markup: p.markupPng(), strokes: p.strokes() })).then(
-      ({ id }) => { sfx.menuConfirm(); void refreshMadeMaps(); void refreshBounties(); this.next = this.nav.mapMaking(id); },
+      ({ id }) => { this.draft.clear(); sfx.menuConfirm(); void refreshMadeMaps(); void refreshBounties(); this.next = this.nav.mapMaking(id); },
       (error: unknown) => {
         this.sending = false;
         console.error("map submit failed", error);

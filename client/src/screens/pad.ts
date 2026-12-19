@@ -1,10 +1,10 @@
 import { onPointer, type PointerStroke } from "../input/pointer";
 import { PAPER, INK } from "../render/paper";
-import { pngDataUrl, type Pixels } from "./png";
+import { decodePng, pngDataUrl, type Pixels } from "./png";
 import { Surface, type Op } from "../draw/surface";
 import { paintLive } from "../draw/live";
 import { hexRgba } from "../draw/tile";
-import { strokesOf, type Strokes } from "../../../shared/strokes";
+import { strokesOf, type Strokes, type StrokesMark } from "../../../shared/strokes";
 
 export const PAD_PX = 768;
 /** Pen colours, black first. Lines are solid: the sheet model reads clean ink best. */
@@ -15,6 +15,9 @@ export type ToolKind = "pen" | "eraser" | "fill" | "pick";
 export interface Tool { kind: ToolKind; color: string }
 
 type StrokeKind = "pen" | "eraser";
+
+/** A pad's marks as a draft keeps them: each picture with its pixels, as a PNG data URL. */
+export type SavedMark = Exclude<StrokesMark, { kind: "picture" }> | (Extract<StrokesMark, { kind: "picture" }> & { png: string });
 interface Stroke { kind: StrokeKind; color: string; width: number; points: number[] }
 
 const BASE_WIDTH: Record<StrokeKind, number> = { pen: 18, eraser: 40 };
@@ -105,6 +108,32 @@ export class DrawPad {
     return strokesOf(this.surface.ops.map((o) => o.mark), PAD_PX);
   }
 
+  /** Every finished mark on the pad (not the undone ones, nor a stroke still being drawn), pictures with their pixels: what `restore` puts back. */
+  async saved(): Promise<SavedMark[]> {
+    // unrounded, unlike strokesOf: a fill has to flood exactly what it flooded before
+    return Promise.all(this.surface.ops.map(async (op): Promise<SavedMark> => {
+      const m = op.mark;
+      if (op.kind === "picture") return { kind: "picture", source: op.mark.source, png: await pictureUrl(op.image) };
+      if (m.kind === "fill") return { kind: "fill", x: m.x, y: m.y, color: m.color };
+      if (m.kind === "pen" || m.kind === "eraser") return { kind: m.kind, color: m.color, width: m.width, points: [...m.points] };
+      return { kind: "clear" };
+    }));
+  }
+
+  /** Puts `saved()` marks back on a blank pad, as marks that undo like any other. */
+  async restore(marks: SavedMark[]): Promise<void> {
+    if (this.surface.ops.length) throw new Error("restore needs a blank pad");
+    const pictures = await Promise.all(marks.map((m) => (m.kind === "picture" ? decodePng(dataBytes(m.png)) : null)));
+    marks.forEach((m, i) => {
+      const op = m.kind === "picture" ? this.surface.picture({ kind: "picture", source: m.source }, pictures[i]!)
+        : m.kind === "fill" ? this.surface.fill(m, WHOLE, false)
+        : m.kind === "clear" ? this.surface.clear()
+        : this.surface.line(m);
+      if (!op) throw new Error(`a saved ${m.kind} mark wouldn't go back on the pad`);
+      this.surface.push(op);
+    });
+  }
+
   /** The drawing as a PNG data URL. */
   async toPng(): Promise<string> {
     this.finishStroke();
@@ -168,6 +197,16 @@ export class DrawPad {
     this.surface.push(op);
   }
 }
+
+/** A picture's PNG, made once: a draft is kept every second and the picture never changes. */
+const pictureUrls = new WeakMap<Pixels, Promise<string>>();
+function pictureUrl(p: Pixels): Promise<string> {
+  let url = pictureUrls.get(p);
+  if (!url) pictureUrls.set(p, (url = pngDataUrl(p)));
+  return url;
+}
+
+const dataBytes = (url: string): Uint8Array => Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 
 /** A picture scaled to fit an n×n pad, centred: averaged over each pixel's footprint shrinking, bilinear growing. */
 export function fitted(p: Pixels, n: number): Pixels {

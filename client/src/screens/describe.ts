@@ -13,6 +13,7 @@ import { RED, restWords } from "./character";
 import { myLibrary } from "../fighters";
 import type { DrawPad } from "./pad";
 import { padPng } from "./padtools";
+import { characterDraft } from "./create";
 import { STROKES_MAX_BYTES } from "../../../shared/strokes";
 import { TextField } from "./textfield";
 import type { Nav } from "./nav";
@@ -115,6 +116,7 @@ export class DescribeScreen implements Screen {
   private problem = "";
   private next: Screen | null = null;
   private touch: boolean;
+  private draft = characterDraft();
 
   constructor(private nav: Nav, private pad: DrawPad, hint?: CharacterHint) {
     pad.locked = true;
@@ -170,6 +172,8 @@ export class DescribeScreen implements Screen {
   update(dt: number, m: MenuInput): Screen | null {
     this.t += dt;
     if (this.next) { this.dispose(); return this.next; }
+    const hint = this.hint();
+    this.draft.keep(`${this.pad.revision} ${JSON.stringify(hint)}`, async () => ({ marks: await this.pad.saved(), hint }));
     const taps = consumeTaps();
     const typing = this.typing();
     if (typing) {
@@ -265,6 +269,7 @@ export class DescribeScreen implements Screen {
         const hadOwn = (myLibrary.entries ?? []).some((e) => !e.starter && !e.saved);
         myLibrary.standing = standing;
         if (myLibrary.entries) myLibrary.entries = [character, ...myLibrary.entries];
+        this.draft.clear();
         sfx.menuConfirm();
         tourBegin(character, hadOwn);
         this.next = this.nav.library();
