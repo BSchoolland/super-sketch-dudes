@@ -77,7 +77,7 @@ describe("the character generator standing while the worker is offline", () => {
     expect(admit(st)).toEqual({ allowance: "player" });
     const waiting = standing(who("dev-a"), "", [{ owner: "dev-a", status: "queued", createdAt: A, claims: [], allowance: "player", ipKey: null }], A, { offline: A - 10 * MIN, unavailable: null }, 1, DAY, budget());
     expect(waiting).toMatchObject({ resting: { kind: "offline" }, wall: "waiting", waiting: 1 });
-    expect(admit(waiting)).toEqual({ refused: "new characters are on a break and your drawing is already saved for when they're back" });
+    expect(admit(waiting)).toEqual({ refused: "new characters are offline and your drawing is already saved for when they're back" });
   });
 
   it("gives Ben's pause first, then the outage, then the spent week", () => {

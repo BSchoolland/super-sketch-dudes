@@ -186,7 +186,7 @@ const REFUSALS: Record<NonNullable<GeneratorStanding["wall"]>, string> = {
   network: "guests on this network have made today's characters: sign in to draw more",
   waiting: "new characters are paused and your drawing is already waiting in line",
 };
-const OFFLINE_WAITING = "new characters are on a break and your drawing is already saved for when they're back";
+const OFFLINE_WAITING = "new characters are offline and your drawing is already saved for when they're back";
 const UNAVAILABLE_WAITING = "character creation is temporarily unavailable and your drawing is already saved for when it's back";
 
 /** May this player send a drawing now: the allowance it draws on (a bonus character once their pile is empty), or why not. */
