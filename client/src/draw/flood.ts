@@ -35,8 +35,8 @@ interface Spot {
 const LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8;
 
 /**
- * Flood fills from (sx, sy) in `rgb` within `bounds`: null when the region is already that colour, or reaches the
- * bounds' edge unless `toEdge` (on a character it would flood the background; a map's sky runs off the page).
+ * Flood fills from (sx, sy) in `rgb` within `bounds`: null when the region is already that colour, "leaks" (as soon as
+ * it touches it, before flooding the rest) when it reaches the bounds' edge unless `toEdge`.
  *
  * A pixel near the region is a blend of the tapped colour and the line beside it. Only the tapped colour's share is
  * swapped for the new one, so ink stays ink and a line keeps its width however many times its neighbour is recoloured.
@@ -45,7 +45,7 @@ const LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8;
  * per tile, and in a tile of pixels the blend sums run only along the region's edge. `cell` hands back a tile's
  * pixels; a see-through one (unless `opaque` says none is) is read over `paper`.
  */
-export function flood(cell: (tx: number, ty: number) => Cell, sx: number, sy: number, rgb: Rgba, bounds: Rect, toEdge: boolean, paper: Rgba, opaque: boolean): Map<number, FillResult> | null {
+export function flood(cell: (tx: number, ty: number) => Cell, sx: number, sy: number, rgb: Rgba, bounds: Rect, toEdge: boolean, paper: Rgba, opaque: boolean): Map<number, FillResult> | "leaks" | null {
   const B = bounds;
   if (sx < B.x || sy < B.y || sx >= B.x + B.w || sy >= B.y + B.h) return null;
   const inB = (tx: number, ty: number) => tx * T < B.x + B.w && (tx + 1) * T > B.x && ty * T < B.y + B.h && (ty + 1) * T > B.y;
@@ -104,7 +104,7 @@ export function flood(cell: (tx: number, ty: number) => Cell, sx: number, sy: nu
       if (t.full || !near(wordOf(t.solid))) continue;
       t.full = t.any = true;
       t.bx0 = t.x0; t.by0 = t.y0; t.bx1 = t.x1; t.by1 = t.y1;
-      if (!toEdge && (onEdgeX(ox + t.x0) || onEdgeX(ox + t.x1) || onEdgeY(oy + t.y0) || onEdgeY(oy + t.y1))) return null;
+      if (!toEdge && (onEdgeX(ox + t.x0) || onEdgeX(ox + t.x1) || onEdgeY(oy + t.y0) || onEdgeY(oy + t.y1))) return "leaks";
       if (t.x0 === 0 && leftOut) reach(t.tx - 1, t.ty, RIGHT);
       if (t.x1 === T - 1 && rightOut) reach(t.tx + 1, t.ty, LEFT);
       if (t.y0 === 0 && upOut) reach(t.tx, t.ty - 1, DOWN);
@@ -130,7 +130,7 @@ export function flood(cell: (tx: number, ty: number) => Cell, sx: number, sy: nu
         (rows[y] ??= []).push(l, r);
         t.any = true;
         if (l < t.bx0) t.bx0 = l; if (r > t.bx1) t.bx1 = r; if (y < t.by0) t.by0 = y; if (y > t.by1) t.by1 = y;
-        if (!toEdge && (onEdgeX(ox + l) || onEdgeX(ox + r) || onEdgeY(oy + y))) return null;
+        if (!toEdge && (onEdgeX(ox + l) || onEdgeX(ox + r) || onEdgeY(oy + y))) return "leaks";
         if (l === 0 && leftOut) reach(t.tx - 1, t.ty, 0, y, T - 1, T - 1);
         if (r === T - 1 && rightOut) reach(t.tx + 1, t.ty, 0, y, 0, 0);
         if (y > t.y0) seeds.push(y - 1, l, r); else if (y === 0 && upOut) reach(t.tx, t.ty - 1, 0, T - 1, l, r);

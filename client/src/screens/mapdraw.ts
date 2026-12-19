@@ -8,6 +8,7 @@ import { mapJobsApi, refreshMadeMaps, type MapSource } from "../mapgen/api";
 import { refreshBounties } from "../bounties";
 import { drawMapBalance } from "./status";
 import { COLORS } from "./pad";
+import { drawFillLeak } from "./padtools";
 import { bg, card, label, saveSettings, settings, title, type Screen, INK } from "./ui";
 import { ColorWheel } from "./colorwheel";
 import { onPointer, type PointerStroke } from "../input/pointer";
@@ -260,7 +261,8 @@ export class MapDrawScreen implements Screen {
     const p = this.pad, buttons = this.buttons();
     card(ctx, PAD.x - 6, PAD.y - 6, PAD.w + 12, PAD.h + 12, INK, false);
     p.draw(ctx);
-    label(ctx, p.layer === "drawing" ? "draw your map" : "write how it works", PAD.x + PAD.w / 2, 70, 40, INK, "center", 900);
+    // a refused fill says so in the title's place, over the pad, big enough to read on a phone
+    if (!drawFillLeak(ctx, p.leakedAt, PAD.x + PAD.w / 2, 70, 40)) label(ctx, p.layer === "drawing" ? "draw your map" : "write how it works", PAD.x + PAD.w / 2, 70, 40, INK, "center", 900);
     if (this.step === "draw") {
       this.menu.draw(ctx, buttons);
       for (const b of buttons) {

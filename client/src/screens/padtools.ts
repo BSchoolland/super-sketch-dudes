@@ -56,6 +56,13 @@ export const TOUCH_PAD: PadLayout = {
   leak: { x: 960, y: 110 },
 };
 
+/** Either pad's "fill leaks to the edge", for a moment after a tap was refused (at `leakedAt`); true while it shows. */
+export function drawFillLeak(ctx: CanvasRenderingContext2D, leakedAt: number, x: number, y: number, size: number): boolean {
+  if (performance.now() - leakedAt >= 1800) return false;
+  label(ctx, "fill leaks to the edge", x, y, size, "#c0392b");
+  return true;
+}
+
 const row = (r: Row, n: number, i: number): Rect => {
   const w = (r.w - r.gap * (n - 1)) / n;
   return { x: r.x + i * (w + r.gap), y: r.y, w, h: r.h };
@@ -190,7 +197,7 @@ export class PadTools {
       ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h / 2, 3 + size * 10, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     });
-    if (performance.now() - this.pad.leakedAt < 1800) label(ctx, "fill leaks to the edge", this.layout.leak.x, this.layout.leak.y, this.layout === DESK_PAD ? 28 : 40, "#c0392b");
+    drawFillLeak(ctx, this.pad.leakedAt, this.layout.leak.x, this.layout.leak.y, this.layout === DESK_PAD ? 28 : 40);
     COLORS.forEach((color, i) => {
       const b = at(`color${i}`);
       const active = tool.kind !== "eraser" && tool.kind !== "pick" && tool.color === color;

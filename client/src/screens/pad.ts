@@ -27,14 +27,13 @@ const WHOLE = { x: 0, y: 0, w: PAD_PX, h: PAD_PX };
 
 /**
  * The 768x768 drawing: a stack of marks (strokes, fills, pictures and clears) on a Surface (draw/surface.ts, the
- * map pad's too), the PNG sent being exactly what was drawn whatever the browser does to canvas readback. A fill may
- * not reach the edge: it would flood the background.
+ * map pad's too), the PNG sent being exactly what was drawn whatever the browser does to canvas readback.
  */
 export class DrawPad {
   tool: Tool = { kind: "pen", color: INK };
   size = 2;
   locked = false;
-  /** When (performance.now) a fill was last refused for reaching the edge. */
+  /** When (performance.now) a fill tap was last refused for reaching the edge: drawFillLeak says so. */
   leakedAt = -Infinity;
   /** Called with the pixel under a press while the tool is "pick". */
   onPick: ((r: number, g: number, b: number) => void) | null = null;
@@ -126,7 +125,7 @@ export class DrawPad {
     const pictures = await Promise.all(marks.map((m) => (m.kind === "picture" ? decodePng(dataBytes(m.png)) : null)));
     marks.forEach((m, i) => {
       const op = m.kind === "picture" ? this.surface.picture({ kind: "picture", source: m.source }, pictures[i]!)
-        : m.kind === "fill" ? this.surface.fill(m, WHOLE, false)
+        : m.kind === "fill" ? this.surface.fill(m, WHOLE)
         : m.kind === "clear" ? this.surface.clear()
         : this.surface.line(m);
       if (!op) throw new Error(`a saved ${m.kind} mark wouldn't go back on the pad`);
@@ -185,11 +184,10 @@ export class DrawPad {
     if (op) this.add(op);
   }
 
-  /** Refused (null) when the region reaches the pad's edge (it would flood the background) or is that colour already. */
   private fill(x: number, y: number): void {
-    const op = this.surface.fill({ kind: "fill", x, y, color: this.tool.color }, WHOLE, false);
-    if (!op) { this.leakedAt = performance.now(); return; }
-    this.add(op);
+    const op = this.surface.tapFill({ kind: "fill", x, y, color: this.tool.color }, WHOLE);
+    if (op === "leaks") this.leakedAt = performance.now();
+    else if (op) this.add(op);
   }
 
   private add(op: Op): void {

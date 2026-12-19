@@ -106,14 +106,29 @@ export class Surface {
     return tiles.length ? { kind: "line", mark, path, color: mark.kind === "eraser" ? this.base : hexRgba(mark.color), tiles } : null;
   }
 
-  /** A fill at the mark's seed as the surface is now, within `bounds` (and the clip); null if it would do nothing or leaks past the bounds unless `toEdge`. */
-  fill(mark: FillMark, bounds: Rect, toEdge: boolean): Op | null {
+  /**
+   * A fill tapped just now, at the mark's seed within `bounds` (and the clip): "leaks" if its region reaches the
+   * bounds' edge (it would flood the background or the whole page), null if it would do nothing.
+   */
+  tapFill(mark: FillMark, bounds: Rect): Op | "leaks" | null { return this.flood(mark, bounds, false); }
+
+  /**
+   * A kept fill put back (undo history, a draft, a copied map): it floods what it flooded when tapped, edge or not.
+   * Maps from before taps were refused at the edge hold fills that run off the page. Null if it would do nothing.
+   */
+  fill(mark: FillMark, bounds: Rect): Op | null {
+    const op = this.flood(mark, bounds, true);
+    if (op === "leaks") throw new Error("a fill to the edge leaked");
+    return op;
+  }
+
+  private flood(mark: FillMark, bounds: Rect, toEdge: boolean): Op | "leaks" | null {
     this.frame++;
     const b = this.clip ? intersect(bounds, this.clip) : bounds;
     // each tile asked for is the newest, so the budget may take back the ones before it (the fill doesn't keep them)
     const cell = (tx: number, ty: number) => { this.frame++; return this.cell(tx, ty); };
     const results = flood(cell, mark.x, mark.y, hexRgba(mark.color), b, toEdge, this.paper, this.base[3] === 255);
-    return results ? { kind: "fill", mark, results, tiles: [...results.keys()] } : null;
+    return results && results !== "leaks" ? { kind: "fill", mark, results, tiles: [...results.keys()] } : results;
   }
 
   /** A picture over the surface from (0, 0), blended by its alpha. */

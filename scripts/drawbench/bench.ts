@@ -116,4 +116,24 @@ export async function run(o: { w: number; h: number; load: number; loadFills: nu
   r.heapMB = heap();
   return r;
 }
+/** Fill taps on a blank page of each size, where every region reaches the edge: what one costs (refused, or flooded on a pad that allows it). */
+export function edgeTaps(sizes: [number, number][], taps: number) {
+  const out: Record<string, unknown> = {};
+  for (const [w, h] of sizes) {
+    const pad = new MapPad(RECT) as unknown as Pad;
+    pad.load({ version: 1, size: [w, h], layers: { drawing: [], markup: [] }, texts: [] });
+    const times: number[] = [];
+    for (let i = 0; i < taps; i++) {
+      const c = pad.toPad(RECT.x + rnd() * RECT.w, RECT.y + rnd() * RECT.h), t = performance.now();
+      tapFill(pad, Math.floor(c.x), Math.floor(c.y));
+      times.push(performance.now() - t);
+      // each tap on a blank page: undo a fill a pad let through
+      if (pad.canUndo) pad.undo();
+    }
+    out[`${w}x${h}`] = { p50: pct(times, 0.5), max: pct(times, 1) };
+  }
+  return out;
+}
+
 (window as any).bench = run;
+(window as any).edgeTaps = edgeTaps;

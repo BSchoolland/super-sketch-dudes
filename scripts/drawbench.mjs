@@ -1,5 +1,6 @@
 // Benchmarks the map pad in headless Chromium: this checkout's against another's (the old engine), same marks.
-// Usage: node scripts/drawbench.mjs [other checkout, default ../sketch-battle] [--only new|old] [--big]
+// Usage: node scripts/drawbench.mjs [other checkout, default ../sketch-battle] [--only new|old] [--big] [--edge]
+// --edge: only fill taps on blank pages, whose regions all reach the edge
 // Headless Chromium draws in software, so this measures the CPU side (painting, fills, undo, uploads), not the GPU.
 import { build } from "esbuild";
 import { chromium } from "playwright";
@@ -30,12 +31,20 @@ async function bundle(root) {
 }
 
 const browser = await chromium.launch({ args: ["--enable-precise-memory-info", "--js-flags=--max-old-space-size=8192"] });
-async function bench(root, opts) {
+async function bench(root, opts, fn = "bench") {
   const page = await browser.newPage();
   page.on("pageerror", (e) => console.error("page error:", e.message));
   await page.setContent("<!doctype html><body></body>");
   await page.addScriptTag({ content: await bundle(root) });
-  return page.evaluate((o) => window.bench(o), opts).finally(() => page.close());
+  return page.evaluate(([f, o]) => window[f](...o), [fn, fn === "bench" ? [opts] : opts]).finally(() => page.close());
+}
+
+if (process.argv.includes("--edge")) {
+  const sizes = [[1600, 1000], [4800, 3000], [48000, 30000]];
+  if (only !== "old") console.log("## new\n" + JSON.stringify(await bench(here, [sizes, 20], "edgeTaps"), null, 1));
+  if (only !== "new") console.log("## old\n" + JSON.stringify(await bench(other, [sizes.slice(0, 2), 10], "edgeTaps"), null, 1));
+  await browser.close();
+  process.exit(0);
 }
 
 const SAME = { w: 4800, h: 3000, load: 3000, loadFills: 150, strokes: 150, fills: 40, undos: 190 };

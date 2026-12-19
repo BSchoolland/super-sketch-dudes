@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Surface } from "../client/src/draw/surface";
+import { Surface, type Op } from "../client/src/draw/surface";
 import type { Rect, Rgba } from "../client/src/draw/tile";
 import { fillPixels } from "./fixtures/fill-reference";
 
@@ -14,7 +14,11 @@ function surfaceOf(img: Uint8ClampedArray<ArrayBuffer>, w: number, h: number, op
   s.push(s.picture({ kind: "picture", source: null }, { w, h, data: img }));
   return s;
 }
-const fillAt = (s: Surface, x: number, y: number, color: string, bounds: Rect, toEdge = false) => s.fill({ kind: "fill", x, y, color }, bounds, toEdge);
+/** A fill tapped just now: refused at the bounds' edge. */
+const tap = (s: Surface, x: number, y: number, color: string, bounds: Rect) => s.tapFill({ kind: "fill", x, y, color }, bounds);
+/** A kept fill put back: floods what it flooded, edge or not. */
+const kept = (s: Surface, x: number, y: number, color: string, bounds: Rect) => s.fill({ kind: "fill", x, y, color }, bounds);
+const taken = (r: Op | "leaks" | null): Op => { if (!r || r === "leaks") throw new Error(`the fill was refused: ${r}`); return r; };
 const rgb = (s: Surface, x: number, y: number) => s.pixel(x, y).slice(0, 3);
 /** The first byte where two pictures differ, or -1 (deep equality on millions of bytes is too slow to report). */
 const differs = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { if (a.length !== b.length) return 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return i; return -1; };
@@ -53,14 +57,14 @@ describe("fill", () => {
     const before = ink(s, PAPER);
     expect(before).toBeCloseTo(width, 0);
     for (let i = 0; i < 10; i++) {
-      s.push(fillAt(s, 32, 32, COLORS[i % COLORS.length], PAD)!);
+      s.push(taken(tap(s, 32, 32, COLORS[i % COLORS.length], PAD)));
       expect(ink(s, rgbOf(COLORS[i % COLORS.length]))).toBeCloseTo(before, 1);
     }
   });
 
   it("recolours the line's fringe instead of leaving a pale seam", () => {
     const s = surfaceOf(ring(5), 64, 64);
-    s.push(fillAt(s, 32, 32, RED, PAD)!);
+    s.push(taken(tap(s, 32, 32, RED, PAD)));
     for (let y = 16; y < 32; y++) {
       const p = rgb(s, 32, y);
       let dot = 0, len = 0;
@@ -74,14 +78,14 @@ describe("fill", () => {
 
   it("refuses a fill that reaches the edge, and one in the colour already there", () => {
     const s = surfaceOf(ring(3), 64, 64);
-    expect(fillAt(s, 2, 2, "#ff0000", PAD)).toBeNull();
-    expect(fillAt(s, 32, 32, "#f4efe4", PAD)).toBeNull();
+    expect(tap(s, 2, 2, "#ff0000", PAD)).toBe("leaks");
+    expect(tap(s, 32, 32, "#f4efe4", PAD)).toBeNull();
   });
 
-  it("on a wide page (a map) it may run off the edge, and leaves no paper in a line's fringe", () => {
+  it("puts back a kept fill that ran off the page's edge (a map's from before taps were refused), and leaves no paper in a line's fringe", () => {
     const s = surfaceOf(ring(3), 64, 64, true), page = { x: 0, y: 0, w: 96, h: 64 };
-    expect(fillAt(s, 94, 2, COLORS[1], page)).toBeNull();
-    s.push(fillAt(s, 94, 2, COLORS[1], page, true)!);
+    expect(tap(s, 94, 2, COLORS[1], page)).toBe("leaks");
+    s.push(kept(s, 94, 2, COLORS[1], page)!);
     for (const [x, y] of [[32, 14], [80, 10], [95, 63]]) {
       const p = rgb(s, x, y);
       expect(Math.hypot(p[0] - PAPER[0], p[1] - PAPER[1], p[2] - PAPER[2]), `${x},${y}: ${p}`).toBeGreaterThan(60);
@@ -93,8 +97,8 @@ describe("fill", () => {
   it("is the same whatever tiles the region falls across", () => {
     // the ring once inside the first tile, once straddling the corner where four tiles meet
     const a = surfaceOf(ring(4), 64, 64), b = surfaceOf(ring(4, 600, 256), 600, 600);
-    a.push(fillAt(a, 32, 32, RED, PAD)!);
-    b.push(fillAt(b, 256, 256, RED, { x: 0, y: 0, w: 600, h: 600 })!);
+    a.push(taken(tap(a, 32, 32, RED, PAD)));
+    b.push(taken(tap(b, 256, 256, RED, { x: 0, y: 0, w: 600, h: 600 })));
     for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) expect(rgb(b, x + 224, y + 224), `${x},${y}`).toEqual(rgb(a, x, y));
   });
 
@@ -108,9 +112,11 @@ describe("fill", () => {
       for (let f = 0; f < 6; f++) {
         const x = Math.floor(rnd() * 600), y = Math.floor(rnd() * 400), color = COLORS[(f + scene) % 5];
         const before = s.read(area).data, want = fillPixels(before, 600, 400, x, y, rgbOf(color) as [number, number, number], toEdge);
-        const op = fillAt(s, x, y, color, area, toEdge);
+        const r = toEdge ? kept(s, x, y, color, area) : tap(s, x, y, color, area), op = r === "leaks" ? null : r;
         expect(!!op, `scene ${scene} fill ${f}`).toBe(!!want);
         if (!op || !want) continue;
+        // a tap let through floods the same when it's put back from a draft
+        if (!toEdge) expect(kept(s, x, y, color, area), `scene ${scene} fill ${f}`).toEqual(op);
         for (let j = 0; j < want.h; j++) for (let i = 0; i < want.w; i++) {
           const o = (j * want.w + i) * 4, k = ((want.y + j) * 600 + want.x + i) * 4;
           if (want.data[o + 3]) for (let c = 0; c < 3; c++) before[k + c] = want.data[o + c];
@@ -124,7 +130,7 @@ describe("fill", () => {
   it("floods a huge empty page a tile at a time", () => {
     const s = new Surface(PAPER, PAPER), page = { x: -24000, y: -15000, w: 48000, h: 30000 };
     const t = performance.now();
-    const op = fillAt(s, 0, 0, RED, page, true)!;
+    const op = kept(s, 0, 0, RED, page)!;
     expect(performance.now() - t).toBeLessThan(3000);
     s.push(op);
     expect(rgb(s, -23999, 14999)).toEqual(RED_RGB);
@@ -132,6 +138,17 @@ describe("fill", () => {
     // only the tiles the page's edge cuts through hold pixels
     const edgeTiles = 2 * (Math.ceil(48000 / 256) + Math.ceil(30000 / 256)) + 4;
     expect(s.dataBytes).toBeLessThanOrEqual(edgeTiles * 256 * 256 * 4);
+  });
+
+  it("refuses a tap on a huge empty page as soon as it touches the edge, without flooding the page first", () => {
+    const s = new Surface(PAPER, PAPER), page = { x: -24000, y: -15000, w: 48000, h: 30000 };
+    let asked = 0;
+    const cell = s["cell"].bind(s);
+    s["cell"] = (tx: number, ty: number) => { asked++; return cell(tx, ty); };
+    expect(tap(s, 0, 0, RED, page)).toBe("leaks");
+    // the page is 188 × 118 tiles; a straight run to its nearest edge is under 100 of them
+    expect(asked).toBeLessThan(1000);
+    expect(s.ops).toHaveLength(0);
   });
 });
 
@@ -179,7 +196,7 @@ describe("surface", () => {
     const snaps: Uint8ClampedArray[] = [s.read(area).data];
     for (let i = 0; i < 60; i++) {
       const op = i % 6 === 5
-        ? fillAt(s, Math.floor(rnd() * 800 - 250), Math.floor(rnd() * 800 - 250), COLORS[i % 5], area, true)
+        ? kept(s, Math.floor(rnd() * 800 - 250), Math.floor(rnd() * 800 - 250), COLORS[i % 5], area)
         : i === 40 ? s.clear()
         : s.line({ kind: i % 7 === 3 ? "eraser" : "pen", color: COLORS[i % 5], width: 2 + rnd() * 40, points: Array.from({ length: 12 }, () => rnd() * 900 - 300) });
       if (!op) continue;
@@ -209,7 +226,7 @@ describe("surface", () => {
       const pts = Array.from({ length: 10 }, (_, k) => (k % 2 ? rnd() * 900 : rnd() * 1400)), w = 2 + rnd() * 30, fx = Math.floor(rnd() * 1400), fy = Math.floor(rnd() * 900);
       steps.push(() => {
         for (const s of [roomy, tight]) {
-          if (i % 5 === 4) { const op = fillAt(s, fx, fy, COLORS[i % 5], area, true); if (op) s.push(op); }
+          if (i % 5 === 4) { const op = kept(s, fx, fy, COLORS[i % 5], area); if (op) s.push(op); }
           else s.push(s.line({ kind: "pen", color: COLORS[i % 5], width: w, points: pts })!);
           if (i % 9 === 8) { const a = s.pop()!, b = s.pop()!; s.push(b); s.push(a); }
         }
@@ -230,7 +247,7 @@ describe("surface", () => {
     for (let i = 0; i < 120; i++) {
       const pts = Array.from({ length: 10 }, (_, k) => (k % 2 ? rnd() * 1200 : rnd() * 2000)), w = 2 + rnd() * 30, fx = Math.floor(rnd() * 2000), fy = Math.floor(rnd() * 1200);
       for (const s of [roomy, tight]) {
-        const op = i % 6 === 5 ? fillAt(s, fx, fy, COLORS[i % 5], area, true) : s.line({ kind: "pen", color: COLORS[i % 5], width: w, points: pts });
+        const op = i % 6 === 5 ? kept(s, fx, fy, COLORS[i % 5], area) : s.line({ kind: "pen", color: COLORS[i % 5], width: w, points: pts });
         // the first half as a load lays it down: unpainted until looked at
         if (op) s.push(op, i >= 60);
       }

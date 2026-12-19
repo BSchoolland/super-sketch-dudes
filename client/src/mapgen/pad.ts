@@ -13,8 +13,8 @@ import { MAP_PAD, MAP_PAD_MAX, MAP_STROKES_VERSION, type MapStrokes, type MapTex
  * whoever builds it (strokes and text), drawn over a faded drawing. Every point is kept in surface pixels; zoom only
  * changes the view, and scrolling past an edge grows the page that way (and the other way too, to keep its shape).
  * Surface coordinates never move as it grows (the page's corner can go negative); strokes() hands them out from the
- * page's corner. Each layer is a Surface (draw/surface.ts), the character pad's: the same lines, fills and undo; here a
- * fill may run off to the page's edge, and the notes are see-through over the drawing.
+ * page's corner. Each layer is a Surface (draw/surface.ts), the character pad's: the same lines, fills (a tap that
+ * reaches the page's edge is refused) and undo; the notes are see-through over the drawing.
  */
 export const MAP_SIZES = [2, 4, 7, 11, 16, 22, 30, 40, 55, 75] as const;
 export const TEXT_SIZES = [18, 22, 26, 30, 36, 44, 52, 62, 74, 90] as const;
@@ -50,6 +50,8 @@ export class MapPad {
   /** A text the maker is placing or editing: where, and which (null: a new one). */
   editing: { x: number; y: number; index: number | null } | null = null;
   locked = false;
+  /** When (performance.now) a fill tap was last refused for reaching the page's edge: drawFillLeak says so. */
+  leakedAt = -Infinity;
   /** Called with the color under a press while the tool is "pick" (ADVANCED's eyedropper). */
   onPick: ((r: number, g: number, b: number) => void) | null = null;
 
@@ -89,11 +91,11 @@ export class MapPad {
     this.fit();
   }
 
-  /** A mark made ready for a layer as it is now: a fill floods what's there, within the page. */
+  /** A kept mark made ready for a layer as it is now: a fill floods what's there, within the page. */
   private opOf(layer: Layer, m: StrokesMark): Op | null {
     const s = this.surfaces[layer];
     if (m.kind === "pen" || m.kind === "eraser") return s.line(m);
-    if (m.kind === "fill") return s.fill(m, { ...this.page }, true);
+    if (m.kind === "fill") return s.fill(m, { ...this.page });
     if (m.kind === "clear") return s.clear();
     throw new Error(`a map has no ${m.kind} marks`);
   }
@@ -255,7 +257,9 @@ export class MapPad {
       const pg = this.page;
       const ix = Math.max(pg.x, Math.min(pg.x + pg.w - 1, Math.floor(p.x))), iy = Math.max(pg.y, Math.min(pg.y + pg.h - 1, Math.floor(p.y)));
       if (this.tool === "fill") {
-        this.add(this.opOf(this.layer, { kind: "fill", x: ix, y: iy, color: this.layer === "markup" ? this.noteColor : this.color }));
+        const op = this.surfaces[this.layer].tapFill({ kind: "fill", x: ix, y: iy, color: this.layer === "markup" ? this.noteColor : this.color }, { ...this.page });
+        if (op === "leaks") this.leakedAt = performance.now();
+        else this.add(op);
         return;
       }
       if (this.tool === "pick") {
