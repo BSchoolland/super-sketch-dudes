@@ -222,6 +222,26 @@ describe("surface", () => {
     expect(differs(tight.read(area).data, roomy.read(area).data)).toBe(-1);
   });
 
+  it("reads a picture a level down the same from thumbnails kept through eviction, however its marks were laid down", () => {
+    const roomy = new Surface(PAPER, PAPER), tight = new Surface(PAPER, PAPER, null, 6 * 256 * 256 * 4), area = { x: 0, y: 0, w: 2000, h: 1200 };
+    tight.thumbLevel = 2;
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 120; i++) {
+      const pts = Array.from({ length: 10 }, (_, k) => (k % 2 ? rnd() * 1200 : rnd() * 2000)), w = 2 + rnd() * 30, fx = Math.floor(rnd() * 2000), fy = Math.floor(rnd() * 1200);
+      for (const s of [roomy, tight]) {
+        const op = i % 6 === 5 ? fillAt(s, fx, fy, COLORS[i % 5], area, true) : s.line({ kind: "pen", color: COLORS[i % 5], width: w, points: pts });
+        // the first half as a load lays it down: unpainted until looked at
+        if (op) s.push(op, i >= 60);
+      }
+    }
+    const quarter = { x: 0, y: 0, w: 500, h: 300 };
+    expect(differs(tight.read(quarter, 2).data, roomy.read(quarter, 2).data)).toBe(-1);
+    for (let i = 0; i < 20; i++) { roomy.pop(); tight.pop(); }
+    expect(differs(tight.read(quarter, 2).data, roomy.read(quarter, 2).data)).toBe(-1);
+    expect(tight.dataBytes).toBeLessThanOrEqual(7 * 256 * 256 * 4);
+  });
+
   it("reads a level up as the average of the pixels it covers", () => {
     const s = new Surface(PAPER, PAPER);
     s.push(s.line({ kind: "pen", color: RED, width: 40, points: [0, 100, 1000, 100] })!);

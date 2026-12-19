@@ -33,6 +33,8 @@ interface Tile {
   ops: number[];
   version: number;
   used: number;
+  /** The tile at `thumbLevel`, kept through eviction so a picture of the page needn't rebuild it; null when out of date. */
+  thumb: Uint8ClampedArray | null;
 }
 
 interface Shown { c: HTMLCanvasElement; g: CanvasRenderingContext2D; version: number; used: number }
@@ -58,6 +60,9 @@ export class Surface {
   readonly ops: Op[] = [];
   /** Goes up whenever a pixel may have changed. */
   revision = 0;
+  private thumbAt = 0;
+  /** Tiles whose thumbnail is out of date: brought up to date in frames' spare time. */
+  private unsettled = new Set<Tile>();
   private clears: number[] = [];
   private levels: Map<number, Tile>[] = Array.from({ length: LEVELS }, () => new Map());
   private extent = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
@@ -77,6 +82,14 @@ export class Surface {
   constructor(readonly base: Rgba, readonly paper: Rgba, readonly clip: Rect | null = null, private budget = 256 * 2 ** 20) {
     this.basePacked = pack(...base);
     this.baseCss = css(base);
+  }
+
+  /** The level pictures of the page are read at (see `read`): each tile keeps a thumbnail at it. */
+  get thumbLevel(): number { return this.thumbAt; }
+  set thumbLevel(level: number) {
+    if (level === this.thumbAt) return;
+    this.thumbAt = level;
+    for (const t of this.levels[0].values()) this.stale(t);
   }
 
   get dataBytes(): number { return this.bytes; }
@@ -111,22 +124,27 @@ export class Surface {
 
   clear(): Op { return { kind: "clear", mark: { kind: "clear" }, tiles: [] }; }
 
-  /** Paints `op` on top of everything (a new mark, or a redo of the last one undone). */
-  push(op: Op): void {
+  /**
+   * Puts `op` on top of everything (a new mark, or a redo of the last one undone). Unless `paint`, its tiles are only
+   * marked out of date, as an undo does (loading a whole drawing paints each tile once, when it's looked at or settled).
+   */
+  push(op: Op, paint = true): void {
     this.frame++;
     const idx = this.ops.length;
     this.ops.push(op);
     this.revision++;
     if (op.kind === "clear") {
       this.clears.push(idx);
-      for (const t of this.levels[0].values()) { this.setSolid(t, this.basePacked); this.dropSnap(t); t.valid = true; t.version = ++versions; }
+      for (const t of this.levels[0].values()) { this.setSolid(t, this.basePacked); this.dropSnap(t); t.thumb = null; t.valid = true; t.version = ++versions; }
       this.dropMips();
       return;
     }
     for (const key of op.tiles) {
       const t = this.tile(key);
       t.ops.push(idx);
-      if (t.valid) { this.apply(t, op); t.version = ++versions; }
+      this.stale(t);
+      if (t.valid && paint) { this.apply(t, op); t.version = ++versions; }
+      else t.valid = false;
       this.changed(t);
     }
   }
@@ -139,7 +157,7 @@ export class Surface {
     this.revision++;
     if (op.kind === "clear") {
       this.clears.pop();
-      for (const t of this.levels[0].values()) { this.dropSnap(t); t.valid = false; t.version = ++versions; }
+      for (const t of this.levels[0].values()) { this.dropSnap(t); this.stale(t); t.valid = false; t.version = ++versions; }
       this.dropMips();
       return op;
     }
@@ -147,6 +165,7 @@ export class Surface {
       const t = this.levels[0].get(key)!;
       if (t.ops.pop() !== idx) throw new Error(`surface: tile ${key} lost track of mark ${idx}`);
       if (t.snapAt > t.ops.length) this.dropSnap(t);
+      this.stale(t);
       t.valid = false;
       this.changed(t);
     }
@@ -161,20 +180,54 @@ export class Surface {
     return [c.data[k], c.data[k + 1], c.data[k + 2], c.data[k + 3]];
   }
 
-  /** The pixels of `r`, at level `level` (each a 2^level square of surface pixels; r is in those). */
+  /**
+   * The pixels of `r`, at level `level`: each pixel the average of a 2^level square of surface pixels (r is in those).
+   * Above level 0 it's read from each tile's thumbnail, so tiles evicted since their last change aren't rebuilt.
+   */
   read(r: Rect, level = 0): Pixels {
-    const out = new Uint8ClampedArray(r.w * r.h * 4);
-    for (const [tx, ty] of tilesIn(r)) {
-      const t = this.at(level, tx, ty, Infinity)!;
-      const o = intersect(r, { x: tx * T, y: ty * T, w: T, h: T });
-      const solid = t.data ? null : unpack(t.solid);
+    const out = new Uint8ClampedArray(r.w * r.h * 4), words = new Uint32Array(out.buffer), S = T >> level;
+    words.fill(nativeWord(this.basePacked));
+    const k = 2 ** level, under = { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k };
+    for (const [tx, ty] of tilesIn(under)) {
+      const t = this.levels[0].get(keyOf(tx, ty));
+      if (!t) continue;
+      // each tile read is the newest, so the budget may take back the ones before it
+      this.frame++;
+      const px = this.small(t, level);
+      const o = intersect(r, { x: tx * S, y: ty * S, w: S, h: S });
       for (let y = o.y; y < o.y + o.h; y++) {
-        const to = ((y - r.y) * r.w + (o.x - r.x)) * 4;
-        if (t.data) { const from = ((y - ty * T) * T + (o.x - tx * T)) * 4; out.set(t.data.subarray(from, from + o.w * 4), to); }
-        else for (let i = 0; i < o.w * 4; i += 4) out.set(solid!, to + i);
+        const to = (y - r.y) * r.w + (o.x - r.x);
+        if (typeof px === "number") words.fill(px, to, to + o.w);
+        else { const from = ((y - ty * S) * S + (o.x - tx * S)) * 4; out.set(px.subarray(from, from + o.w * 4), to * 4); }
       }
     }
     return { w: r.w, h: r.h, data: out };
+  }
+
+  private stale(t: Tile): void {
+    t.thumb = null;
+    if (this.thumbAt) this.unsettled.add(t);
+  }
+
+  /** Brings thumbnails up to date until the deadline. */
+  private settle(deadline: number): void {
+    for (const t of this.unsettled) {
+      if (performance.now() > deadline) return;
+      this.unsettled.delete(t);
+      if (t.thumb || (t.valid && !t.data)) continue;
+      this.frame++;
+      this.small(t, this.thumbAt);
+    }
+  }
+
+  /** A level-0 tile at `level`: its pixels, or the word of its one colour. */
+  private small(t: Tile, level: number): Uint8ClampedArray | number {
+    if (!t.valid && !(level === this.thumbAt && t.thumb)) this.rebuild(t);
+    t.used = this.frame;
+    if (t.valid && !t.data) return nativeWord(t.solid);
+    if (level === 0) return t.data!;
+    if (level !== this.thumbAt) return shrinkTile(t.data!, level);
+    return (t.thumb ??= shrinkTile(t.data!, level));
   }
 
   /**
@@ -221,6 +274,7 @@ export class Surface {
       }
     }
     ctx.restore();
+    this.settle(deadline);
     this.trim();
   }
 
@@ -262,34 +316,22 @@ export class Surface {
   }
 
   private empty(tx: number, ty: number): Tile {
-    return { key: keyOf(tx, ty), tx, ty, data: null, snap: null, snapAt: 0, solid: this.basePacked, valid: true, ops: [], version: 0, used: 0 };
+    return { key: keyOf(tx, ty), tx, ty, data: null, snap: null, snapAt: 0, solid: this.basePacked, valid: true, ops: [], version: 0, used: 0, thumb: null };
   }
 
   /** A tile above level 0 made from the four below it, each pixel the average of the four it covers. */
   private shrink(level: number, tx: number, ty: number, kids: Tile[]): Tile {
     const key = keyOf(tx, ty);
     let t = this.levels[level].get(key);
-    if (!t) { t = { key, tx, ty, data: null, snap: null, snapAt: 0, solid: this.basePacked, valid: true, ops: [], version: 0, used: 0 }; this.levels[level].set(key, t); }
+    if (!t) { t = { key, tx, ty, data: null, snap: null, snapAt: 0, solid: this.basePacked, valid: true, ops: [], version: 0, used: 0, thumb: null }; this.levels[level].set(key, t); }
     t.valid = true; t.version = ++versions; t.used = this.frame;
     if (kids.every((k) => !k.data && k.solid === kids[0].solid)) { this.setSolid(t, kids[0].solid); return t; }
-    const d = this.materialize(t), H = T / 2;
+    const d = this.materialize(t), words = new Uint32Array(d.buffer, d.byteOffset, TT), H = T / 2;
     kids.forEach((k, i) => {
       const qx = (i & 1) * H, qy = (i >> 1) * H;
-      if (!k.data) {
-        const c = unpack(k.solid);
-        for (let y = 0; y < H; y++) for (let x = 0; x < H; x++) d.set(c, ((qy + y) * T + qx + x) * 4);
-        return;
-      }
-      const s = k.data;
-      for (let y = 0; y < H; y++) for (let x = 0; x < H; x++) {
-        const a = (y * 2 * T + x * 2) * 4, b = a + 4, c = a + T * 4, e = c + 4;
-        const wa = s[a + 3], wb = s[b + 3], wc = s[c + 3], we = s[e + 3], w = wa + wb + wc + we, o = ((qy + y) * T + qx + x) * 4;
-        if (!w) { d[o] = d[o + 1] = d[o + 2] = d[o + 3] = 0; continue; }
-        d[o] = (s[a] * wa + s[b] * wb + s[c] * wc + s[e] * we) / w;
-        d[o + 1] = (s[a + 1] * wa + s[b + 1] * wb + s[c + 1] * wc + s[e + 1] * we) / w;
-        d[o + 2] = (s[a + 2] * wa + s[b + 2] * wb + s[c + 2] * wc + s[e + 2] * we) / w;
-        d[o + 3] = w / 4;
-      }
+      if (k.data) { halve(k.data, d, qx, qy); return; }
+      const word = nativeWord(k.solid);
+      for (let y = qy; y < qy + H; y++) words.fill(word, y * T + qx, y * T + qx + H);
     });
     return t;
   }
@@ -298,7 +340,7 @@ export class Surface {
     let t = this.levels[0].get(key);
     if (t) return t;
     const tx = Math.floor(key / 0x10000) - 0x8000, ty = (key % 0x10000) - 0x8000;
-    t = { key, tx, ty, data: null, snap: null, snapAt: 0, solid: this.basePacked, valid: true, ops: [], version: ++versions, used: this.frame };
+    t = { key, tx, ty, data: null, snap: null, snapAt: 0, solid: this.basePacked, valid: true, ops: [], version: ++versions, used: this.frame, thumb: null };
     this.levels[0].set(key, t);
     const e = this.extent;
     e.x0 = Math.min(e.x0, tx); e.y0 = Math.min(e.y0, ty); e.x1 = Math.max(e.x1, tx); e.y1 = Math.max(e.y1, ty);
@@ -414,6 +456,7 @@ export class Surface {
       for (const [t, level] of held) {
         if (this.bytes <= this.budget * 0.75) break;
         const d = t.data!;
+        if (level === 0 && t.valid && this.thumbAt && !t.thumb) t.thumb = shrinkTile(d, this.thumbAt);
         if (level === 0 && t.valid && !(t.snap && t.snapAt === t.ops.length)) {
           const snap = runsOf(d);
           if (snap) { this.dropSnap(t); t.snap = snap; t.snapAt = t.ops.length; this.packedBytes += snap.byteLength; }
@@ -438,6 +481,51 @@ export class Surface {
       }
     }
   }
+}
+
+/** `s` at half size into the H×H quarter of `d` at (qx, qy): each pixel the average of the four it covers, by their alpha. */
+function halve(s: Uint8ClampedArray, d: Uint8ClampedArray, qx: number, qy: number): void {
+  const H = T / 2;
+  for (let y = 0; y < H; y++) {
+    let a = y * 2 * T * 4, o = ((qy + y) * T + qx) * 4;
+    for (let x = 0; x < H; x++, a += 8, o += 4) {
+      const b = a + 4, c = a + T * 4, e = c + 4, wa = s[a + 3], wb = s[b + 3], wc = s[c + 3], we = s[e + 3];
+      if ((wa & wb & wc & we) === 255) {
+        d[o] = (s[a] + s[b] + s[c] + s[e] + 2) >> 2;
+        d[o + 1] = (s[a + 1] + s[b + 1] + s[c + 1] + s[e + 1] + 2) >> 2;
+        d[o + 2] = (s[a + 2] + s[b + 2] + s[c + 2] + s[e + 2] + 2) >> 2;
+        d[o + 3] = 255;
+        continue;
+      }
+      const w = wa + wb + wc + we;
+      if (!w) { d[o] = d[o + 1] = d[o + 2] = d[o + 3] = 0; continue; }
+      d[o] = (s[a] * wa + s[b] * wb + s[c] * wc + s[e] * we) / w;
+      d[o + 1] = (s[a + 1] * wa + s[b + 1] * wb + s[c + 1] * wc + s[e + 1] * we) / w;
+      d[o + 2] = (s[a + 2] * wa + s[b + 2] * wb + s[c + 2] * wc + s[e + 2] * we) / w;
+      d[o + 3] = w / 4;
+    }
+  }
+}
+
+/** A tile's pixels at `level`: each the average of the 2^level square it covers, by their alpha. */
+function shrinkTile(s: Uint8ClampedArray, level: number): Uint8ClampedArray {
+  const S = T >> level, k = 2 ** level, out = new Uint8ClampedArray(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let r = 0, g = 0, b = 0, w = 0;
+    for (let yy = y * k; yy < (y + 1) * k; yy++) for (let i = (yy * T + x * k) * 4, end = i + k * 4; i < end; i += 4) {
+      const a = s[i + 3];
+      r += s[i] * a; g += s[i + 1] * a; b += s[i + 2] * a; w += a;
+    }
+    const o = (y * S + x) * 4;
+    if (w) { out[o] = r / w; out[o + 1] = g / w; out[o + 2] = b / w; out[o + 3] = w / (k * k); }
+  }
+  return out;
+}
+
+/** A packed colour as the word a Uint32Array over RGBA bytes holds for it. */
+function nativeWord(v: number): number {
+  const [r, g, b, a] = unpack(v);
+  return new Uint32Array(new Uint8ClampedArray([r, g, b, a]).buffer)[0];
 }
 
 /** A tile's pixels as runs of equal RGBA words, or null if that saves less than half. */

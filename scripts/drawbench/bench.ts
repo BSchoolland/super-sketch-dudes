@@ -86,6 +86,10 @@ export async function run(o: { w: number; h: number; load: number; loadFills: nu
   pad.load({ version: 1, size: [o.w, o.h], layers: { drawing: m, markup: [] }, texts: [] });
   r.loadMs = ms(t); r.loaded = `${o.load} strokes + ${o.loadFills} fills`;
   r.fitFirstFrameMs = Math.round(frame(pad)); r.fitFrames = frames(pad, 20);
+  // frames' spare time brings every tile's thumbnail up to date
+  t = performance.now(); let n0 = 0;
+  for (const s of Object.values(pad.surfaces ?? {}) as any[]) while (s.unsettled.size) { frame(pad); n0++; }
+  r.settled = { ms: ms(t), frames: n0 };
   pad.zoomAt(o.w / 1600);
   r.zoom1Frames = frames(pad, 20);
   // live drawing where the view is

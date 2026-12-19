@@ -75,10 +75,11 @@ export class MapPad {
     const page = { x: 0, y: 0, w: s.size[0], h: s.size[1] };
     this.page = page;
     this.surfaces = MapPad.surfaces();
+    this.pictureChanged();
     for (const layer of ["drawing", "markup"] as const) {
       for (const m of s.layers[layer]) {
         const op = this.opOf(layer, m);
-        if (op) this.surfaces[layer].push(op);
+        if (op) this.surfaces[layer].push(op, false);
       }
     }
     this.texts.splice(0, this.texts.length, ...s.texts.map((t) => ({ ...t })));
@@ -156,7 +157,7 @@ export class MapPad {
     const shape = W / H;
     if (w < h * shape) { const nw = Math.min(MAP_PAD_MAX.w, Math.ceil((h * shape) / GROW) * GROW); x -= Math.round((nw - w) / 2 / GROW) * GROW; w = nw; }
     if (h < w / shape) { const nh = Math.min(MAP_PAD_MAX.h, Math.ceil((w / shape) / GROW) * GROW); y -= Math.round((nh - h) / 2 / GROW) * GROW; h = nh; }
-    if (x !== this.page.x || y !== this.page.y || w !== this.page.w || h !== this.page.h) { this.page = { x, y, w, h }; this.revision++; }
+    if (x !== this.page.x || y !== this.page.y || w !== this.page.w || h !== this.page.h) { this.page = { x, y, w, h }; this.pictureChanged(); this.revision++; }
     this.keepInView();
   }
 
@@ -320,6 +321,8 @@ export class MapPad {
     while (this.page.w / 2 ** level > PICTURE_MAX.w || this.page.h / 2 ** level > PICTURE_MAX.h) level++;
     return level;
   }
+  /** The surfaces keep thumbnails at the level the page is sent at. */
+  private pictureChanged(): void { for (const s of Object.values(this.surfaces)) s.thumbLevel = this.pictureLevel; }
   /** The page at the picture level, in that level's pixels. */
   private get pictureRect(): Rect {
     const k = 2 ** this.pictureLevel, p = this.page;
