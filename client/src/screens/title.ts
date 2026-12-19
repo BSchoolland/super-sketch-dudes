@@ -162,7 +162,8 @@ export class TitleScreen implements Screen {
   get items(): { id: Mode; name: string; desc: string }[] {
     return [
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
-      { id: "library", name: "CHARACTERS", desc: this.createNote ? `Yours, everyone else's, and new ones: ${this.createNote}` : "Yours, everyone else's, and new ones" },
+      { id: "create", name: "DRAW A CHARACTER", desc: this.createNote || "Draw your own fighter" },
+      { id: "library", name: "CHARACTERS", desc: "Browse your characters and the community’s" },
       { id: "maps", name: "MAPS", desc: "Draw a stage to fight on" },
       { id: "settings", name: "SETTINGS", desc: "Change settings" },
     ];
@@ -266,7 +267,7 @@ export class TitleScreen implements Screen {
       if (live && !under && hover(x, y, w, h)) { this.sel = i; document.body.style.cursor = "pointer"; }
       if (live && !tapped && clicked(x, y, w, h)) goTo(this.pick(it.id));
       card(ctx, x, y, w, h, "", i === this.sel);
-      title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK);
+      title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK, "center", w - 40);
       const fresh = it.id === "library" ? "characters" : it.id === "maps" ? it.id : null;
       if (fresh && isNew(fresh)) drawNewSticker(ctx, x + w + 14, y + h / 2 - 4);
       if (it.id === "maps") drawBetaSticker(ctx, x - 14, y + h / 2 - 4, 0.85);
