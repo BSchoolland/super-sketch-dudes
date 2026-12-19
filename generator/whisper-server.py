@@ -1,7 +1,8 @@
 # One Whisper model for every sound pass on this machine: generator/transcribe.py sends it files over a unix socket. The
 # model is loaded (on the GPU, WHISPER_DEVICE=cuda) for the first request and dropped after WHISPER_IDLE seconds without one.
 # WHISPER_REMOTES (comma-separated unix sockets, e.g. an ssh tunnel to another machine's whisper-server.py) share the
-# queue: whichever is free takes the next request. A remote that can't be reached puts its request back and rests a minute.
+# queue: whichever is free takes the next request. A remote that can't be reached puts its request back and rests a minute;
+# so does this machine's own model, for five, when it won't load (no remotes: the request fails instead).
 # Answers are kept by audio content, and a request whose asker has hung up is skipped.
 # Requests: {"files": [paths]}\n, or between servers {"pcm": [byte counts]}\n then the 16 kHz mono s16le audio.
 # Usage: python3 -E generator/whisper-server.py <socket>   (WHISPER_MODEL, WHISPER_DEVICE, WHISPER_IDLE, WHISPER_REMOTES)
@@ -14,6 +15,7 @@ IDLE = float(os.environ.get("WHISPER_IDLE", "120"))
 REMOTES = [r for r in os.environ.get("WHISPER_REMOTES", "").split(",") if r]
 CACHE_MAX = 20000
 REMOTE_REST = 60
+LOCAL_REST = 300
 cache = OrderedDict()
 lock = threading.Lock()
 todo = queue.Queue()
@@ -85,11 +87,22 @@ def local_backend():
                 say("idle: model dropped")
             continue
         if gone(req): continue
-        try:
-            if model is None:
-                t = time.time()
+        if model is None:
+            t = time.time()
+            try:
                 model = load_model()
-                say(f"model loaded in {time.time() - t:.1f}s")
+            except Exception as e:
+                if not REMOTES:
+                    say(f"error: {type(e).__name__}: {e}")
+                    answer(req.conn, {"error": f"{type(e).__name__}: {e}"})
+                    continue
+                # e.g. the GPU is lent to the Windows VM: leave the queue to the remotes instead of failing requests
+                say(f"model won't load, leaving the queue to the remotes for {LOCAL_REST}s: {type(e).__name__}: {e}")
+                todo.put(req)
+                time.sleep(LOCAL_REST)
+                continue
+            say(f"model loaded in {time.time() - t:.1f}s")
+        try:
             words = [words_in_pcm(model, c) for c in req.clips]
             req.keep(words)
             req.reply(words)
