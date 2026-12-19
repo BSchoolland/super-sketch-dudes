@@ -12,7 +12,7 @@ import { DemoRun, demoMoves, holds, restScene, showings, stage, staged, type Dem
 const STEP = 1000 / 60;
 /** Milliseconds a frame may spend working out showings. */
 const WORK_MS = 4;
-const ARROW: Record<Dir, string> = { n: "●", f: "▶", u: "▲", d: "▼" };
+export const ARROW: Record<Dir, string> = { n: "●", f: "▶", u: "▲", d: "▼" };
 
 /**
  * A little match playing in a box, the real sim and renderer with no HUD. Given a move it shows it
