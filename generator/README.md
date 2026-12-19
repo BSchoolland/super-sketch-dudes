@@ -90,5 +90,5 @@ per outage). A flagged name goes to the moderation channel. Sessions are kept un
 ## Running it
 
 `GENERATOR_TOKEN=... SITE=https://supersketchdudes.com OPENAI_API_KEY=... npx tsx generator/worker.ts`
-under `systemd --user` (unit in `generator/generator.service`; generator/live/migrate-host.sh moves the `sketch-forge*` units installed before the rename to these names). Logs one line per tool call per job to stdout and
+under `systemd --user` (unit in `generator/generator.service`). Logs one line per tool call per job to stdout and
 keeps every job's prompt, session stream, fighter, payload and cells under `generator/runs/<jobId>/`.

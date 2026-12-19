@@ -1,6 +1,6 @@
 // ===== EVERY WORD ON supersketchdudes.com BESIDES THE GAME'S OWN =====
 // The about sections under the game, and the title screen's tab that opens them. Visitors and search engines read all
-// of this, the alt text and the meta tags too. Plain text: the page escapes it. Never say "forge" here.
+// of this, the alt text and the meta tags too. Plain text: the page escapes it.
 
 export const HOME_COPY = {
   title: "Super Sketch Dudes: draw any character and battle with it",

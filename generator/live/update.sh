@@ -1,13 +1,13 @@
 #!/bin/bash
 # Keeps the generator worker on exactly what the live site runs. The worker runs from its own worktree,
-# ~/Projects/sketch-battle-forge-live, never the shared dev checkout (sessions switch branches there).
+# ~/Projects/sketch-battle-live, never the shared dev checkout (sessions switch branches there).
 # Every few minutes (generator/live/sketch-generator-live-update.timer): if the site's build (GET /api/health) differs from the
 # worktree's commit, move the worktree there and reload sketch-generator: a new worker takes the next jobs while the old
 # one finishes its own (generator/live/run-worker.sh). New packages wait for an idle worker and a full restart.
 set -euo pipefail
 # all in one function: bash has read the whole of it before the checkout below rewrites this file
 main() {
-  LIVE="$HOME/Projects/sketch-battle-forge-live"
+  LIVE="$HOME/Projects/sketch-battle-live"
   SITE="${SITE:-https://supersketchdudes.com}"
   cd "$LIVE"
   build=$(curl -fsS --max-time 20 "$SITE/api/health" | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])')

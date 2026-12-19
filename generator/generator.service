@@ -1,7 +1,7 @@
 # systemd --user unit for the generator worker.
-# It runs from its own worktree on the live site's build, ~/Projects/sketch-battle-forge-live (generator/live/update.sh moves it).
-# Install: generator/live/migrate-host.sh (or cp it to ~/.config/systemd/user/sketch-generator.service,
-#          then systemctl --user daemon-reload && systemctl --user enable --now sketch-generator)
+# It runs from its own worktree on the live site's build, ~/Projects/sketch-battle-live (generator/live/update.sh moves it).
+# Install: cp it to ~/.config/systemd/user/sketch-generator.service,
+#          then systemctl --user daemon-reload && systemctl --user enable --now sketch-generator
 # Deploy: systemctl --user reload sketch-generator (a new worker takes new jobs, the old one finishes its own)
 # Logs:    journalctl --user -u sketch-generator -f
 [Unit]
@@ -9,10 +9,10 @@ Description=SKETCH BATTLE generator worker
 After=network-online.target
 
 [Service]
-WorkingDirectory=%h/Projects/sketch-battle-forge-live
+WorkingDirectory=%h/Projects/sketch-battle-live
 Environment=PATH=%h/.local/share/mise/installs/node/26/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # the worker reads ~/.config/sketch-generator/env itself, so a reload's new worker sees edits to it
-ExecStart=%h/Projects/sketch-battle-forge-live/generator/live/run-worker.sh
+ExecStart=%h/Projects/sketch-battle-live/generator/live/run-worker.sh
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=5

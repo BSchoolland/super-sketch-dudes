@@ -653,14 +653,3 @@ https://supersketchdudes.com/ with its game storage carried in the URL fragment 
 Fighter URLs in the data carry the build base (`/gen/…`); `scripts/migrate-base.mjs` rewrote `/play/gen/` and
 `/sketch-battle/gen/` when the base moved.
 
-The character and map generators were called the forge until December 2026. What still answers to the old names,
-each to be dropped once nothing uses it:
-- server/data-names.ts moves the data files and folders with "forge" in their names at startup, leaving symlinks
-  (a server refuses to start when an old and a new one are both real); facts.ts renames the `forges` table, and
-  shared/wide.ts `parseRecord` reads old events' kind `forge` and `ForgeScreen` as `generation` and `GeneratingScreen`.
-- server/worker-auth.ts takes `/api/forge/…` and `x-forge-token` from the old worker and BenBot's jobs;
-  server/legacy-pages.ts and the `/forged` static alias answer pages loaded before that deploy.
-- scripts/deploy.sh adds `GENERATOR_*` beside `FORGE_*` in a site's .env, and the server refuses to start with only the old name.
-- On Ben's machine the old units run forge/worker.ts and forge/live/update.sh, shims into generator/; generator/env.ts
-  maps the `FORGE_*` env names and reads ~/.config/sketch-forge/env until generator/live/migrate-host.sh has moved
-  the config, the state folder and the units (`--dry-run` says what it would do).

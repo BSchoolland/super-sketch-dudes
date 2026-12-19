@@ -216,19 +216,6 @@ describe("the generator's second pass", () => {
     expect(job).toMatchObject({ fighterId: id });
     expect((await post(`/worker/polish/${job.id}/fail`, { error: "test" })).status).toBe(204);
   });
-
-  it("picks up jobs saved before forge became generator, their first pass under forgeJobId", async () => {
-    const id = await makeOne(await signIn("Fay"));
-    const file = path.join(dataDir, "polish-jobs.json");
-    const saved = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>[];
-    const firstPass = saved.find((j) => j.fighterId === id)!.firstPassJobId;
-    expect(firstPass).toMatch(/^[0-9a-f]{12}$/);
-    fs.writeFileSync(file, JSON.stringify(saved.map(({ firstPassJobId, ...j }) => ({ ...j, forgeJobId: firstPassJobId }))));
-    attachPolish(express.Router(), { token: TOKEN, dataDir, genBase: "/gen" });
-    let job;
-    while ((job = await next("/worker/polish/next")) && job.fighterId !== id);
-    expect(job).toMatchObject({ fighterId: id, firstPassJobId: firstPass });
-  });
 });
 
 describe("whether a second pass can resume the character's first-pass session", () => {

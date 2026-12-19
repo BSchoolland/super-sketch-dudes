@@ -5,7 +5,7 @@
 Description=Whisper for the generator's sound passes: one model loaded, every pass's transcripts through it
 
 [Service]
-WorkingDirectory=%h/Projects/sketch-battle-forge-live
+WorkingDirectory=%h/Projects/sketch-battle-live
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=WHISPER_DEVICE=cuda
 Environment=WHISPER_MODEL=medium

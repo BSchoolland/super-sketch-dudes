@@ -54,16 +54,9 @@ export interface WideEventRecord {
 
 export const MAX_ISSUES = 40;
 
-/**
- * One stored line, in today's names. Before the character generator was named for what it is, a character job's
- * events were kind "forge" and sessions called the screen that watches one ForgeScreen.
- */
+/** One stored line. */
 export function parseRecord<T extends WideEventRecord>(line: string): T {
-  const r = JSON.parse(line) as T;
-  if ((r.kind as string) === "forge") r.kind = "generation";
-  const screens = r.kind === "session" ? r.business.screens : undefined;
-  if (Array.isArray(screens)) for (const s of screens as [string, number][]) if (s[0] === "ForgeScreen") s[0] = "GeneratingScreen";
-  return r;
+  return JSON.parse(line) as T;
 }
 
 export class WideEvent {

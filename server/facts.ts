@@ -55,18 +55,6 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 const GENERATION_UPSERT = "ON CONFLICT(id) DO UPDATE SET t1 = MAX(t1, excluded.t1), fighter = COALESCE(excluded.fighter, fighter), done = MAX(done, excluded.done)";
 
-/** The generations table was `forges` before the character generator was named for what it is. */
-function renameForges(db: Database): void {
-  const has = (t: string): boolean => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
-  if (!has("forges")) return;
-  db.exec("BEGIN");
-  // both: a rolled-back build wrote some under the old name again
-  if (has("generations")) db.exec(`INSERT INTO generations SELECT * FROM forges WHERE true ${GENERATION_UPSERT}; DROP TABLE forges;`);
-  else db.exec("ALTER TABLE forges RENAME TO generations; DROP INDEX IF EXISTS forges_t0;");
-  db.exec("COMMIT");
-  console.log("facts: the forges table is now generations");
-}
-
 type Business = Record<string, unknown>;
 interface ConfigPlayer { fighter: string; cpu?: number; team?: number }
 interface MatchConfigish { stage?: string; seed?: number; rules?: unknown; players?: ConfigPlayer[] }
@@ -81,7 +69,6 @@ export class FactStore {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 10000;");
-    renameForges(this.db);
     this.db.exec(SCHEMA);
     this.put = {
       // a snapshot only replaces an older one of the same session

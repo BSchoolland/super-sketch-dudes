@@ -209,9 +209,7 @@ export function reclaimStale(now: number): void {
 function restore(): void {
   if (!fs.existsSync(jobsFile)) return;
   let n = 0;
-  for (const job of JSON.parse(fs.readFileSync(jobsFile, "utf8")) as (PolishJob & { forgeJobId?: string | null })[]) {
-    // saved before forge became generator
-    if ("forgeJobId" in job) { job.firstPassJobId = job.forgeJobId ?? null; delete job.forgeJobId; }
+  for (const job of JSON.parse(fs.readFileSync(jobsFile, "utf8")) as PolishJob[]) {
     jobs.set(job.id, job);
     if (!isOpen(job)) continue;
     // a worker still on it outlives the restart; the stale-claim timeout below takes it back if not

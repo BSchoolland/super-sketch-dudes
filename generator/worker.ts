@@ -24,17 +24,6 @@ const POLL_MS = 2000;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RUNS = path.join(HERE, "runs");
 
-// Before the rename the runs and work folders were forge/runs and forge/work (pass 2 resumes sessions found in runs,
-// BenBot's nightly spend report reads them): they move here, with a symlink left at the old path. Drop with the forge/ shims.
-for (const dir of ["runs", "work"]) {
-  const old = path.join(HERE, "..", "forge", dir), now = path.join(HERE, dir);
-  if (!fs.existsSync(old) || fs.lstatSync(old).isSymbolicLink()) continue;
-  if (fs.existsSync(now)) throw new Error(`${old} and ${now} both exist: move what's in ${old} into ${now}, then start again`);
-  fs.renameSync(old, now);
-  fs.symlinkSync(path.join("..", "generator", dir), old);
-  console.log(`moved ${old} to ${now} (a symlink stays at the old path)`);
-}
-
 const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (tag: string, line: string) => console.log(`${stamp()} [${tag}] ${line}`);
 

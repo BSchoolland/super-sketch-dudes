@@ -6,7 +6,6 @@
 set -euo pipefail
 ssh ssd-server "cd ~/$1/server-data && python3 -c \"
 import json, os
-if os.path.exists('forge-jobs.json') and not os.path.islink('forge-jobs.json'): raise SystemExit('$1 still has forge-jobs.json: its server is on a build from before the rename')
 def busy(f, states):
     if not os.path.exists(f): return 0
     j=json.load(open(f)); j=j if isinstance(j,list) else list(j.values())

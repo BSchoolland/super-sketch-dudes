@@ -1,6 +1,5 @@
 // ===== EVERY WORD OF CHARACTER SHARING =====
 // The character pages (server/share.ts: the head, the share card, the 404 page) and the game's SHARE. Players, link previews and search engines read all of it. Plain text: whoever shows it escapes it.
-// Never say "forge" here.
 export const SHARE_COPY = {
   /** The page's <title> and its sharing title. */
   pageTitle: (name: string) => `${name} · Super Sketch Dudes`,

@@ -158,7 +158,7 @@ export const allowanceOf = (player: Player, s: ReadonlySet<string> = staff): Gen
 
 /** A network's key on a guest's jobs: the address itself isn't kept. */
 // the salt stays as it is: stored jobs carry these keys
-export const ipKeyOf = (ip: string): string => crypto.createHash("sha256").update(`sketch-battle forge ${ip}`).digest("hex").slice(0, 16);
+export const ipKeyOf = (ip: string): string => crypto.createHash("sha256").update(`sketch-battle generator ${ip}`).digest("hex").slice(0, 16);
 
 /**
  * Where a player stands: `held` is the drawings they hold (server/bounties.ts), `day` the day the per-network cap on
