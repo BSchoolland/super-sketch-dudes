@@ -107,7 +107,7 @@ export const onCharacterMade = (fn: (job: CharacterJob) => void): void => void m
 export function busyForPolish(now = Date.now()): string | null {
   if ([...jobs.values()].some((j) => j.status === "queued")) return "a character is waiting in line";
   const resting = restingOf(jobs.values(), now, workerState(now));
-  return resting ? `the generator is resting (${resting.kind})` : null;
+  return resting ? `the generator is not taking jobs (${resting.kind})` : null;
 }
 export const drawingUrlOf = (fighterId: string): string => `${genBase}/drawings/${fighterId}.png`;
 

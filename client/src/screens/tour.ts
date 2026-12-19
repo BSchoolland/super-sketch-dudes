@@ -229,8 +229,8 @@ export function tourUpdate(m: MenuInput, nav: Nav): Screen | null {
 const eta = (): string => {
   const e = fighterEntry();
   if (!e) return "";
-  if (e.status === "queued" && myLibrary.standing?.resting?.kind === "offline") return "saved for when new characters are back from their break";
-  if (e.status === "queued" && myLibrary.standing?.resting?.kind === "unavailable") return restWords(myLibrary.standing.resting).below;
+  const resting = myLibrary.standing?.resting;
+  if (e.status === "queued" && (resting?.kind === "offline" || resting?.kind === "unavailable")) return restWords(resting).below;
   const p = generationProgress(e);
   return p.etaS === null ? "waiting in line" : etaWords(p.etaS);
 };
