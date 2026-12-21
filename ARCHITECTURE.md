@@ -30,7 +30,7 @@ sketch-battle/
     src/input/       keyboard + gamepad -> input records per slot; device assignment
     src/screens/     title, character select, stage select, versus, online lobby, training, settings, maps + the map pad
     src/net/         rollback session (predict / snapshot / resimulate), peer-to-peer links + the relay connection
-    src/audio/       procedural WebAudio sfx + music
+    src/audio/       sound effects (pre-rendered, bank.mp3) + music
     src/telemetry/   wide events: the page session, each online match's view, sent to /api/events
   server/index.ts    static files, /api/health, /api/events, lobby + input relay over /ws
   server/map-jobs.ts  /api/maps: drawings in (each spends a map generation), generated stages out, and each room's map offer
@@ -441,10 +441,13 @@ the host leaving the result screen still takes everyone back to the room, mid-ce
 
 ## Audio
 
-Everything is synthesised in WebAudio (Kessler's approach): hits are noise bursts filtered by
-damage, tippers ring a sine, KOs are a sub thump plus a rising sweep, footsteps and dashes are
-short filtered noise, each fighter has a voice timbre for specials. Music is a generative
-loop per stage with an intensity input tied to the highest percent on screen.
+The game's own sounds are recipes in Python (`tools/sfx/cues.py`: paper, pencils, rulers, stamps), rendered offline by
+`python3 tools/sfx/build.py` into one file, `client/src/audio/bank.mp3`, and a map of it, `bank-map.ts`. `bank.ts`
+downloads and decodes it when the page loads and cuts it into clips; a sound asked for before that stays silent, and a
+failed download is retried twice, each failure a console.error. `sounds.ts` says what plays for each event: a hit is a
+core clip picked by damage (light, medium, strong, huge), a layer for its fx tag, and a launch when it sends them far.
+`engine.ts` is the live mix: limiter, then a soft ceiling, so a pile-up of hits can't clip. `node scripts/sound-reel.mjs`
+renders every sound through that same mix to WAVs and prints their levels.
 
 On top of that core, a fighter can have its own sounds (`client/src/audio/fighter-sounds.ts`): the bundle's `sounds`
 (the character generator's second pass finds them; files beside the bundle), which ride on the def as `def.sounds`. A

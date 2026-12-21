@@ -1,7 +1,13 @@
 /** Browser entry for scripts/sound-reel.mjs: renders every sound offline through the real mix. */
-import { buildMix, voiceOn } from "../client/src/audio/engine";
-import type { Voice } from "../client/src/audio/synth";
+import { bankReady } from "../client/src/audio/bank";
+import { buildMix, voiceOn, type Voice } from "../client/src/audio/engine";
 import * as S from "../client/src/audio/sounds";
+
+/** Worse than any match: four fighters landing big hits every other frame for a second, a KO in the middle. */
+function pileUp(v: Voice): void {
+  for (let i = 0; i < 30; i++) S.hit({ ...v, t: v.t + i / 30 }, 6 + (i * 7) % 18, ["hit", "burst", "tip", "quake", "fire"][i % 5], 100 + (i % 4) * 50);
+  S.ko({ ...v, t: v.t + 0.5 });
+}
 
 const cues: [string, number, (v: Voice) => void][] = [
   ["menu move", 0.2, S.menuMove],
@@ -32,7 +38,7 @@ const cues: [string, number, (v: Voice) => void][] = [
   ["swing light", 0.3, (v) => S.swing(v, 0)],
   ["swing mid", 0.35, (v) => S.swing(v, 1)],
   ["swing smash", 0.5, (v) => S.swing(v, 2)],
-  ["smash charge", 1.2, (v) => { for (let i = 0; i < 15; i++) S.charge({ ...v, t: v.t + i * 0.07 }, i / 14); }],
+  ["smash charge", 1.2, (v) => { for (let i = 0; i < 15; i++) S.charge({ ...v, t: v.t + i * S.CHARGE_EVERY }, i / 14); }],
   ["tech", 0.3, S.tech],
   ["ledge", 0.3, S.ledge],
   ["grab", 0.35, S.grab],
@@ -43,9 +49,11 @@ const cues: [string, number, (v: Voice) => void][] = [
   ["projectile b", 0.3, (v) => S.projectile(v, "laser")],
   ["game end", 3.0, S.gameEnd],
   ["sudden death", 1.6, S.suddenDeath],
+  ["pile-up", 2, pileUp],
 ];
 
 async function render(): Promise<{ name: string; l: number[]; r: number[] }[]> {
+  await bankReady;
   const out = [];
   for (const [name, dur, fn] of cues) {
     const c = new OfflineAudioContext(2, Math.ceil(48000 * (dur + 0.6)), 48000);

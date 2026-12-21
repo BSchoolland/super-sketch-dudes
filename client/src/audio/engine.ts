@@ -1,7 +1,36 @@
-import { roomImpulse, type Voice } from "./synth";
+/** One sound being played: a panned input into the mix, when it starts, and when its last source stops. */
+export interface Voice {
+  c: BaseAudioContext;
+  /** Panned input for this sound; feeds the dry bus and the reverb send. */
+  out: AudioNode;
+  /** Reverb send level, 0..1. */
+  send: GainNode;
+  t: number;
+  /** Random pitch factor for this trigger, so repeats don't machine-gun. */
+  vary: number;
+  /** When the last of this voice's sources has stopped; the sounds push it out as they schedule. */
+  end: number;
+}
+
+/** A stereo room: decaying noise that darkens as it fades. */
+function roomImpulse(c: BaseAudioContext, seconds = 1.8): AudioBuffer {
+  const sr = c.sampleRate, len = Math.floor(sr * seconds);
+  const ir = c.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const cut = 0.9 - t * 0.8;
+      lp += (Math.random() * 2 - 1 - lp) * cut;
+      d[i] = lp * Math.pow(1 - t, 3.2) * (i < sr * 0.012 ? i / (sr * 0.012) : 1);
+    }
+  }
+  return ir;
+}
 
 /**
- * The live audio graph. Sound effects: voice → panner → sfx bus (+ room send) → limiter → out.
+ * The live audio graph. Sound effects: voice → panner → sfx bus (+ room send) → limiter → ceiling → out.
  * Music runs on its own bus beside the limiter, so hits never pump the song; KOs duck it on purpose.
  */
 export interface Mix {
@@ -11,6 +40,16 @@ export interface Mix {
   music: GainNode;
 }
 
+/**
+ * The limiter lets the first milliseconds of a pile-up through, louder than full scale: this rounds them off, and
+ * leaves the music room on top. Untouched below 0.6, never past 0.85.
+ */
+const CEILING_SPAN = 4;
+const CEILING = Float32Array.from({ length: 4097 }, (_, i) => {
+  const x = (i / 2048 - 1) * CEILING_SPAN, a = Math.abs(x);
+  return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.25 * Math.tanh((a - 0.6) / 0.25));
+});
+
 /** Builds the sfx and music buses on any context; the offline sound reel uses the same graph. */
 export function buildMix(c: BaseAudioContext, dest: AudioNode): Mix {
   const limiter = c.createDynamicsCompressor();
@@ -19,7 +58,9 @@ export function buildMix(c: BaseAudioContext, dest: AudioNode): Mix {
   const room = c.createConvolver(); room.buffer = roomImpulse(c);
   const roomReturn = c.createGain(); roomReturn.gain.value = 0.55;
   sfx.connect(limiter); room.connect(roomReturn); roomReturn.connect(limiter);
-  limiter.connect(dest);
+  const ceiling = c.createWaveShaper(); ceiling.curve = CEILING;
+  const into = c.createGain(); into.gain.value = 1 / CEILING_SPAN;
+  limiter.connect(into); into.connect(ceiling); ceiling.connect(dest);
   const music = c.createGain();
   music.connect(dest);
   return { c, sfx, room, music };

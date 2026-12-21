@@ -74,7 +74,7 @@ export class StateSounds {
       if (f.action !== "smashCharge") { this.grain.delete(f.slot); continue; }
       const left = (this.grain.get(f.slot) ?? 0) - dt;
       if (left > 0) { this.grain.set(f.slot, left); continue; }
-      this.grain.set(f.slot, 0.07);
+      this.grain.set(f.slot, S.CHARGE_EVERY);
       const level = Math.min(1, f.charge / C.SMASH_CHARGE_MAX);
       play((v) => S.charge(v, level), { x: f.x, vary: 0 });
     }

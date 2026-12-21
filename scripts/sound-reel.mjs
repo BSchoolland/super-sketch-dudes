@@ -7,7 +7,12 @@ import path from "node:path";
 
 const out = process.argv[2] ?? "shots/sound-reel";
 fs.mkdirSync(out, { recursive: true });
-const bundle = await build({ entryPoints: ["scripts/sound-reel.ts"], bundle: true, format: "iife", write: false, target: "es2022" });
+/** Vite's `?url` imports, as data urls. */
+const urls = { name: "urls", setup(b) {
+  b.onResolve({ filter: /\?url$/ }, (a) => ({ path: path.resolve(a.resolveDir, a.path.slice(0, -4)), namespace: "url" }));
+  b.onLoad({ filter: /.*/, namespace: "url" }, (a) => ({ contents: fs.readFileSync(a.path), loader: "dataurl" }));
+} };
+const bundle = await build({ entryPoints: ["scripts/sound-reel.ts"], bundle: true, format: "iife", write: false, target: "es2022", plugins: [urls] });
 const browser = await chromium.launch();
 const page = await browser.newPage();
 await page.setContent("<html><body></body></html>");
