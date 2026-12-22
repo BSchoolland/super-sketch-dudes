@@ -33,7 +33,7 @@ async function load(): Promise<void> {
   const pcm = (await new OfflineAudioContext(1, 1, RATE).decodeAudioData(file)).getChannelData(0);
   const click = pcm.subarray(0, RATE / 2).findIndex((x) => Math.abs(x) > 0.3);
   if (click < 0) throw new Error("no opening click");
-  for (const [name, { takes }] of Object.entries(CLIPS)) {
+  for (const [name, takes] of Object.entries(CLIPS)) {
     clips.set(name as Clip, takes.map(([at, length]) => {
       const from = click + Math.round(at * RATE), n = Math.round(length * RATE);
       const buffer = new AudioBuffer({ length: n, sampleRate: RATE, numberOfChannels: 1 });
@@ -64,12 +64,11 @@ export function clip(v: Voice, name: Clip, o: Playing = {}): void {
   let take = Math.floor(Math.random() * buffers.length);
   if (take === last.get(name)) take = (take + 1) % buffers.length;
   last.set(name, take);
-  const { send, takes } = CLIPS[name];
+  const takes = CLIPS[name];
   const t = v.t + (o.delay ?? 0), rate = (o.rate ?? 1) * v.vary, level = takes[take][2] * (o.gain ?? 1);
   const src = v.c.createBufferSource(); src.buffer = buffers[take]; src.playbackRate.value = rate;
   const g = v.c.createGain(); g.gain.value = level;
   src.connect(g); g.connect(v.out);
-  v.send.gain.value = Math.max(v.send.gain.value, send);
   let end = t + buffers[take].duration / rate;
   if (o.part) {
     const { from, length, fade } = o.part;

@@ -40,13 +40,13 @@ def main():
             pad = np.zeros(GAP)
             parts += [x, pad]
             at += len(x) + GAP
-        lines.append(f"  {name}: {{ send: {c.send}, takes: [{', '.join(spots)}] }},")
+        lines.append(f"  {name}: [{', '.join(spots)}],")
     pcm = np.concatenate(parts).astype("<f4")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(dsp.SR), "-ac", "1", "-i", "-",
                     "-c:a", "libmp3lame", "-b:a", "128k", str(OUT / "bank.mp3")], input=pcm.tobytes(), check=True)
     (OUT / "bank-map.ts").write_text(
         "/** Written by tools/sfx/build.py. Where each clip sits in bank.mp3: per take, [seconds after the opening click, length, gain]. */\n"
-        "export const CLIPS = {\n" + "\n".join(lines) + "\n} satisfies Record<string, { send: number; takes: [number, number, number][] }>;\n")
+        "export const CLIPS = {\n" + "\n".join(lines) + "\n} satisfies Record<string, [number, number, number][]>;\n")
     print(f"{sum(len(c) for c in parts) / dsp.SR:.1f}s, {len(CUES)} cues, {(OUT / 'bank.mp3').stat().st_size // 1024} KB")
 
 
