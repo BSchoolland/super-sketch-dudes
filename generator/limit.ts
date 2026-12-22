@@ -1,6 +1,7 @@
-// The generator agent's Claude account out of usage: the CLI exits with "You've hit your weekly limit · resets 1pm
-// (America/Chicago)" (or "5-hour limit", "resets 3:20am", "resets Dec 14, 1pm"). Not the job's fault: it goes back
-// in line and the worker stops claiming until the reset.
+// The generator agent's account out of usage: Claude Code exits with "You've hit your weekly limit · resets 1pm
+// (America/Chicago)" (or "5-hour limit", "resets 3:20am", "resets Dec 14, 1pm"), Codex with
+// "You’ve hit your usage limit. … or try again at 2:04 PM." (or "at Sep 6th, 2026 12:09 AM"), this machine's time.
+// Not the job's fault: it goes back in line and the worker stops claiming until the reset.
 
 /** The agent stopped on its account's usage limit; `until` is when it resets, null when it didn't say. */
 export class AgentLimit extends Error {
@@ -30,7 +31,7 @@ export function agentLimit(said: string, now: number): AgentLimit | null {
   const message = line.trim().slice(0, 300);
   const epoch = /limit reached\|(\d{9,})/i.exec(line);
   if (epoch) return new AgentLimit(message, Number(epoch[1]) * 1000);
-  const m = /resets\s+(?:([a-z]{3})[a-z]*\s+(\d{1,2})(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d\d))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(line);
+  const m = /(?:resets|try again at)\s+(?:([a-z]{3})[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?(?:,\s+\d{4}|,|\s+at)?\s+)?(\d{1,2})(?::(\d\d))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(line);
   if (!m) return new AgentLimit(message, null);
   const [, mon, day, hh, mm, ampm, tz] = m;
   const zone = tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;

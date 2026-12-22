@@ -42,6 +42,8 @@ describe("the agent's usage limit, as the CLI words it", () => {
     expect(agentLimit("noise\nYou've hit your weekly limit · resets 1pm (America/Chicago)", NOW)?.until).toBe(Date.parse("2026-12-11T19:00:00Z"));
     expect(agentLimit("You've hit your weekly limit · resets Dec 14, 1pm (America/Chicago)", NOW)?.until).toBe(Date.parse("2026-12-14T19:00:00Z"));
     expect(agentLimit("You've hit your weekly limit", NOW)).toMatchObject({ until: null });
+    expect(agentLimit("You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at Dec 26th, 2026 12:09 AM.", NOW)?.until).toBe(new Date(2026, 11, 26, 0, 9).getTime());
+    expect(agentLimit("You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 2:04 PM.", NOW)?.until).toBeGreaterThan(NOW);
     expect(agentLimit("the agent fell over", NOW)).toBeNull();
   });
 
@@ -51,9 +53,9 @@ describe("the agent's usage limit, as the CLI words it", () => {
     fs.writeFileSync(bin, `#!/bin/sh\ncat > /dev/null\necho "You've hit your 5-hour limit · resets 3:20am (America/Chicago)" >&2\nexit 1\n`, { mode: 0o755 });
     process.env.GENERATOR_CLAUDE_BIN = bin;
     vi.resetModules();
-    const { runAgent } = await import("../generator/character");
+    const { runAgent } = await import("../generator/agent");
     const io = { progress: async () => {}, log: () => {} };
-    await expect(runAgent(dir, "go", dir, io, () => false)).rejects.toBeInstanceOf((await import("../generator/limit")).AgentLimit);
+    await expect(runAgent(dir, "go", dir, io, () => false, { timeoutMs: MIN, stages: [], stageOf: () => null, model: "claude-opus-5-5" })).rejects.toBeInstanceOf((await import("../generator/limit")).AgentLimit);
     delete process.env.GENERATOR_CLAUDE_BIN;
     fs.rmSync(dir, { recursive: true, force: true });
   });

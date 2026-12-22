@@ -10,7 +10,8 @@ import { spawnSync } from "node:child_process";
 import { POLISH_JOB_MINUTES } from "../shared/config";
 import { playerSaid, type CharacterHint } from "../shared/account";
 import type { GeneratedBundle } from "../shared/gen/load";
-import { AGENT_MODEL, GenerationError, makeWorktree, removeWorktree, runAgent, runsTool, sheetCost, type GeneratorIO } from "./character";
+import { AGENT_MODEL, GenerationError, runAgent, type GeneratorIO } from "./agent";
+import { makeWorktree, removeWorktree, runsTool, sheetCost } from "./character";
 import { polishGate, workOf } from "./polish-gate";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

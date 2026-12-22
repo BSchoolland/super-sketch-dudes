@@ -1,12 +1,14 @@
 # The character generator
 
 Turns a player's drawing into a fighter. Runs on Ben's machine as a worker that polls the site;
-the site never calls in. One job = one character = one Opus session with full tools.
+the site never calls in. One job = one character = one agent session with full tools.
 
 ```
 generator/
   worker.ts        poll loop: claim job -> runCharacter -> post bundle (or failure). N jobs in parallel.
-  character.ts     runCharacter: a git worktree per job, `claude -p` (claude-opus-5-5) on PROMPT.md, reads back payload.json
+  character.ts     runCharacter: a git worktree per job, an agent on PROMPT.md, reads back payload.json
+  agent.ts         runAgent: one session in a worktree. GENERATOR_MODEL gpt-* runs `codex exec` on the login in CODEX_HOME
+                   (~/.codex by default; maps still go through Claude Code), anything else `claude -p`
   PROMPT.md        the agent's prompt
   cli.ts           runCharacter on one local drawing, no server
   tools/           what the agent runs: sheet.ts, check.ts, preview.ts, deploy.ts (and the second pass's, below)
@@ -46,7 +48,7 @@ sounds and a taunt, its gameplay untouched. The character plays meanwhile; its l
 
 ```
   polish-worker.ts   the loop: claim -> fetch the live bundle -> runPolish -> post the polished version (or failure). POLISH_CONCURRENCY (2) slots
-  polish.ts          runPolish: a worktree, `claude -p` on POLISH-PROMPT.md, the gate again on what it left
+  polish.ts          runPolish: a worktree, an agent on POLISH-PROMPT.md, the gate again on what it left
   POLISH-RESUMED.md  the opening when it resumes the character's own first-pass session
   POLISH-FRESH.md    the opening when it can't: a fresh session briefed from the live bundle
   POLISH-REDO.md     added when the character already has its sounds (`--again`): replace the lot, taunt included

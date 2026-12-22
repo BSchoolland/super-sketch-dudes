@@ -1,6 +1,6 @@
 // How a character job that made no fighter ends: failed, or, when the agent's account ran out of usage, handed back to
 // the queue with the worker claiming nothing until the account resets.
-import { GenerationError } from "./character";
+import { GenerationError } from "./agent";
 import { AgentLimit } from "./limit";
 
 /** How long to wait when the limit didn't say when it resets. */

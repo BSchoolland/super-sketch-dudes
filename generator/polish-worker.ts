@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AgentLimit } from "./limit";
-import { GenerationError } from "./character";
+import { GenerationError } from "./agent";
 import { LIMIT_BACKOFF_MS, type ClaimPause } from "./claim-pause";
 import { fetchLive, runPolish, type PolishJobSpec } from "./polish";
 import { draining, drainCounts } from "./drain";
