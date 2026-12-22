@@ -121,14 +121,17 @@ export function removeWorktree(wt: string): void {
 /** A generator tool counts when it runs, not when the agent greps or reads its source. */
 export const runsTool = (tool: string, cmd: string, dir = "tools"): boolean => new RegExp(`tsx\\s+\\S*${dir}/${tool}\\b`).test(cmd);
 
+/** Running it, on a work folder, not reading it. */
+const waitsForSheet = (cmd: string): boolean => /tools\/wait-sheet\.sh\s+["']?(\$|\S*work\/)/.test(cmd);
+
 export function fighterStage(tool: string, cmd: string): string | null {
   const runs = (t: string) => tool === "Bash" && runsTool(t, cmd);
   // latest step first: one command often checks and then deploys
   return runs("deploy") ? "final checks and upload" : runs("check") ? "balance testing"
     : tool === "Write" && /\.fighter\.js/.test(cmd) || tool === "Bash" && />\s*\S*\.fighter\.js/.test(cmd) ? "writing the fighter"
     // the agent opening the cut-out cells means the drawing is done and it's on to the moves
-    : tool === "Read" && /\/cells\//.test(cmd) || tool === "Bash done" && /tools\/wait-sheet\.sh/.test(cmd) ? "designing the moves"
-    : runs("sheet") || (tool === "Bash" && /tools\/wait-sheet\.sh/.test(cmd)) ? "drawing the animation" : null;
+    : tool === "Read" && /\/cells\//.test(cmd) || tool === "Bash done" && waitsForSheet(cmd) ? "designing the moves"
+    : runs("sheet") || (tool === "Bash" && waitsForSheet(cmd)) ? "drawing the animation" : null;
 }
 
 export const CHARACTER_AGENT = { timeoutMs: TIMEOUT_MS, stages: AGENT_STAGES, stageOf: fighterStage };

@@ -28,6 +28,7 @@ describe("a gpt model's agent session", () => {
     const out = await run([
       say({ type: "thread.started", thread_id: "t-1" }),
       command("item.started", "cat generator/exemplar/sword-guy.fighter.js generator/tools/check.ts"),
+      command("item.completed", "cat generator/tools/wait-sheet.sh; ls generator/work/gen-a"),
       command("item.started", "generator/tools/wait-sheet.sh generator/work/gen-a"),
       command("item.completed", "generator/tools/wait-sheet.sh generator/work/gen-a"),
       command("item.started", "cat > generator/work/gen-a/gen-a.fighter.js <<EOF"),
