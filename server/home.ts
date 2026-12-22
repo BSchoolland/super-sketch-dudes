@@ -3,7 +3,8 @@ import path from "node:path";
 import type express from "express";
 import { HOME_COPY as C } from "./home-copy";
 import { communityCharacters, rankedCommunity } from "./library";
-import { SITE } from "../shared/share";
+import type { LibraryEntry } from "../shared/account";
+import { SITE, characterPath } from "../shared/share";
 
 /**
  * The front page is the game's own index.html with the about sections after the canvas and the head's title, description
@@ -13,7 +14,9 @@ import { SITE } from "../shared/share";
 /** Fighters in the strip: BEST's order, one per creator. */
 const STRIP = 6;
 const SHOTS = ["draw", "alive", "fight"] as const;
-type Fighter = { id: string; name: string; tagline: string };
+export type Fighter = { id: string; name: string; tagline: string };
+
+const asFighter = (e: LibraryEntry): Fighter => ({ id: e.id, name: e.name ?? e.id, tagline: e.tagline ?? "" });
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -31,10 +34,18 @@ export function strip(): Fighter[] {
   for (const { entry } of rankedCommunity("best")) {
     if (creators.has(entry.owner)) continue;
     creators.add(entry.owner);
-    out.push({ id: entry.id, name: entry.name ?? entry.id, tagline: entry.tagline ?? "" });
+    out.push(asFighter(entry));
     if (out.length === STRIP) break;
   }
   return out;
+}
+
+/** The listed characters made just before `e`, back round to the newest after the oldest, so each one's page is linked from others. */
+export function neighbours(e: LibraryEntry): Fighter[] {
+  const others = rankedCommunity("new").map((c) => c.entry).filter((o) => o.id !== e.id);
+  const older = others.findIndex((o) => o.createdAt < e.createdAt);
+  const from = older < 0 ? 0 : older;
+  return [...others.slice(from), ...others.slice(0, from)].slice(0, STRIP).map(asFighter);
 }
 
 function head(): string {
@@ -147,8 +158,20 @@ function frontHero(base: string): string {
 `;
 }
 
+/** A section of characters, each linking to its page. */
+function fighterSection(base: string, title: string, note: string, fighters: Fighter[]): string {
+  if (!fighters.length) return "";
+  return `<section>
+<h2>${esc(title)}</h2>
+<p>${esc(note)}</p>
+<ul class="fighters">
+${fighters.map((f) => `<li class="card"><a href="${base}${characterPath(f.id)}"><img src="${base}fighters/${encodeURIComponent(f.id)}.png" width="512" height="512" loading="lazy" decoding="async" alt="${esc(f.name)}"><b>${esc(f.name)}</b></a>${f.tagline ? `<small>${esc(f.tagline)}</small>` : ""}</li>`).join("\n")}
+</ul>
+</section>`;
+}
+
 /** The about sections after `hero`. `base`: the game's path, where PLAY goes (client/src/about.ts scrolls up to it instead). */
-function about(base: string, hero: string, fighters: Fighter[]): string {
+function about(base: string, hero: string, fighters: Fighter[], more: Fighter[]): string {
   const shot = (i: number): string =>
     `<img src="${base}screenshots/${SHOTS[i]}.webp" width="960" height="540" loading="lazy" decoding="async" alt="${esc(C.steps[i].alt)}">`;
   return `<div id="about">
@@ -161,13 +184,9 @@ ${C.steps.map((s, i) => `<li>${shot(i)}<h3>${esc(s.title)}</h3><p>${esc(s.text)}
 </ol>
 </section>
 
-${fighters.length ? `<section>
-<h2>${esc(C.fightersTitle)}</h2>
-<p>${esc(C.fightersNote)}</p>
-<ul class="fighters">
-${fighters.map((f) => `<li class="card"><img src="${base}fighters/${encodeURIComponent(f.id)}.png" width="512" height="512" loading="lazy" decoding="async" alt="${esc(f.name)}"><b>${esc(f.name)}</b>${f.tagline ? `<small>${esc(f.tagline)}</small>` : ""}</li>`).join("\n")}
-</ul>
-</section>` : ""}
+${fighterSection(base, C.fightersTitle, C.fightersNote, fighters)}
+
+${fighterSection(base, C.moreTitle, C.moreNote, more)}
 
 <section>
 <h2>${esc(C.factsTitle)}</h2>
@@ -193,9 +212,9 @@ export function frontPage(index: string, base: string, fighters: Fighter[]): str
   return gamePage(index, head(), base, frontHero(base), fighters);
 }
 
-/** The game's index.html with `headTags` (its title and sharing tags) and the about sections, `hero` first. */
-export function gamePage(index: string, headTags: string, base: string, hero: string, fighters: Fighter[]): string {
-  return fill(fill(index, "front-head", headTags + ABOUT_STYLE), "front-body", about(base, hero, fighters));
+/** The game's index.html with `headTags` (its title and sharing tags) and the about sections, `hero` first. `more`: other characters, after the favorites. */
+export function gamePage(index: string, headTags: string, base: string, hero: string, fighters: Fighter[], more: Fighter[] = []): string {
+  return fill(fill(index, "front-head", headTags + ABOUT_STYLE), "front-body", about(base, hero, fighters, more));
 }
 
 /**

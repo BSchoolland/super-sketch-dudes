@@ -24,6 +24,9 @@ export const HOME_COPY = {
 
   fightersTitle: "Community favorites",
   fightersNote: "Grab any of these in the game and do battle with them.",
+  /** On a character's page only. */
+  moreTitle: "More dudes",
+  moreNote: "Players drew these too.",
 
   factsTitle: "Good to know",
   facts: [

@@ -15,6 +15,7 @@ import { funnel, shareFunnel, sharedFighterOf } from "../server/funnel";
 import type { StoredEvent } from "../server/eventlog";
 import type { Arrival, VisitSource } from "../shared/source";
 import { visitSource } from "../client/src/telemetry/source";
+import { HOME_COPY } from "../server/home-copy";
 import { SHARE_COPY, shareLink } from "../shared/share";
 import type { LibraryEntry } from "../shared/account";
 
@@ -119,6 +120,15 @@ describe("a character's page", () => {
     expect(guests).toContain(`<h1 class="name">GEN GUEST</h1>`);
     expect(guests).not.toContain("fighters/gen-guest.png");
     expect(guests).not.toContain("Guest Maker");
+  });
+
+  it("links to other listed characters' pages, never to itself or to one nobody may open", async () => {
+    const html = await (await get("/c/gen-ann-ok")).text();
+    expect(html).toContain(`<h2>${HOME_COPY.moreTitle}</h2>`);
+    const more = html.slice(html.indexOf(`<h2>${HOME_COPY.moreTitle}</h2>`));
+    const links = [...more.matchAll(/<a href="\/sb\/c\/([\w-]+)">/g)].map((m) => m[1]);
+    expect(links.sort()).toEqual(["gen-ann-later", "gen-bob"]);
+    for (const id of links) expect((await get(`/c/${id}`)).status).toBe(200);
   });
 
   it("lets search engines index every character's page", async () => {

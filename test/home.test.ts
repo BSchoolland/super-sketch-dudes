@@ -4,8 +4,8 @@ import express from "express";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { initLibrary } from "../server/library";
-import { attachHome } from "../server/home";
+import { findCharacter, initLibrary } from "../server/library";
+import { attachHome, neighbours } from "../server/home";
 
 let server: http.Server, port: number, dataDir: string;
 const INDEX = `<!doctype html><html><head><!--front-head--><title>GAME</title><!--/front-head--></head>
@@ -58,6 +58,14 @@ describe("the front page", () => {
     expect(strip.sort()).toEqual(["gen-ann2", "gen-bob"]);
     for (const hidden of ["gen-held", "gen-private", "gen-gone", "gen-guest", "Player dev-"]) expect(html).not.toContain(hidden);
     expect(html).not.toContain(`<b>"ANN"`);
+    expect([...html.matchAll(/<a href="\/sb\/c\/([\w-]+)">/g)].map((m) => m[1]).sort()).toEqual(["gen-ann2", "gen-bob"]);
+  });
+
+  it("gives each listed character the ones made before it, back round to the newest", () => {
+    const ids = (id: string) => neighbours(findCharacter(id)!).map((f) => f.id);
+    expect(ids("gen-ann2")).toEqual(["gen-ann1", "gen-bob"]);
+    expect(ids("gen-ann1")).toEqual(["gen-bob", "gen-ann2"]);
+    expect(ids("gen-bob")).toEqual(["gen-ann2", "gen-ann1"]);
   });
 
   it("serves a listed character's idle cell and nothing of a held, private, deleted or guest one", async () => {
