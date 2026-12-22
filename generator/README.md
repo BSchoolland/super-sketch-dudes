@@ -49,6 +49,7 @@ sounds and a taunt, its gameplay untouched. The character plays meanwhile; its l
   polish.ts          runPolish: a worktree, `claude -p` on POLISH-PROMPT.md, the gate again on what it left
   POLISH-RESUMED.md  the opening when it resumes the character's own first-pass session
   POLISH-FRESH.md    the opening when it can't: a fresh session briefed from the live bundle
+  POLISH-REDO.md     added when the character already has its sounds (`--again`): replace the lot, taunt included
   POLISH-PROMPT.md   the rest: sounds, the taunt, polish-deploy
   polish-gate.ts     plays exactly like the live fighter (defs, a frame-for-frame match and every move, the CPU study),
                      the taunt is a taunt, every declared sound is there and passes

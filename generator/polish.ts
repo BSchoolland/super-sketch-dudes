@@ -107,7 +107,7 @@ export async function runPolish(job: PolishJobSpec, live: string, dir: string, r
   const said = job.hint ? playerSaid(job.hint, "said") || "The player didn't name or describe it." : "What the player typed about it isn't on record.";
   // read per job, so a prompt edit reaches the next pass without restarting the worker
   const read = (f: string) => fs.readFileSync(path.join(here, f), "utf8");
-  const prompt = (read(mode === "resumed" ? "POLISH-RESUMED.md" : "POLISH-FRESH.md") + "\n" + read("POLISH-PROMPT.md"))
+  const prompt = (read(mode === "resumed" ? "POLISH-RESUMED.md" : "POLISH-FRESH.md") + "\n" + (base.sounds ? read("POLISH-REDO.md") + "\n" : "") + read("POLISH-PROMPT.md"))
     .replace(/\{\{WORK\}\}/g, rel).replace(/\{\{ID\}\}/g, job.fighterId)
     .replace(/\{\{NAME\}\}/g, job.name ?? "?").replace(/\{\{TAGLINE\}\}/g, job.tagline ?? "").replace(/\{\{DESCRIPTION\}\}/g, job.description ?? "")
     .replace("{{NOTES}}", said);
