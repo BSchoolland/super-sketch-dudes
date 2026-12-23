@@ -5,7 +5,11 @@ the site never calls in. One job = one character = one agent session with full t
 
 ```
 generator/
-  worker.ts        poll loop: claim job -> runCharacter -> post bundle (or failure). N jobs in parallel.
+  worker.ts        the process: settings, the site's API, and the four loops below side by side
+  claims.ts        claimLoop: claims a kind of job into its own slots, holds while the account is out of usage or it drains
+  character-worker.ts  claim job -> judges -> runCharacter -> post bundle (or failure). N jobs in parallel.
+  name-worker.ts   claim a name -> judges -> post the verdict
+  map-worker.ts    claim a map -> judges -> runMap -> post the map (or failure)
   character.ts     runCharacter: a git worktree per job, an agent on PROMPT.md, reads back payload.json
   agent.ts         runAgent: one session in a worktree. GENERATOR_MODEL gpt-* runs `codex exec` on the login in CODEX_HOME
                    (~/.codex by default; maps still go through Claude Code), anything else `claude -p`
