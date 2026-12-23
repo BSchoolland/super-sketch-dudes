@@ -1,6 +1,7 @@
 // The generator agent's account out of usage: Claude Code exits with "You've hit your weekly limit · resets 1pm
 // (America/Chicago)" (or "5-hour limit", "resets 3:20am", "resets Dec 14, 1pm"), Codex with
 // "You’ve hit your usage limit. … or try again at 2:04 PM." (or "at Sep 6th, 2026 12:09 AM"), this machine's time.
+// A gpt model through the proxy (maps) says "The usage limit has been reached", with no reset time.
 // Not the job's fault: it goes back in line and the worker stops claiming until the reset.
 
 /** The agent stopped on its account's usage limit; `until` is when it resets, null when it didn't say. */
@@ -26,7 +27,7 @@ function zoned(zone: string, y: number, mo: number, d: number, h: number, mi: nu
 
 /** The limit the agent's output says it hit, or null when it says nothing of the kind. */
 export function agentLimit(said: string, now: number): AgentLimit | null {
-  const line = said.split("\n").find((l) => /hit your .*limit|usage limit reached/i.test(l));
+  const line = said.split("\n").find((l) => /hit your .*limit|usage limit (?:has been )?reached/i.test(l));
   if (!line) return null;
   const message = line.trim().slice(0, 300);
   const epoch = /limit reached\|(\d{9,})/i.exec(line);

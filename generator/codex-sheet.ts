@@ -17,7 +17,9 @@ export async function drawSheetCodex(drawingPath: string, outPath: string, promp
     const p = spawn("codex", args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
     // codex is a launcher: its child does the work and holds the output open. It stays in this process group, which
     // stopSheet (character.ts) kills as one.
+    let timedOut = false;
     const timer = setTimeout(() => {
+      timedOut = true;
       const r = spawnSync("pkill", ["-KILL", "-P", String(p.pid)]);
       if (r.error) return reject(r.error);
       p.kill("SIGKILL");
@@ -35,7 +37,8 @@ export async function drawSheetCodex(drawingPath: string, outPath: string, promp
         if (e.item?.type === "agent_message" && e.item.text) said = e.item.text;
         if (e.type === "turn.failed" || e.type === "error") failure = e.error?.message ?? e.message;
       }
-      if (signal) failure ||= `codex killed by ${signal} after ${((Date.now() - t0) / 1000).toFixed(0)}s`;
+      if (timedOut) failure = `codex ran out of time after ${((Date.now() - t0) / 1000).toFixed(0)}s`;
+      else if (signal) failure ||= `codex killed by ${signal} after ${((Date.now() - t0) / 1000).toFixed(0)}s`;
       else if (code !== 0) failure ||= `codex exited ${code}: ${err.trim().split("\n").slice(-3).join(" | ")}`;
       resolve({ threadId, failure, said });
     });

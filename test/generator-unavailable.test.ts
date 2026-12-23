@@ -44,6 +44,7 @@ describe("the agent's usage limit, as the CLI words it", () => {
     expect(agentLimit("You've hit your weekly limit", NOW)).toMatchObject({ until: null });
     expect(agentLimit("You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at Dec 26th, 2026 12:09 AM.", NOW)?.until).toBe(new Date(2026, 11, 26, 0, 9).getTime());
     expect(agentLimit("You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 2:04 PM.", NOW)?.until).toBeGreaterThan(NOW);
+    expect(agentLimit("API Error: 429 The usage limit has been reached", NOW)).toMatchObject({ until: null });
     expect(agentLimit("the agent fell over", NOW)).toBeNull();
   });
 
