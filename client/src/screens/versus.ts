@@ -7,19 +7,14 @@ import { drawTouchControls } from "../render/touchcontrols";
 import { consumeTaps, viewBleed, viewScale } from "../input/pointer";
 import { noteTouchMatch } from "../telemetry/events";
 import { LocalMatch, type MatchDriver, type SlotSource } from "../match";
-import { PracticeKey } from "../input/practicekey";
+import { Practice } from "../practice";
 import { Renderer } from "../render/render";
 import { drawBanner, TEAM_COLORS, TEAM_NAMES } from "../render/hud";
 import { music, StateSounds, playEvents, sfx } from "../audio/audio";
 import { prepareFighterSounds } from "../audio/fighter-sounds";
-import { label, title, button, goTo, small, type Screen, INK, settings } from "./ui";
-import { spawnFor, type MatchConfig } from "../../../shared/sim";
-import { stages } from "../../../shared/stages/index";
-import { B } from "../../../shared/input";
+import { title, button, goTo, small, type Screen, INK, settings } from "./ui";
+import type { MatchConfig } from "../../../shared/sim";
 import { roster } from "../../../shared/fighters/index";
-import { currentMove } from "../../../shared/fighter";
-import { knockback } from "../../../shared/hits";
-import { DEFAULT_TIER } from "../../../shared/cpu-skill";
 import type { LocalMatchRecord } from "../telemetry/localmatch";
 import type { State } from "../../../shared/types";
 import type { Payout } from "../../../shared/bounties";
@@ -53,9 +48,9 @@ export class VersusScreen implements Screen {
   bannerT = 0;
   endedFor = 0;
   pauseSel = 0;
-  training: boolean;
+  /** Null in any other match. */
+  practice: Practice | null = null;
   suddenT = 0;
-  dummyToggled = false;
   /** A generated fighter's hook threw: shown for a few seconds. */
   hookErr: { text: string; detail: string; t: number } | null = null;
   /** Preview tooling: the clock doesn't tick; frames advance only through debugStep. */
@@ -85,18 +80,13 @@ export class VersusScreen implements Screen {
   constructor(cfg: MatchConfig, sources: SlotSource[], private onExit: () => Screen, private onRematch: () => Screen, training = false, driver?: MatchDriver) {
     this.match = driver ?? new LocalMatch(cfg, sources);
     prepareFighterSounds(this.match.state.fighters.map((f) => f.id));
-    this.training = training;
     const names = sources.map((s, i) => (s.cpu ? "CPU" : `P${i + 1}`));
     this.renderer = new Renderer(this.match.state, names);
-    this.renderer.showHitboxes = training;
     // the celebration's taunt drawing, which a fighter that never taunted hasn't loaded
     for (const f of this.match.state.fighters) { const taunt = roster[f.id].sprite.cells.taunt; if (taunt) cellImages(taunt); }
     if (training) {
       if (!(this.match instanceof LocalMatch)) throw new Error("practice is a local match");
-      this.match.practiceKey = new PracticeKey();
-      this.match.state.fighters.forEach((f) => (f.stocks = 99));
-      if (this.match.sources[1]) { this.match.sources[1].cpu = 0; this.match.state.fighters[1].cpu = 0; this.renderer.names[1] = "DUMMY"; }
-      this.resetTraining();
+      this.practice = new Practice(this.match, this.renderer);
     }
   }
   /** Tells `reportEnd` how the match ended, once. */
@@ -176,18 +166,7 @@ export class VersusScreen implements Screen {
       }
     }
     st = this.match.state;
-    // training helpers: reset with taunt+shield, dummy CPU toggles with taunt+special
-    if (this.training) {
-      const inp = this.match.lastInputs[0];
-      if ((inp.b & B.TAUNT) && (inp.b & B.SHIELD)) this.resetTraining();
-      const d = st.fighters[1];
-      if (d && (inp.b & B.TAUNT) && !(inp.b & B.SHIELD)) {
-        if (inp.y <= -60) d.percent = Math.min(999, d.percent + 1);
-        if (inp.y >= 60) d.percent = Math.max(0, d.percent - 1);
-      }
-      if (d && (inp.b & B.TAUNT) && (inp.b & B.SPECIAL) && !this.dummyToggled) { this.toggleDummy(); this.dummyToggled = true; }
-      if (!((inp.b & B.TAUNT) && (inp.b & B.SPECIAL))) this.dummyToggled = false;
-    }
+    this.practice?.update();
     const events = this.match.takeEvents();
     if (events.some((e) => e.t === "suddenDeath")) this.suddenT = 2.5;
     for (const e of events) if (e.t === "hookError") {
@@ -236,43 +215,7 @@ export class VersusScreen implements Screen {
   private pauseItems(): { text: string; act: () => Screen | null }[] {
     const resume = { text: "RESUME", act: () => { this.match.paused = false; return null; } };
     const quit = { text: "QUIT TO MENU", act: () => this.onExit() };
-    if (!(this.training && this.touchView)) return [resume, quit];
-    const dummy = this.match.sources[1];
-    return [
-      resume,
-      { text: "RESET POSITIONS", act: () => { this.resetTraining(); this.match.paused = false; return null; } },
-      { text: dummy.cpu ? "DUMMY: FIGHTS BACK" : "DUMMY: STANDS STILL", act: () => { this.toggleDummy(); return null; } },
-      quit,
-    ];
-  }
-  private toggleDummy(): void {
-    const on = !this.match.sources[1].cpu, d = this.match.state.fighters[1];
-    this.match.sources[1].cpu = on ? DEFAULT_TIER : 0;
-    d.cpu = on ? DEFAULT_TIER : 0;
-    this.renderer.names[1] = on ? "CPU" : "DUMMY";
-  }
-  resetTraining(): void {
-    const st = this.match.state;
-    // where the match started them: in the air over their spawns, landing on the next tick
-    st.fighters.forEach((f, i) => { const sp = spawnFor(stages[st.stage], i); f.percent = 0; f.x = sp.x; f.y = sp.y; f.vx = 0; f.vy = 0; f.action = "air"; f.frame = 0; f.grounded = false; f.platform = -1; f.hitlag = 0; f.pending = null; f.hitstun = 0; f.move = null; f.ledge = -1; f.grabbing = -1; f.grabbedBy = -1; f.facing = sp.facing; });
-    st.projectiles = [];
-  }
-  private drawTrainingOverlay(ctx: CanvasRenderingContext2D): void {
-    const st = this.match.state;
-    const f = st.fighters[0], d = st.fighters[1];
-    if (!f || !d) return;
-    const mv = f.action === "attack" ? currentMove(f) : null;
-    const lines = [
-      `${roster[f.id].name}  ${f.action}${f.move ? ` · ${f.move}` : ""}  frame ${f.frame}${mv ? `/${mv.total}` : ""}`,
-      mv ? `active ${mv.hitboxes.filter((h) => !h.grab).map((h) => `${h.frames[0]}-${h.frames[1]}`).join(", ") || "none"} · iasa ${mv.iasa ?? mv.total + 1}${mv.landingLag ? ` · landing lag ${mv.landingLag}` : ""}` : `vx ${f.vx.toFixed(1)} vy ${f.vy.toFixed(1)}${f.grounded ? " grounded" : " airborne"}${f.hitlag ? ` hitlag ${f.hitlag}` : ""}`,
-      `dummy ${roster[d.id].name} ${d.percent}%  ${d.action}${d.hitstun && (d.action === "hitstun" || d.action === "tumble") ? ` hitstun ${d.hitstun - d.frame}` : ""}${d.shieldHeld ? ` shield ${d.shield.toFixed(0)}` : ""}`,
-      mv && mv.hitboxes.length && !mv.hitboxes[0].grab ? `${mv.hitboxes[0].damage} dmg · kb at ${d.percent}%: ${knockback(d.percent + mv.hitboxes[0].damage, mv.hitboxes[0].damage, roster[d.id].stats.weight, mv.hitboxes[0].growth, mv.hitboxes[0].base).toFixed(0)}` : "",
-    ];
-    ctx.save();
-    ctx.fillStyle = "rgba(244,239,228,0.95)";
-    ctx.beginPath(); ctx.roundRect(20, 20, 620, 26 + lines.length * 26, 10); ctx.fill();
-    lines.forEach((t, i) => label(ctx, t, 36, 46 + i * 26, 18, INK, "left", 600));
-    ctx.restore();
+    return this.practice && this.touchView ? [resume, ...this.practice.pauseItems(), quit] : [resume, quit];
   }
   /** Advance n sim frames right now, feeding the events to the renderer, regardless of the frame clock. */
   debugStep(n: number): void {
@@ -319,10 +262,10 @@ export class VersusScreen implements Screen {
       ctx.scale(s, s);
       title(ctx, text, 0, 40, 140, INK);
       ctx.restore();
-    } else if (this.training && this.renderer.showHitboxes) {
-      this.drawTrainingOverlay(ctx);
+    } else if (this.practice && this.renderer.showHitboxes) {
+      this.practice.drawOverlay(ctx);
     }
-    if (this.training && !this.touchView && !this.match.paused && !st.ended && button(ctx, 40, VIEW_H - 100, 200, 64, "BACK", { size: 26 })) { sfx.menuBack(); goTo(this.onExit()); }
+    if (this.practice && !this.touchView && !this.match.paused && !st.ended && button(ctx, 40, VIEW_H - 100, 200, 64, "BACK", { size: 26 })) { sfx.menuBack(); goTo(this.onExit()); }
     if (this.suddenT > 0 && !st.ended) drawBanner(ctx, "SUDDEN DEATH", "300% · one stock · first hit wins", "#ff3b3b", Math.min(1, (2.5 - this.suddenT) * 2 + 0.2));
     if (this.hookErr && !st.ended) drawBanner(ctx, this.hookErr.text, this.hookErr.detail, "#ff4d2e", Math.min(1, this.hookErr.t * 2 + 0.2));
     if (st.ended) {
