@@ -297,7 +297,7 @@ export class TitleScreen implements Screen {
     label(ctx, `build ${__BUILD__}`, VIEW_W - 20, VIEW_H - 16, 14, "rgba(41,39,34,0.5)", "right", 400);
     if (!activity) drawLegalLinks(ctx, live && !under && !tapped);
     // the website's landing page, with links out of the game
-    if (hasAbout && !activity && !crazyGames) {
+    if (hasAbout() && !activity && !crazyGames) {
       const b = aboutRect(), over = live && !under && hover(b.x, b.y, b.w, b.h);
       if (over) document.body.style.cursor = "pointer";
       if (live && !tapped && clicked(b.x, b.y, b.w, b.h)) openAbout();

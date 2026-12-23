@@ -39,6 +39,7 @@ import { swap, type Handoff } from "./handoff";
 import { TitleScreen } from "./screens/title";
 import { closeAbout } from "./about";
 import { sharedIdOf, sharing } from "./share";
+import { startPage } from "./page";
 import { startBars } from "./bars";
 import { onStage, stageSize, turned } from "./turn";
 import { tourButtons, tourCardUp, tourDraw, tourSaw, tourTick, tourUpdate } from "./screens/tour";
@@ -73,6 +74,7 @@ function wonHere(v: VersusScreen): boolean {
  * bundle the room is on and remounts the next one, mid-match, when the room switches.
  */
 export async function mount(opts: MountOptions): Promise<AppController> {
+  startPage();
   setSiteBase(opts.base);
   swap.hash = opts.hash ?? "";
   const shellSwap = opts.swap;

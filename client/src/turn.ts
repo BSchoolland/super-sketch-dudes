@@ -6,9 +6,8 @@ import { aboutOpen, onAbout } from "./about";
  * landscape and the player just turns the phone. The about sections are a web page, read upright: while they're open
  * nothing is turned. Pointer events still arrive in screen coordinates; `toStage` turns them back.
  */
-const root = document.documentElement;
 let handheld = false;
-let size = { w: innerWidth, h: innerHeight };
+let size = { w: 0, h: 0 };
 const watchers = new Set<() => void>();
 
 /** A phone or tablet on the website's own page (bars.ts decides): from now on, upright turns the stage. */
@@ -19,7 +18,7 @@ export function turnUpright(): void {
 }
 
 /** The stage is turned. */
-export const turned = (): boolean => root.classList.contains("turned");
+export const turned = (): boolean => document.documentElement.classList.contains("turned");
 
 /** The stage's size in CSS pixels, as the game sees it (wider than tall when turned). */
 export function stageSize(): { w: number; h: number } {
@@ -65,7 +64,7 @@ function layout(e?: Event): void {
   const turn = handheld && h > w && !aboutOpen();
   if (!e && turn === turned()) return;
   size = turn ? { w: h, h: w } : { w, h };
-  root.classList.toggle("turned", turn);
+  document.documentElement.classList.toggle("turned", turn);
   if (handheld) {
     const stage = document.getElementById("stage");
     if (!stage) throw new Error("#stage missing from the page");
@@ -75,5 +74,9 @@ function layout(e?: Event): void {
   for (const fn of watchers) fn();
 }
 
-window.addEventListener("resize", layout);
-onAbout(layout);
+/** Follows the window (page.ts). */
+export function startTurn(): void {
+  size = { w: innerWidth, h: innerHeight };
+  window.addEventListener("resize", layout);
+  onAbout(layout);
+}

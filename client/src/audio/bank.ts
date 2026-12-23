@@ -27,7 +27,8 @@ async function download(): Promise<ArrayBuffer> {
   throw new Error("unreachable");
 }
 
-async function load(): Promise<void> {
+/** Settles when the sounds can play. Nothing waits on it but the offline reel: a sound asked for earlier stays silent. */
+export async function loadBank(): Promise<void> {
   const file = await download();
   // an offline context decodes before the page has been touched, when a live one may not exist yet
   const pcm = (await new OfflineAudioContext(1, 1, RATE).decodeAudioData(file)).getChannelData(0);
@@ -42,10 +43,6 @@ async function load(): Promise<void> {
     }));
   }
 }
-
-/** Settles when the sounds can play. Nothing waits on it but the offline reel: a sound asked for earlier stays silent. */
-export const bankReady: Promise<void> = load();
-bankReady.catch((err) => console.error("sound effects failed to load", err));
 
 /** The take each clip played last, so the next one differs. */
 const last = new Map<Clip, number>();

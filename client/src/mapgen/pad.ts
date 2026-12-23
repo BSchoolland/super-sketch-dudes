@@ -32,7 +32,8 @@ type Page = Rect;
 
 type Entry = { kind: "mark"; op: Op } | { kind: "text"; before: MapText | null; after: MapText | null; at: number };
 
-const measure = document.createElement("canvas").getContext("2d")!;
+let measuring: CanvasRenderingContext2D | null = null;
+const measure = (): CanvasRenderingContext2D => (measuring ??= document.createElement("canvas").getContext("2d")!);
 
 export class MapPad {
   layer: Layer = "drawing";
@@ -202,8 +203,8 @@ export class MapPad {
   textAt(px: number, py: number): number | null {
     for (let i = this.texts.length - 1; i >= 0; i--) {
       const t = this.texts[i];
-      measure.font = `700 ${t.size}px ${FONT}`;
-      const w = measure.measureText(t.text).width;
+      measure().font = `700 ${t.size}px ${FONT}`;
+      const w = measure().measureText(t.text).width;
       if (px >= t.x - 8 && px <= t.x + w + 8 && py >= t.y - t.size && py <= t.y + t.size * 0.3) return i;
     }
     return null;
