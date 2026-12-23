@@ -245,12 +245,12 @@ export class MatchRelay {
   }
 
   /**
-   * What a player resuming on a fresh socket missed, in order: per slot, every fill and forwarded input after the frame
-   * through which they hold that slot's final inputs (their own slot: only the fills), and the leaves since. Null when
+   * What a player resuming on a fresh socket may have missed, in order: the go; per slot, every fill and forwarded input after the frame
+   * through which they hold that slot's final inputs (their own slot: only the fills); and every leave. Null when
    * the history no longer reaches back that far.
    */
   catchUp(own: number, final: number[]): ServerMessage[] | null {
-    const out: ServerMessage[] = [];
+    const out: ServerMessage[] = this.goAt ? [{ t: "go" }] : [];
     for (const [slot, s] of this.slots.entries()) {
       const end = slot === own ? s.filled : frontier(s);
       let f = Math.max(1, (final[slot] ?? 0) + 1);
@@ -270,7 +270,7 @@ export class MatchRelay {
         out.push({ t: "inputs", slot, frame: f - 1, inputs });
       }
     }
-    for (const [slot, left] of this.left) if ((final[slot] ?? 0) < left.frame) out.push({ t: "left", id: left.id, slot, duringMatch: true, frame: left.frame });
+    for (const [slot, left] of this.left) out.push({ t: "left", id: left.id, slot, duringMatch: true, frame: left.frame });
     return out;
   }
 
