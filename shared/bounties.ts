@@ -110,7 +110,7 @@ export interface BountyBoard {
 export interface MatchReport {
   /** The match's trace: a match counts once. */
   trace: string;
-  /** "online": the relay's room (VS BOTS too); "local": this computer only. Logged; every kind counts the same. */
+  /** "online": the relay's match; "local": this computer only, as VS BOTS with nobody else in the room is. Logged; every kind counts the same. */
   kind: "online" | "local";
   /** The reporting player's slot. */
   slot: number;
