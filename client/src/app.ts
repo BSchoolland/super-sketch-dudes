@@ -31,8 +31,8 @@ import { crazyGames, crazyGamesLaunch, crazyGamesLoggedIn, crazyGamesPlayer, fol
 import { CreateScreen } from "./screens/create";
 import { GeneratingScreen } from "./screens/generating";
 import { polishDraw, polishTick } from "./screens/polishing";
-import { forgetLibrary, refreshLibrary } from "./fighters";
-import { forgetMadeMaps } from "./mapgen/api";
+import { refreshLibrary } from "./fighters";
+import { forgetPlayer } from "./forget";
 import { loadFighters, quickMatch } from "./quick";
 import { site, setSiteBase } from "./base";
 import { swap, type Handoff } from "./handoff";
@@ -232,8 +232,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     const shown = next ?? screen;
     if (!signedIn() && !(shown instanceof SignInScreen || shown instanceof WaitScreen || shown instanceof VersusScreen || shown instanceof SheetScreen || shown instanceof ClassScreen || shown instanceof FeedbackScreen || shown instanceof SketchScreen)) {
       shown.abandon?.();
-      forgetLibrary();
-      forgetMadeMaps();
+      forgetPlayer();
       next = launch ? signInScreen(nav) : nav.guest();
     }
     if (next) { tourSaw(screen, next); screen = next; screen.enter?.(); noteScreen(screen.constructor.name); }
