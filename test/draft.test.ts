@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Draft } from "../client/src/draft";
 
-vi.hoisted(() => { (globalThis as Record<string, unknown>).__BUILD__ = "test"; });
 
 function memory(): Storage {
   const m = new Map<string, string>();

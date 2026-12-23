@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GeneratorStanding, LibraryEntry } from "../shared/account";
 
-vi.hoisted(() => { (globalThis as Record<string, unknown>).__BUILD__ = "test"; });
 const { couldDrawFirst } = await import("../client/src/fighters");
 
 const entry = (over: Partial<LibraryEntry>): LibraryEntry => ({ id: "gen-1", owner: "p1", status: "ready", stage: "", error: null, name: "GRUG", tagline: null, description: null, drawingUrl: "", bundleUrl: "/b.json", sheetUrl: null, createdAt: 1, origin: "creator", public: true, ...over });

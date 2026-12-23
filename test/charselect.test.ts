@@ -1,34 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import http from "node:http";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import express from "express";
-import { WebSocketServer, WebSocket } from "ws";
-import { initEvents } from "../server/events";
-import { attachLobby } from "../server/lobby";
-import { initLibrary } from "../server/library";
+import { RelayPeer, startRelay, wait, type TestRelay } from "./relay-peer";
 import { fightBlock } from "../shared/lobby";
 
 /** The character select's rules: a token on a fighter is being ready, and anyone's FIGHT! opens the host's stage screen. */
-let server: http.Server, port: number, dataDir: string;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until<T>(fn: () => T | undefined, what: string, ms = 3000): Promise<T> {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await wait(20); }
-  throw new Error(`timed out waiting for ${what}`);
-}
-class Peer {
-  ws: WebSocket; inbox: any[] = []; id = 0; lastRoom: any = null;
-  constructor(public name: string) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws?trace=s-cs-${name.toLowerCase()}`);
-    this.ws.on("message", (m) => { const j = JSON.parse(String(m)); if (j.t === "hello") this.id = j.id; if (j.t === "room") this.lastRoom = j; this.inbox.push(j); });
-  }
-  async ready(): Promise<void> { await new Promise<void>((r) => this.ws.once("open", () => r())); await this.expect("hello"); this.send({ t: "name", session: this.name }); }
-  send(m: unknown): void { this.ws.send(JSON.stringify(m)); }
-  expect(t: string, pred: (m: any) => boolean = () => true): Promise<any> {
-    return until(() => { const i = this.inbox.findIndex((m) => m.t === t && pred(m)); return i >= 0 ? this.inbox.splice(i, 1)[0] : undefined; }, `${this.name}: ${t} message`);
-  }
+let relay: TestRelay;
+class Peer extends RelayPeer {
+  constructor(public name: string) { super(relay.port, `s-cs-${name.toLowerCase()}`); }
+  override async ready(): Promise<void> { await super.ready(); this.send({ t: "name", session: this.name }); }
   /** Nothing of type `t` arrives in `ms`. */
   async none(t: string, ms = 250): Promise<void> {
     await wait(ms);
@@ -56,16 +34,8 @@ async function room(host: Peer, ...guests: Peer[]): Promise<string> {
   return code;
 }
 
-beforeAll(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-charselect-"));
-  initEvents(dataDir);
-  initLibrary(dataDir);
-  server = http.createServer(express());
-  attachLobby(new WebSocketServer({ server, path: "/ws" }), (s) => (typeof s === "string" ? { id: `dev-${s}`, name: s, avatar: null } : null));
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
-  port = (server.address() as { port: number }).port;
-});
-afterAll(async () => { await wait(300); server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+beforeAll(async () => { relay = await startRelay(); });
+afterAll(() => relay.stop());
 
 describe("what keeps a room from FIGHT!", () => {
   const m = (fighter: string, team = 0) => ({ fighter, team });

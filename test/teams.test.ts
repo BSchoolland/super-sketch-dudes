@@ -1,51 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import http from "node:http";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import express from "express";
-import { WebSocketServer, WebSocket } from "ws";
-import { initEvents } from "../server/events";
-import { attachLobby } from "../server/lobby";
-import { initLibrary } from "../server/library";
+import { RelayPeer, startRelay, type TestRelay } from "./relay-peer";
 import { createMatch, smallestTeam, step } from "../shared/sim";
 import { cpuInput } from "../shared/cpu";
 import { loadAllHouse } from "./house";
 
 /** Team battles: the room's sides through the real lobby, and a match played on them. */
-let server: http.Server, port: number, dataDir: string;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until<T>(fn: () => T | undefined, what: string, ms = 3000): Promise<T> {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await wait(20); }
-  throw new Error(`timed out waiting for ${what}`);
-}
-class Peer {
-  ws: WebSocket; inbox: any[] = []; id = 0;
-  constructor(trace: string) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws?trace=${trace}`);
-    this.ws.on("message", (m) => { const j = JSON.parse(String(m)); if (j.t === "hello") this.id = j.id; this.inbox.push(j); });
-  }
-  async ready(): Promise<void> { await new Promise<void>((r) => this.ws.once("open", () => r())); await this.expect("hello"); }
-  send(m: unknown): void { this.ws.send(JSON.stringify(m)); }
-  expect(t: string, pred: (m: any) => boolean = () => true): Promise<any> {
-    return until(() => { const i = this.inbox.findIndex((m) => m.t === t && pred(m)); return i >= 0 ? this.inbox.splice(i, 1)[0] : undefined; }, `${t} message`);
-  }
+let relay: TestRelay;
+class Peer extends RelayPeer {
+  constructor(trace: string) { super(relay.port, trace); }
 }
 const bot = (fighter: string, team: number) => ({ fighter, bundleUrl: `/house/${fighter}/bundle.json`, level: 3, team });
 const pick = (p: Peer) => p.send({ t: "pick", fighter: "slugbert", bundleUrl: "/house/slugbert/bundle.json" });
 
-beforeAll(async () => {
-  await loadAllHouse();
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-teams-"));
-  initEvents(dataDir);
-  initLibrary(dataDir);
-  server = http.createServer(express());
-  attachLobby(new WebSocketServer({ server, path: "/ws" }), (s) => (typeof s === "string" ? { id: `dev-${s}`, name: s, avatar: null } : null));
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
-  port = (server.address() as { port: number }).port;
-});
-afterAll(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+beforeAll(async () => { await loadAllHouse(); relay = await startRelay(); });
+afterAll(() => relay.stop());
 
 describe("team battle rooms", () => {
   it("splits the room red and blue, seats a newcomer on the smaller side, lets players switch, and starts with everyone's side", async () => {
