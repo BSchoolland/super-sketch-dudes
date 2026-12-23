@@ -5,6 +5,9 @@
 export const HOME_COPY = {
   title: "Super Sketch Dudes: draw any character and battle with it",
   description: "A platform fighter where you draw any character and battle with it. Free in your browser, no download or account needed.",
+  /** A search result's title (and the tab's) and snippet: people search for a fighting game where you draw the fighter. */
+  searchTitle: "Super Sketch Dudes: the fighting game where you draw your own fighter",
+  searchDescription: "Draw any character and battle with it. A platform fighter, free in your browser, no download or account needed.",
   ogImageAlt: "Super Sketch Dudes: hand-drawn fighters battling on a sketchbook page",
 
   tab: "about",

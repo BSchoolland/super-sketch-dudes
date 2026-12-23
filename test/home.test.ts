@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { findCharacter, initLibrary } from "../server/library";
+import { HOME_COPY } from "../server/home-copy";
 import { attachHome, neighbours } from "../server/home";
 
 let server: http.Server, port: number, dataDir: string;
@@ -76,6 +77,8 @@ describe("the front page", () => {
   it("has one title, the search and sharing tags, and JSON-LD that parses", async () => {
     const html = await (await get("/")).text();
     expect(html.match(/<title>/g)).toHaveLength(1);
+    expect(html).toContain(`<title>${HOME_COPY.searchTitle}</title>`);
+    expect(html).toContain(`<meta property="og:title" content="${HOME_COPY.title}" />`);
     expect(html).toContain(`<link rel="canonical" href="https://supersketchdudes.com/" />`);
     expect(html).toContain(`<meta property="og:image" content="https://supersketchdudes.com/og.jpg" />`);
     expect(html).toMatch(/<h1>/);

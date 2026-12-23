@@ -58,7 +58,7 @@ function head(): string {
     screenshot: SHOTS.map((s) => `${SITE}screenshots/${s}.webp`),
     potentialAction: { "@type": "PlayAction", target: SITE },
   };
-  return metaTags({ title: C.title, description: C.description, url: SITE, image: `${SITE}og.jpg`, imageType: "image/jpeg", imageAlt: C.ogImageAlt, ld });
+  return metaTags({ title: C.title, searchTitle: C.searchTitle, description: C.description, searchDescription: C.searchDescription, url: SITE, image: `${SITE}og.jpg`, imageType: "image/jpeg", imageAlt: C.ogImageAlt, ld });
 }
 
 /** What a page tells search engines and link previews. `description` null leaves its tags out. `ld` is JSON-LD. */
