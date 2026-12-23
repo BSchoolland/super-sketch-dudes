@@ -15,14 +15,14 @@ import { VIEW_H, VIEW_W } from "../render/camera";
 import { consumeTypedChars, type DeviceId, type MenuInput } from "../input/devices";
 import { touchInUse } from "../input/touch";
 import { sfx } from "../audio/audio";
-import { WebSocketTransport, type RelayMessage, type Unsubscribe } from "../net/transport";
+import { WebSocketTransport, type CloseCause, type RelayMessage, type Unsubscribe } from "../net/transport";
 import type { PublicRoom, RoomBot, RoomMember } from "../../../shared/protocol";
 import { allChoices } from "../fighters";
 import { CPU_TIERS, DEFAULT_TIER } from "../../../shared/cpu-skill";
 import { localMatch } from "./localmatch";
 import { ensureStage, loadMapBundle, SHIPPED_MAPS } from "../mapgen/load";
 import { bindingsOf, keyName, type Keyboard } from "../input/bindings";
-import { NetVersusScreen, startConfig } from "./netversus";
+import { NetVersusScreen, startConfig, type LeftMessage } from "./netversus";
 import { MatchTelemetry } from "../telemetry/match";
 import { swap, type Handoff } from "../handoff";
 import { MESH_VERSION, roomMesh, type PeerMesh } from "../net/mesh";
@@ -70,6 +70,8 @@ function adoptMesh(h: Handoff, context: OnlineContext): PeerMesh | null {
   return roomMesh(context.transport, () => context.id);
 }
 
+const lossText = (cause: CloseCause): string => (cause === "elsewhere" ? "OPENED IN ANOTHER TAB" : "CONNECTION LOST");
+
 const SLOTS = 6;
 /** The lobby's title: its baseline, and how big. */
 const TITLE_Y = 97, TITLE_SIZE = 64;
@@ -94,6 +96,8 @@ export class OnlineScreen implements Screen {
   private invited: { text: string; error: boolean; t: number } | null = null;
   nextScreen: Screen | null = null;
   private context: OnlineContext;
+  /** Who left the match this client is still loading. */
+  private leftLoading: LeftMessage[] = [];
   private device: DeviceId = "kb1";
   private unsubscribers: Unsubscribe[] = [];
   /** The roster, the slots' cards and their tokens. */
@@ -116,7 +120,7 @@ export class OnlineScreen implements Screen {
     return OnlineScreen.matchScreen(onExit, context, { config: m.config, bundles: m.bundles, members: m.members, localSlot: m.localSlot, device: m.device, inputDelay: m.inputDelay, resume: m.session, telemetry });
   }
 
-  private static matchScreen(onExit: () => Screen, context: OnlineContext, m: { config: MatchConfig; bundles: string[]; members: Pick<RoomMember, "id" | "name" | "slot">[]; localSlot: number; device: DeviceId; inputDelay: number; resume?: SessionHandoff; telemetry: MatchTelemetry }): Screen {
+  private static matchScreen(onExit: () => Screen, context: OnlineContext, m: { config: MatchConfig; bundles: string[]; members: Pick<RoomMember, "id" | "name" | "slot">[]; localSlot: number; device: DeviceId; inputDelay: number; left?: LeftMessage[]; resume?: SessionHandoff; telemetry: MatchTelemetry }): Screen {
     for (const p of m.config.players) if (!roster[p.fighter]) throw new Error(`online match fighter ${p.fighter} isn't loaded`);
     let over = false;
     return new NetVersusScreen({
@@ -128,6 +132,7 @@ export class OnlineScreen implements Screen {
       localSlot: m.localSlot,
       device: m.device,
       inputDelay: m.inputDelay,
+      left: m.left,
       resume: m.resume,
       telemetry: m.telemetry,
       isHost: () => context.room?.host === context.id,
@@ -165,6 +170,8 @@ export class OnlineScreen implements Screen {
       this.context = { transport: new WebSocketTransport(), mesh: null, id: 0, room: null, ...(map ? { map } : {}) };
       this.context.mesh = roomMesh(this.context.transport, () => this.context.id);
     }
+    // a match on this computer can outlast the connection to its room
+    if (this.context.transport.ended) { this.phase = "error"; this.error = lossText(this.context.transport.ended); return; }
     // before the way in: a page that names its player takes over from their other tabs, which leave their rooms first
     if (account.session) this.context.transport.sendLobby({ t: "name", session: account.session });
     if (this.context.room) this.phase = "lobby";
@@ -181,7 +188,7 @@ export class OnlineScreen implements Screen {
     else throw new Error("online screen with neither a room nor a way in");
     this.unsubscribers.push(
       this.context.transport.onLobby((message) => this.onMessage(message)),
-      this.context.transport.onClose((cause) => { this.error = cause === "elsewhere" ? "OPENED IN ANOTHER TAB" : "CONNECTION LOST"; this.phase = "error"; }),
+      this.context.transport.onClose((cause) => { this.phase = "error"; this.error = lossText(cause); }),
     );
     this.context.transport.ready.catch((error) => {
       console.error(error);
@@ -558,7 +565,7 @@ export class OnlineScreen implements Screen {
     sfx.go();
     const context = this.context, onExit = this.onExit;
     this.nextScreen = localMatch([{ fighter: mine, source: { device: this.device, cpu: 0 }, team: me.team }, ...bots], setup, () => {
-      context.transport.sendLobby({ t: "end" });
+      if (!context.transport.ended) context.transport.sendLobby({ t: "end" });
       return new OnlineScreen(onExit, null, null, context);
     }, room.teams);
   }
@@ -594,6 +601,7 @@ export class OnlineScreen implements Screen {
     }
     // someone else's FIGHT!, sent to the host
     if (message.t === "fight") this.openStagePick();
+    if (message.t === "left" && message.duringMatch) this.leftLoading.push(message);
     if (message.t === "rooms") this.rooms = message.rooms;
     if (message.t === "waiting") this.waitingFor = "MATCH IN PROGRESS";
     // more people opened the game than a room holds: this one plays bots on their own
@@ -615,6 +623,7 @@ export class OnlineScreen implements Screen {
       const telemetry = new MatchTelemetry({ room: { code: room.code, trace: room.trace ?? null }, config: config.match, members: message.members, localSlot: local.slot, inputDelay: config.inputDelay, bundles: config.bundles });
       // every client loads every participant's fighter first; the netcode's input resend covers the skew
       this.phase = "loading";
+      const left: LeftMessage[] = this.leftLoading = [];
       const urls = config.bundles.filter(Boolean);
       const loads = urls.map((url) => fighterLoad(url));
       telemetry.loading(urls);
@@ -639,7 +648,7 @@ export class OnlineScreen implements Screen {
           this.phase = "error";
           return;
         }
-        this.nextScreen = OnlineScreen.matchScreen(this.onExit, this.context, { config: config.match, bundles: config.bundles, members: message.members, localSlot: local.slot, device: this.device, inputDelay: config.inputDelay, telemetry });
+        this.nextScreen = OnlineScreen.matchScreen(this.onExit, this.context, { config: config.match, bundles: config.bundles, members: message.members, localSlot: local.slot, device: this.device, inputDelay: config.inputDelay, left, telemetry });
       });
     }
     // bundle switches outside a match: the host answers at once, everyone swaps carrying the room

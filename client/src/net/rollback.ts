@@ -412,6 +412,9 @@ export class RollbackSession {
     this.advanceConfirmation();
   }
 
+  /** Whether `slot` was dropped: nothing waits on its inputs any more. */
+  hasLeft(slot: number): boolean { return this.gone.has(slot); }
+
   /**
    * The relay decided a player away from `from` through `through`: those frames play as AWAY whatever arrived for them
    * (a provisional input over a link is overruled, and rolled back if it was used). When it's us, our clock jumps past

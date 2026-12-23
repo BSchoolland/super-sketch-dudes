@@ -100,6 +100,8 @@ export class WebSocketTransport {
   /** Outside a match nothing ticks `watch`: this does while a broken link heals. */
   private healing: ReturnType<typeof setInterval> | null = null;
   private closed = false;
+  /** Why the connection ended for good; null while it lives (a broken one that is healing included). */
+  ended: CloseCause | null = null;
 
   constructor(private url = relayWebSocketUrl()) {
     this.ws = new WebSocket(url);
@@ -214,7 +216,8 @@ export class WebSocketTransport {
     this.queued.length = 0;
     this.stopHealing();
     this.dropAttempts();
-    this.ws.close();
+    // without a code the relay takes it for a broken link and holds the seat
+    this.ws.close(1000);
   }
 
   private dropAttempts(): void {
@@ -234,7 +237,7 @@ export class WebSocketTransport {
     this.closed = true;
     this.stopHealing();
     this.dropAttempts();
-    for (const listener of this.closeListeners) listener("lost");
+    this.endedBy("lost");
   }
 
   private listen(ws: WebSocket): void {
@@ -254,8 +257,13 @@ export class WebSocketTransport {
         return;
       }
       this.closed = true;
-      for (const listener of this.closeListeners) listener(event.code === CLOSE_ELSEWHERE ? "elsewhere" : "lost");
+      this.endedBy(event.code === CLOSE_ELSEWHERE ? "elsewhere" : "lost");
     });
+  }
+
+  private endedBy(cause: CloseCause): void {
+    this.ended = cause;
+    for (const listener of this.closeListeners) listener(cause);
   }
 
   private sendMessage(message: ClientMessage): void {
