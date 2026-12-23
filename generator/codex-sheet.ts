@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { tellBen } from "./mod-alerts";
 import type { SheetResult } from "./sheet";
 
@@ -14,14 +14,20 @@ export async function codexFellBack(reason: string, apiModel: string): Promise<v
 }
 
 /** One `codex exec` turn whose only job is a single image_generation call; the image lands in ~/.codex/generated_images/<thread>/. */
-export async function drawSheetCodex(drawingPath: string, outPath: string, prompt: string): Promise<SheetResult> {
+export async function drawSheetCodex(drawingPath: string, outPath: string, prompt: string, timeoutMs = 5 * 60_000): Promise<SheetResult> {
   const t0 = Date.now();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "generator-codex-"));
   const instructions = `Call your image generation tool to edit the attached image, with the prompt below passed through verbatim. If the call errors, call it again, at most three calls in all. Do not run commands, write files or generate anything else. Then stop.\n\n<prompt>\n${prompt}\n</prompt>`;
-  const args = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-m", CODEX_DRIVER, "-c", "model_reasoning_effort=low", "-i", drawingPath, "-"];
+  const args = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "-s", "read-only", "-m", CODEX_DRIVER, "-c", "model_reasoning_effort=low", "-i", drawingPath, "-"];
   const { threadId, failure, said } = await new Promise<{ threadId: string; failure: string; said: string }>((resolve, reject) => {
     const p = spawn("codex", args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
-    const timer = setTimeout(() => p.kill("SIGKILL"), 5 * 60_000);
+    // codex is a launcher: its child does the work and holds the output open. It stays in this process group, which
+    // stopSheet (character.ts) kills as one.
+    const timer = setTimeout(() => {
+      const r = spawnSync("pkill", ["-KILL", "-P", String(p.pid)]);
+      if (r.error) return reject(r.error);
+      p.kill("SIGKILL");
+    }, timeoutMs);
     let out = "", err = "";
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (err += d));
