@@ -44,17 +44,17 @@ fs.writeFileSync(path.join(data, "generator-budget.json"), JSON.stringify({ perW
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now());
 const card = (id, progress = 0, done = false, seen) => ({ id, progress, done, ...(seen ? { seen } : {}) });
 const player = (over) => ({ day, held: 0, maps: 0, waiting: [], xp: 0, matches: [], seq: 0, cards: [], ...over });
-// Ben has played today: 7 drawings, a map generation, level 4, a deal partly done; his next battle (on a fourth stage) finishes a bounty that pays a map
+// Ben has played today: 7 drawings, a map generation, level 4, a deal partly done; his next battle (on a seventh stage) finishes a bounty that pays a map
 // Max is full of both, with rewards waiting; Sam spent his map generation on a map and has none
 /** Every view starts from the same day: the server reads this when it starts. */
 const seed = () => fs.writeFileSync(path.join(data, "bounties.json"), JSON.stringify({
-  "dev-ben": player({ held: 7, maps: 1, xp: 240, cards: [card("play-3", 2), card("crowd-4", 1, true), card("ko-10", 6), card("stages-2", 1, false, ["moon"]), card("stages-4", 3, false, ["moon", "snow", "desk"]), card("own-win-3", 1)] }),
+  "dev-ben": player({ held: 7, maps: 1, xp: 240, cards: [card("play-2", 1), card("crowd-4", 1, true), card("ko-10", 6), card("stages-3", 1, false, ["moon"]), card("stages-7", 6, false, ["moon", "snow", "desk", "gym", "ship", "islands"]), card("own-win-6", 1)] }),
   "dev-max": player({
     held: 15, maps: 3, xp: 1500, seq: 3,
-    waiting: [{ id: "w1", from: "Battle on 4 different stages", draws: 2, maps: 1 }, { id: "w2", from: "Level 10", draws: 2, maps: 0 }, { id: "w3", from: "Play 5 battles", draws: 2, maps: 0 }],
-    cards: [card("play-3", 3, true), card("save-1", 1, true), card("play-5", 5, true), card("win-2", 1), card("stages-4", 4, true, ["moon", "snow", "desk", "gym"]), card("play-10", 7)],
+    waiting: [{ id: "w1", from: "Battle on 7 different stages", draws: 2, maps: 1 }, { id: "w2", from: "Level 10", draws: 2, maps: 0 }, { id: "w3", from: "Play 5 battles", draws: 2, maps: 0 }],
+    cards: [card("play-2", 2, true), card("save-1", 1, true), card("play-5", 5, true), card("win-3", 1), card("stages-3", 3, true, ["moon", "snow", "desk"]), card("play-10-map", 7)],
   }),
-  "dev-sam": player({ held: 2, maps: 0, xp: 90, cards: [card("play-3", 1), card("ko-3"), card("ko-10", 4), card("as-community-1"), card("own-win-3", 2), card("play-10", 4)] }),
+  "dev-sam": player({ held: 2, maps: 0, xp: 90, cards: [card("play-2", 1), card("ko-4"), card("ko-10", 4), card("as-community-3"), card("own-win-6", 2), card("play-10-map", 4)] }),
 }));
 const map = (id, owner, name, status) => ({ id, owner, ownerName: owner.slice(4), name, description: "", status, stage: status === "queued" ? "waiting in line" : "", error: null, blocked: false, attempts: status === "done" ? 1 : 0, retries: 0, claimedAt: 0, createdAt: Date.now() - 3_600_000, updatedAt: Date.now(), moderation: null, version: status === "done" ? "abcd1234" : null });
 const MAPS = [map("fmap-00000000b1", "dev-ben", "SKY ISLAND", "done"), map("fmap-00000000b2", "dev-ben", "LAVA DESK", "queued"), map("fmap-00000000c1", "dev-sam", "TREEHOUSE", "done")];
@@ -151,7 +151,7 @@ try {
     await ben.shot("4-bounties-mid-day");
     await ben.open("maps");
     await ben.shot("8-maps-with-balance", 1800);
-    // one battle, played for real up to its end, which is forced: on a fourth stage, with three wins already
+    // one battle, played for real up to its end, which is forced: on a seventh stage
     await ben.go(async () => {
       const ui = await import("/src/screens/ui.ts"), lm = await import("/src/screens/localmatch.ts"), fighters = await import("/src/fighters.ts"), flow = await import("/src/screens/flow.ts");
       const [you, cpu] = fighters.houseChoices();
