@@ -8,6 +8,13 @@ import { ACCOUNT_DEFAULTS, chosenOf, type ChosenSettings } from "../../shared/se
 const SEND_AFTER_MS = 1000;
 let pending: ReturnType<typeof setTimeout> | null = null;
 
+/** The sound settings, on the live mix. */
+export function applySoundSettings(): void {
+  setVolume(settings.volume);
+  setMusicVolume(settings.music);
+  setMemeSounds(settings.memeSounds);
+}
+
 /** The settings, to the player's account. */
 export function sendSettings(): void {
   if (!account.session) return;
@@ -24,7 +31,5 @@ export function takeAccountSettings(kept: ChosenSettings | null): void {
   if (!kept) { sendSettings(); return; }
   Object.assign(settings, ACCOUNT_DEFAULTS, kept);
   storeSettings();
-  setVolume(settings.volume);
-  setMusicVolume(settings.music);
-  setMemeSounds(settings.memeSounds);
+  applySoundSettings();
 }
