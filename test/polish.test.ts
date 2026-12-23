@@ -204,6 +204,21 @@ describe("the generator's second pass", () => {
     expect(rest).toContain(backfill);
   });
 
+  it("is queued by ADD SOUNDS again when the pass failed on a character whose first pass drew a taunt", async () => {
+    const owner = await signIn("Hf");
+    const id = (await (await post("/characters/import", { ...made, source: taunted, cells: { ...made.cells, taunt: PNG }, owner: "dev-hf", id: "gen-hf-taunt" })).json()).character.id;
+    const ask = () => api(`/characters/${id}/sounds`, { method: "POST", as: owner });
+    expect((await post("/worker/polish/queue", { fighterId: id })).status).toBe(200);
+    const failed = await next("/worker/polish/next");
+    expect(failed).toMatchObject({ fighterId: id });
+    expect((await post(`/worker/polish/${failed.id}/fail`, { error: "the agent fell over" })).status).toBe(204);
+    expect((await ask()).status).toBe(200);
+    const job = await next("/worker/polish/next");
+    expect(job).toMatchObject({ fighterId: id });
+    expect((await post(`/worker/polish/${job.id}/complete`, polished())).status).toBe(204);
+    expect((await (await ask()).json()).error).toMatch(/already has its sounds/);
+  });
+
   it("is queued by ADD SOUNDS on a character the player saved", async () => {
     const saver = await signIn("Hd");
     await signIn("He");

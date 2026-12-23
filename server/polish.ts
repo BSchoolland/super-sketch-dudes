@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import type express from "express";
 import type { LibraryEntry } from "../shared/account";
-import { buildGenerated, hasSecondPass, soundSlot, SOUND_SLOT_WORDS, type GeneratedBundle, type SoundCue } from "../shared/gen/load";
+import { buildGenerated, hasOwnSounds, soundSlot, SOUND_SLOT_WORDS, type GeneratedBundle, type SoundCue } from "../shared/gen/load";
 import { playChanges } from "../shared/gen/same-play";
 import { POLISH_JOB_MINUTES } from "../shared/config";
 import type { WideEvent } from "../shared/wide";
@@ -27,7 +27,7 @@ export interface PolishJob {
   firstPassJobId: string | null;
   /** The version it starts from: one that lands on a character no longer on it (revised, deleted) fails. */
   baseUrl: string;
-  /** "asked": its owner asked for it (ADD SOUNDS on a character made before the second pass), in line with "made". */
+  /** "asked": its owner asked for it (ADD SOUNDS on a character without its sounds), in line with "made". */
   origin: "made" | "asked" | "backfill";
   status: "queued" | "running" | "done" | "failed";
   stage: string;
@@ -126,9 +126,9 @@ export function nextPolishJob(busy: string | null): PolishJob | null {
 const bundleDir = (fighterId: string, bundleUrl: string): string => path.join(genDir, fighterId, path.basename(path.dirname(bundleUrl)));
 const readBundle = (fighterId: string, bundleUrl: string): GeneratedBundle => JSON.parse(fs.readFileSync(path.join(bundleDir(fighterId, bundleUrl), "bundle.json"), "utf8"));
 
-/** Whether a character's current version already has its own sounds or taunt. */
-export function isPolished(entry: LibraryEntry): boolean {
-  return hasSecondPass(readBundle(entry.id, entry.bundleUrl!));
+/** Whether a character's current version already has its own sounds. */
+function hasSounds(entry: LibraryEntry): boolean {
+  return hasOwnSounds(readBundle(entry.id, entry.bundleUrl!));
 }
 
 /**
@@ -312,7 +312,7 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
       res.status(400).json({ error });
     }
   });
-  // ADD SOUNDS: a player asks for the second pass on a character from before it, their own or one they saved
+  // ADD SOUNDS: a player asks for the second pass on a character without its sounds, their own or one they saved
   api.post("/characters/:id/sounds", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
@@ -320,7 +320,7 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
     const theirs = !!entry && (entry.owner === player.id || savedOf(player.id).some((s) => s.id === entry.id));
     if (!entry || !theirs || entry.deleted || entry.status !== "ready" || !entry.bundleUrl) return res.status(404).json({ error: "not one of your finished characters or one you saved" });
     if (openPolishOf(entry.id)) return res.status(409).json({ error: "it's already getting its sounds" });
-    if (isPolished(entry)) return res.status(409).json({ error: "it already has its sounds" });
+    if (hasSounds(entry)) return res.status(409).json({ error: "it already has its sounds" });
     const job = enqueuePolish({ entry, firstPassJobId: madeJobOf(entry.id)?.id ?? null, origin: "asked", parent: (res.locals.event as WideEvent | undefined)?.trace ?? null });
     res.json({ job: { id: job.id } });
   });
@@ -331,7 +331,7 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
     const entry = findCharacter(fighterId);
     if (!entry || entry.deleted || entry.status !== "ready" || !entry.bundleUrl) return res.status(404).json({ error: "no such finished character" });
     if (openPolishOf(fighterId)) return res.status(409).json({ error: "its second pass is already queued or running" });
-    if (!req.body?.again && isPolished(entry)) return res.status(409).json({ error: "it already has its sounds or taunt (send again: true to redo them)" });
+    if (!req.body?.again && hasSounds(entry)) return res.status(409).json({ error: "it already has its sounds (send again: true to redo them)" });
     const firstPassJob = typeof req.body?.firstPassJob === "string" ? req.body.firstPassJob : madeJobOf(fighterId)?.id ?? null;
     const job = enqueuePolish({ entry, firstPassJobId: firstPassJob, origin: "backfill", parent: (res.locals.event as WideEvent | undefined)?.trace ?? null });
     res.json({ job });

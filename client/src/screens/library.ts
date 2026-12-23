@@ -14,7 +14,7 @@ import { CharacterDetail, DEMO, moveRows, type MoveRow } from "./charcard";
 import { canShare, shareCharacter } from "../share";
 import { SHARE_COPY } from "../../../shared/share";
 import { roster } from "../../../shared/fighters/index";
-import { hasSecondPass } from "../../../shared/gen/load";
+import { hasOwnSounds } from "../../../shared/gen/load";
 import { DrawPad } from "./pad";
 import { picturePixels } from "./padtools";
 import { PAD } from "./create";
@@ -222,10 +222,10 @@ export class LibraryScreen implements Screen {
     );
   }
 
-  /** Their own character from before the second pass, which gave characters their sounds and a taunt. */
+  /** A character of theirs, or one they saved, without its own sounds: from before the second pass, or its pass failed. */
   private canAddSounds(e: LibraryEntry): boolean {
     const def = roster[e.id];
-    return (ownReady(e) || (!!e.saved && e.status === "ready")) && !e.polishing && !playingAsGuest() && !!def && !hasSecondPass(def);
+    return (ownReady(e) || (!!e.saved && e.status === "ready")) && !e.polishing && !playingAsGuest() && !!def && !hasOwnSounds(def);
   }
 
   private addSounds(e: LibraryEntry): void {
