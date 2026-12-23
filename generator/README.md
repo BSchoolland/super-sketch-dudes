@@ -79,7 +79,8 @@ sounds and a taunt, its gameplay untouched. The character plays meanwhile; its l
    after POLISH_JOB_MINUTES (shared/config.ts, 20; `POLISH_TIMEOUT_MIN` on the worker) + 2 and it goes back in line once.
 
 Backfill: `POST /api/worker/polish/queue { fighterId, firstPassJob?, again? }`, or `npx tsx scripts/polish-queue.ts <id>...`
-(`--unpolished` lists the characters without sounds). generator/live/update.sh waits for running second passes, and
+(`--unpolished` lists the characters without sounds). The site hands out one
+backfill every 8 minutes (`BACKFILL_GAP_MS`), so a big redo stays under Codex's image rate limit. generator/live/update.sh waits for running second passes, and
 leaves `~/.local/state/sketch-generator/update-waiting` so the worker claims no new one until it has moved.
 
 ## A name

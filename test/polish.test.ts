@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { attachAuth } from "../server/auth";
 import { attachCharacterJobs } from "../server/character-jobs";
-import { attachPolish, reclaimStale } from "../server/polish";
+import { attachPolish, BACKFILL_GAP_MS, reclaimStale } from "../server/polish";
 import { attachCharacters } from "../server/characters";
 import { initLibrary } from "../server/library";
 import { initEvents } from "../server/events";
@@ -195,13 +195,34 @@ describe("the generator's second pass", () => {
     expect(job).toMatchObject({ fighterId: id });
     expect((await post(`/worker/polish/${job.id}/complete`, polished())).status).toBe(204);
     expect((await (await ask(owner)).json()).error).toMatch(/already has its sounds/);
-    // the backfills waiting from before it, this one's among them
-    const rest: string[] = [];
-    for (let j = await next("/worker/polish/next"); j; j = await next("/worker/polish/next")) {
-      rest.push(j.fighterId);
-      expect((await post(`/worker/polish/${j.id}/fail`, { error: "test" })).status).toBe(204);
-    }
-    expect(rest).toContain(backfill);
+    // the backfills waiting from before it, this one's among them, one a gap; a player's own ask doesn't wait for the gap
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const fail = async (jobId: string) => expect((await post(`/worker/polish/${jobId}/fail`, { error: "test" })).status).toBe(204);
+      const rest: string[] = [];
+      for (now += BACKFILL_GAP_MS; ; now += BACKFILL_GAP_MS) {
+        const j = await next("/worker/polish/next");
+        if (!j) break;
+        rest.push(j.fighterId);
+        await fail(j.id);
+      }
+      expect(rest).toContain(backfill);
+
+      for (const f of rest.slice(0, 2)) expect((await post("/worker/polish/queue", { fighterId: f, again: true })).status).toBe(200);
+      const first = await next("/worker/polish/next");
+      expect(first).toMatchObject({ fighterId: rest[0] });
+      now += BACKFILL_GAP_MS - 1;
+      expect(await next("/worker/polish/next")).toBeNull();
+      const asked = (await (await post("/characters/import", { ...made, owner: "dev-hb", id: "gen-hb-old2" })).json()).character.id;
+      expect((await api(`/characters/${asked}/sounds`, { method: "POST", as: owner })).status).toBe(200);
+      const theirs = await next("/worker/polish/next");
+      expect(theirs).toMatchObject({ fighterId: asked });
+      now += 1;
+      const second = await next("/worker/polish/next");
+      expect(second).toMatchObject({ fighterId: rest[1] });
+      for (const j of [first, theirs, second]) await fail(j.id);
+    } finally { clock.mockRestore(); }
   });
 
   it("is queued by ADD SOUNDS again when the pass failed on a character whose first pass drew a taunt", async () => {
@@ -209,7 +230,9 @@ describe("the generator's second pass", () => {
     const id = (await (await post("/characters/import", { ...made, source: taunted, cells: { ...made.cells, taunt: PNG }, owner: "dev-hf", id: "gen-hf-taunt" })).json()).character.id;
     const ask = () => api(`/characters/${id}/sounds`, { method: "POST", as: owner });
     expect((await post("/worker/polish/queue", { fighterId: id })).status).toBe(200);
-    const failed = await next("/worker/polish/next");
+    const later = Date.now() + 60 * 60_000; // past the gap after the backfills above
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => later);
+    const failed = await next("/worker/polish/next").finally(() => clock.mockRestore());
     expect(failed).toMatchObject({ fighterId: id });
     expect((await post(`/worker/polish/${failed.id}/fail`, { error: "the agent fell over" })).status).toBe(204);
     expect((await ask()).status).toBe(200);

@@ -50,6 +50,8 @@ export interface PolishPayload {
 }
 
 const SOUND_MAX_BYTES = 160_000, SOUNDS_MAX = 24;
+/** Each pass draws two or more images; Codex rate-limited them after hours of 16 backfills an hour. */
+export const BACKFILL_GAP_MS = 8 * 60_000;
 
 const jobs = new Map<string, PolishJob>();
 const events = new Map<string, WideEvent>();
@@ -115,12 +117,14 @@ export function enqueuePolish(spec: { entry: LibraryEntry; firstPassJobId: strin
   return job;
 }
 
-/** The job the worker should take next: made and asked-for characters before backfills, then first come, first served. Null while `busy` says the generator is needed elsewhere. */
-export function nextPolishJob(busy: string | null): PolishJob | null {
+/** The job the worker should take next: made and asked-for characters first come, first served, then backfills, one every BACKFILL_GAP_MS. Null while `busy` says the generator is needed elsewhere. */
+export function nextPolishJob(busy: string | null, now: number): PolishJob | null {
   if (busy) return null;
-  const waiting = [...jobs.values()].filter((j) => j.status === "queued");
-  const late = (j: PolishJob): number => (j.origin === "backfill" ? 1 : 0);
-  return waiting.sort((a, b) => late(a) - late(b) || a.createdAt - b.createdAt)[0] ?? null;
+  const waiting = [...jobs.values()].filter((j) => j.status === "queued").sort((a, b) => a.createdAt - b.createdAt);
+  const players = waiting.find((j) => j.origin !== "backfill");
+  if (players) return players;
+  const lastBackfill = Math.max(0, ...[...jobs.values()].filter((j) => j.origin === "backfill").map((j) => j.claimedAt));
+  return now - lastBackfill >= BACKFILL_GAP_MS ? waiting[0] ?? null : null;
 }
 
 const bundleDir = (fighterId: string, bundleUrl: string): string => path.join(genDir, fighterId, path.basename(path.dirname(bundleUrl)));
@@ -250,7 +254,7 @@ export function attachPolish(api: express.Router, opts: PolishOptions): void {
 
   api.get("/worker/polish/next", (req, res) => {
     if (!auth(req, res)) return;
-    const job = nextPolishJob(busyForPolish());
+    const job = nextPolishJob(busyForPolish(), Date.now());
     if (!job) return res.status(204).end();
     const entry = findCharacter(job.fighterId);
     if (!entry || entry.deleted || entry.bundleUrl !== job.baseUrl) {
