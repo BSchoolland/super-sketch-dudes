@@ -99,6 +99,12 @@ export class VersusScreen implements Screen {
       this.resetTraining();
     }
   }
+  /** Tells `reportEnd` how the match ended, once. */
+  protected report(result: State): void {
+    if (this.reported || !this.reportEnd) return;
+    this.reported = true;
+    this.reportEnd(result, (p) => (this.payout = { p, t: 0 }));
+  }
   /** Whether the match is running for this client: online adds the connection's say. */
   protected running(): boolean {
     return !this.match.paused && !this.match.state.ended;
@@ -126,7 +132,8 @@ export class VersusScreen implements Screen {
     }
     if (st.ended) {
       this.record?.ended(st);
-      if (!this.reported && this.reportEnd) { this.reported = true; this.reportEnd(st, (p) => (this.payout = { p, t: 0 })); }
+      const result = this.match.result();
+      if (result) this.report(result);
       this.endedFor += dt;
       if (!this.celebrated && this.endedFor >= CELEBRATE_AT) { this.celebrated = true; this.celebration = this.celebrate(st); }
       const c = this.celebration;

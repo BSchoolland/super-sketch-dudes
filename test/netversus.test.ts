@@ -80,4 +80,22 @@ describe("an online match", () => {
     expect(s.update(0.016, BACK)).toBe(lobby);
     expect(exits).toEqual(["closed"]);
   });
+
+  it("reports the result only once everyone's inputs through the end are final", () => {
+    const s = screen({}, 60);
+    // ahead when time runs out, so it ends without a sudden death
+    s.session.state.fighters.forEach((f, slot) => { f.percent = slot * 20; });
+    transport.hear({ t: "go" });
+    s.countdown = 0;
+    const hear = (slot: number, from: number, to: number) => { for (const cb of transport.inputs) cb(slot, to, Array.from({ length: to - from + 1 }, () => ({ x: 0, y: 0, cx: 0, cy: 0, b: 0 })), undefined, undefined); };
+    hear(1, 1, 50); hear(2, 1, 50);
+    transport.hear({ t: "final", frame: 50 });
+    for (let i = 0; i < 90; i++) s.update(1 / 60, still);
+    expect(s.session.state.ended).toBe(true);
+    expect(reports).toEqual([]);
+    hear(1, 51, 200); hear(2, 51, 200);
+    transport.hear({ t: "final", frame: 200 });
+    for (let i = 0; i < 5; i++) s.update(1 / 60, still);
+    expect(reports).toHaveLength(1);
+  });
 });

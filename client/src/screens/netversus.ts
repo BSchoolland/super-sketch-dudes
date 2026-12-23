@@ -169,6 +169,8 @@ export class NetVersusScreen extends VersusScreen {
     if (resumed) this.unsubscribers.push(resumed);
     this.cleanupMatch = (exit) => {
       opts.transport.watchMatch?.(null);
+      // leaving the finished match before the last inputs came: it counts as it ended here (after a swap, the next build reports it)
+      if (session.state.ended && exit !== "swap") this.report(session.state);
       telemetry.finish(exit);
       this.session.close();
       this.link.close();

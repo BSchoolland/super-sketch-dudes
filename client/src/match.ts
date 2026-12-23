@@ -21,6 +21,8 @@ export interface MatchDriver {
   lastInputs: InputFrame[];
   tick(): boolean;
   takeEvents(): GameEvent[];
+  /** The finished match, once nothing can change how it ended; null before. */
+  result(): State | null;
   /** Online: how far rollbacks moved fighters under the renderer since the last call. */
   takeCorrections?(): { slot: number; dx: number; dy: number }[];
 }
@@ -72,5 +74,6 @@ export class LocalMatch implements MatchDriver {
     return true;
   }
   takeEvents(): GameEvent[] { const e = this.events; this.events = []; return e; }
+  result(): State | null { return this.state.ended ? this.state : null; }
   snapshot(): State { return cloneState(this.state); }
 }
