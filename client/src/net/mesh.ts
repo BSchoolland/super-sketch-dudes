@@ -1,5 +1,6 @@
 import { encodePing, KIND_PING, KIND_PONG, packetKind, pingTime } from "./wire";
-import type { Unsubscribe } from "./transport";
+import type { ClientMessage } from "../../../shared/protocol";
+import type { RelayMessage, Unsubscribe } from "./transport";
 import { activity } from "../activity";
 
 /**
@@ -16,8 +17,8 @@ export const MESH_VERSION = 1;
 
 /** What the mesh needs from the relay connection. */
 export interface RelaySignal {
-  sendLobby(message: Record<string, unknown>): void;
-  onLobby(cb: (message: { t: string } & Record<string, unknown>) => void): Unsubscribe;
+  sendLobby(message: ClientMessage): void;
+  onLobby(cb: (message: RelayMessage) => void): Unsubscribe;
 }
 
 export type Route = "direct" | "turn";

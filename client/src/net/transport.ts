@@ -2,7 +2,7 @@ import { packInput, unpackInput, type InputFrame } from "../../../shared/input";
 import { site } from "../base";
 import { sessionTrace } from "../telemetry/events";
 import { CLOSE_CANNOT_RESUME, CLOSE_ELSEWHERE, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../../../shared/resume";
-import type { RoomMap } from "../../../shared/lobby";
+import type { ClientMessage, ServerMessage } from "../../../shared/protocol";
 
 /** Mid-match, own inputs the relay hasn't confirmed (`final`) for this long mean the link is stuck: a fresh socket takes over. */
 const STUCK_MS = 600;
@@ -59,53 +59,8 @@ export interface Transport {
   rtt(): number;
 }
 
-export interface RoomMember {
-  id: number;
-  name: string;
-  slot: number;
-  /** "" while their token is in their hand: a member with a fighter is ready. */
-  fighter: string;
-  bundleUrl: string;
-  /** Their side when the room plays teams. */
-  team: number;
-}
-
-/** A CPU player the host added to the room (`fighter` "" until it's put on one); bots take the slots after the members'. */
-export interface RoomBot { fighter: string; bundleUrl: string; level: number; team: number; device?: string }
-
-export interface PublicRoom { code: string; host: string; members: string[] }
-
-export type RelayMessage =
-  | { t: "hello"; id: number }
-  /** `trace` is the room's wide-event trace; absent from servers older than wide events. */
-  /** `call`: the Discord Activity's room for a voice channel (absent from older servers). `maps`: the members' maps on offer (absent from older servers). */
-  | { t: "room"; code: string; trace?: string; host: number; started: boolean; public: boolean; picking: { stage: string; stocks: number; time: number; mapBundle?: string } | null; members: RoomMember[]; game: string | null; bots?: RoomBot[]; teams: boolean; call?: boolean; maps?: RoomMap[] }
-  /** The call's room is mid-match: this client joins when it reopens. */
-  | { t: "waiting" }
-  /** The call's room holds no more. */
-  | { t: "full" }
-  | { t: "start"; seed: number; config: unknown; members: Pick<RoomMember, "id" | "name" | "slot">[] }
-  /** To the host: someone pressed FIGHT! with every slot picked; the host opens the stage screen. */
-  | { t: "fight"; from: number }
-  /** `frame`: the leaver's last input frame at the relay; every client has every input up to it, and drops the slot after it. */
-  | { t: "left"; id: number; slot: number; duringMatch: boolean; frame: number }
-  /** Every member's match screen is up: the countdown starts. */
-  | { t: "go" }
-  /** See RelayVerdicts. */
-  | { t: "fill"; slot: number; from: number; through: number }
-  | { t: "final"; frame: number }
-  /** ICE servers for peer-to-peer links, and the links' signaling (see PeerMesh). */
-  | { t: "ice"; servers: unknown[] }
-  | { t: "rtc"; from: number; gen: number }
-  /** The room's game bundle changed; the host answers with gameAt. */
-  | { t: "game"; hash: string }
-  /** Everyone swaps to the bundle at this sim frame (or now, outside a match). */
-  | { t: "gameAt"; hash: string; frame: number }
-  /** Public rooms with a free slot, for JOIN ROOM. */
-  | { t: "rooms"; rooms: PublicRoom[] }
-  | { t: "error"; error: string }
-  /** A fresh socket took this client over mid-match; the relay has every input of ours through `ack`. */
-  | { t: "resumed"; ack: number };
+/** What the lobby's listeners hear: the inputs, hashes and pongs have their own. */
+export type RelayMessage = Exclude<ServerMessage, { t: "inputs" | "hash" | "pong" }>;
 
 function removeListener<T>(listeners: Set<T>, listener: T): Unsubscribe {
   return () => listeners.delete(listener);
@@ -240,7 +195,7 @@ export class WebSocketTransport {
     return this.roundTrip;
   }
 
-  sendLobby(message: Record<string, unknown>): void {
+  sendLobby(message: ClientMessage): void {
     this.sendMessage(message);
   }
 
@@ -303,7 +258,7 @@ export class WebSocketTransport {
     });
   }
 
-  private sendMessage(message: Record<string, unknown>): void {
+  private sendMessage(message: ClientMessage): void {
     const encoded = JSON.stringify(message);
     if (this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(encoded);
