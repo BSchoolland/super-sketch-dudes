@@ -33,7 +33,7 @@ try {
   for (const p of [host, guest]) await p.waitForFunction(() => window.sketchbattle.screen.canFight?.());
   await guest.waitForTimeout(400); await press(guest, "Enter");
   await host.waitForFunction(() => !!window.sketchbattle.screen.picker);
-  await host.evaluate(() => { const p = window.sketchbattle.screen.picker; p.show({ ...p.setup, stage: "proving", map: null, stocks: 1 }); });
+  await host.evaluate(() => { const p = window.sketchbattle.screen.picker; p.show({ ...p.setup, stage: "default", map: null, stocks: 1 }); });
   await press(host, "Enter");
   for (const p of [host, guest]) await p.waitForFunction(() => typeof window.sketchbattle.screen.netDebug === "function", null, { timeout: 30000 });
   for (const p of [host, guest]) await p.waitForFunction(() => window.sketchbattle.screen.countdown <= 0, null, { timeout: 30000 });
@@ -48,9 +48,10 @@ try {
   if (hashes[0] !== hashes[1]) throw new Error(`the match states differ at its end: ${hashes}`);
   for (const p of [host, guest]) await p.waitForFunction(() => window.sketchbattle.screen.celebration?.t > 1.5, null, { timeout: 8000 });
   if (shots) { await host.screenshot({ path: `${shots}/online-host.png` }); await guest.screenshot({ path: `${shots}/online-guest.png` }); }
-  // still agreeing once both are celebrating: the sim stands still at the end and the celebration touches none of it
-  const now = await Promise.all([host, guest].map((p) => p.evaluate(() => window.sketchbattle.screen.netDebug())));
-  if (now[0].frame !== now[1].frame || now[0].hash !== now[1].hash) throw new Error(`the match states differ while celebrating: ${JSON.stringify(now)}`);
+  // still agreeing once both are celebrating: the celebration touches none of the sim. The pages are read a moment apart, so on the last frame both have
+  const at = Math.min(...(await Promise.all([host, guest].map((p) => p.evaluate(() => window.sketchbattle.screen.netDebug().frame)))));
+  const now = await Promise.all([host, guest].map((p) => p.evaluate((f) => window.sketchbattle.screen.netDebug(f).hash, at)));
+  if (now[0] === null || now[0] !== now[1]) throw new Error(`the match states differ while celebrating, at frame ${at}: ${now}`);
   // the guest skips; the host watches it through, then rematches
   await press(guest, "KeyK");
   await guest.waitForFunction(() => window.sketchbattle.screen.celebration === null && window.sketchbattle.screen.celebrated);
@@ -61,7 +62,7 @@ try {
   await press(host, "Enter");
   for (const p of [host, guest]) await p.waitForFunction(() => window.sketchbattle.screen.constructor.name === "OnlineScreen", null, { timeout: 10000 });
   if (errors.length) throw new Error(errors.join("\n"));
-  console.log(`PASS onlinewin: room ${code}, ended at frame ${frame} (hash ${hashes[0]}; while celebrating both at frame ${now[0].frame}, hash ${now[0].hash}), both back in the room: ${await screenName(host)} / ${await screenName(guest)}`);
+  console.log(`PASS onlinewin: room ${code}, ended at frame ${frame} (hash ${hashes[0]}; while celebrating, at frame ${at}, hash ${now[0]}), both back in the room: ${await screenName(host)} / ${await screenName(guest)}`);
 } catch (e) {
   console.error("FAIL onlinewin");
   console.error(e instanceof Error ? e.stack : e);
