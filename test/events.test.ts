@@ -7,7 +7,8 @@ import { WebSocket } from "ws";
 import { attachEvents, requestErrors, requestEvents } from "../server/events";
 import { filterEvents, readEvents } from "../server/eventlog";
 import { attachAuth } from "../server/auth";
-import { dropSilentPlayers, INPUT_TIMEOUT_MS } from "../server/lobby";
+import { dropSilentPlayers } from "../server/lobby";
+import { INPUT_TIMEOUT_MS } from "../server/relay";
 import { playCount } from "../server/library";
 import { matchTrace, WideEvent } from "../shared/wide";
 

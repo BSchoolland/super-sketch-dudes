@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import type { WebSocket } from "ws";
 import path from "node:path";
+import type { PackedInput } from "../shared/protocol";
 import type { WideEvent, WideEventRecord } from "../shared/wide";
 import { RESUME_GRACE_MS } from "../shared/resume";
 import { handOver, resumeEvent } from "./events";
-import { clients, holdForResume, idsFrom, nextClientId, rooms, type Client, type RelayMatch, type Room, type SlotRelay } from "./lobby";
+import { clients, holdForResume, idsFrom, nextClientId, rooms, toSlot, type Client, type Room } from "./lobby";
+import { MatchRelay, type RelaySnapshot, type SlotRelay } from "./relay";
 
 /**
  * Rooms and matches outlive a deploy. On SIGINT/SIGTERM the relay writes out every client (id, resume token, room)
@@ -17,30 +19,31 @@ export const HANDOFF_FILE = "handoff.json";
 /** Bump when what's saved or the relay protocol changes in a way the next process can't take: an older file is dropped. */
 export const HANDOFF_VERSION = 1;
 
-type SavedSlot = Omit<SlotRelay, "history"> & { history: [number, unknown][] };
+type SavedSlot = Omit<SlotRelay, "history"> & { history: [number, PackedInput][] };
 interface SavedClient { id: number; name: string; player?: string | null; slot: number; rtt: number | null; fighter: string; bundleUrl: string; team?: number; peerRtt: [number, number][]; token: string; event: WideEventRecord }
-interface SavedMatch { event: WideEventRecord; slots: SavedSlot[]; hashes: [number, { hash: number; slot: number }][]; loaded: number[]; goAt: number; fillers: number[]; fills: boolean; left: [number, { id: number; frame: number }][] }
+/** `loaded` and `fillers` are client ids: the relay's slots, by who held them. */
+interface SavedMatch extends Omit<RelaySnapshot, "slots"> { event: WideEventRecord; slots: SavedSlot[] }
 interface SavedRoom { code: string; public: boolean; started: boolean; seed: number; config: unknown; picking: Room["picking"]; game: string | null; bots: Room["bots"]; teams?: boolean; instance?: string | null; waiting?: number[]; host: number; members: number[]; event: WideEventRecord; match: SavedMatch | null }
 interface Handoff { version: number; at: number; nextId: number; clients: SavedClient[]; rooms: SavedRoom[] }
 
 /** The socket of a client the previous process handed over, until a fresh socket resumes it. */
 const HANDED_OVER = { readyState: 3, OPEN: 1, CONNECTING: 0, close() {}, send() { throw new Error("sent on a handed-over socket"); } } as unknown as WebSocket;
-/** How long a handed-over match waits for all its players' inputs before deciding the missing ones away again. */
-const HOLD_FILLS_MS = 3000;
 
 export function saveHandoff(dataDir: string): void {
   if (!clients.size) return;
   const ids = (list: Iterable<Client>) => [...list].map((c) => c.id);
-  const saveMatch = (m: RelayMatch): SavedMatch => ({
-    event: handOver(m.event), slots: m.slots.map((s) => ({ ...s, history: [...s.history] })), hashes: [...m.hashes], loaded: ids(m.loaded), goAt: m.goAt,
-    fillers: ids(m.fillers), fills: m.fills, left: [...m.left],
-  });
+  const saveMatch = (room: Room): SavedMatch | null => {
+    if (!room.match) return null;
+    const relay = room.match.relay.snapshot();
+    const holders = (slots: number[]) => ids(room.members.filter((c) => slots.includes(c.slot)));
+    return { ...relay, event: handOver(room.match.event), slots: relay.slots.map((s) => ({ ...s, history: [...s.history] })), loaded: holders(relay.loaded), fillers: holders(relay.fillers) };
+  };
   const handoff: Handoff = {
     version: HANDOFF_VERSION, at: Date.now(), nextId: nextClientId(),
     clients: [...clients.values()].map((c) => ({ id: c.id, name: c.name, player: c.player, slot: c.slot, rtt: c.rtt, fighter: c.fighter, bundleUrl: c.bundleUrl, team: c.team, peerRtt: [...c.peerRtt], token: c.token, event: handOver(c.event) })),
     rooms: [...rooms.values()].map((r) => ({
       code: r.code, public: r.public, started: r.started, seed: r.seed, config: r.config, picking: r.picking, game: r.game, bots: r.bots, teams: r.teams, instance: r.instance, waiting: ids(r.waiting), host: r.host.id,
-      members: ids(r.members), event: handOver(r.event), match: r.match ? saveMatch(r.match) : null,
+      members: ids(r.members), event: handOver(r.event), match: saveMatch(r),
     })),
   };
   const file = path.join(dataDir, HANDOFF_FILE);
@@ -82,9 +85,10 @@ export function restoreHandoff(dataDir: string, processEvent: WideEvent): void {
       code: r.code, trace: r.event.trace, members: r.members.map(byId), started: r.started, host: byId(r.host), seed: r.seed, config: r.config,
       public: r.public, picking: r.picking, game: r.game, bots: r.bots.map((b) => ({ ...b, team: b.team ?? 0 })), teams: r.teams ?? false,
       // handed over by a process from before Discord Activity rooms: none were
-      instance: r.instance ?? null, waiting: (r.waiting ?? []).map(byId), event: resumeEvent(r.event), match: r.match ? restoreMatch(r.match, r.members.map(byId), gapMs) : null,
+      instance: r.instance ?? null, waiting: (r.waiting ?? []).map(byId), event: resumeEvent(r.event), match: null,
     };
     for (const c of room.members) c.room = room;
+    if (r.match) restoreMatch(room, r.match, gapMs);
     rooms.set(room.code, room);
   }
   for (const c of restored.values()) {
@@ -93,12 +97,12 @@ export function restoreHandoff(dataDir: string, processEvent: WideEvent): void {
   }
 }
 
-function restoreMatch(s: SavedMatch, members: Client[], gapMs: number): RelayMatch {
-  // someone who left mid-match is still named in it
-  const still = (ids: number[]) => new Set(members.filter((c) => ids.includes(c.id)));
-  const slots: SlotRelay[] = s.slots.map((slot) => ({ ...slot, history: new Map(slot.history) }));
+function restoreMatch(room: Room, s: SavedMatch, gapMs: number): void {
+  // someone who left mid-match can still be named in it
+  const slotsOf = (clientIds: number[]) => room.members.filter((c) => clientIds.includes(c.id)).map((c) => c.slot);
+  const relay = MatchRelay.restore({ ...s, slots: s.slots.map((slot) => ({ ...slot, history: new Map(slot.history) })), loaded: slotsOf(s.loaded), fillers: slotsOf(s.fillers) }, room.members.map((c) => c.slot), toSlot(room));
   const event = resumeEvent(s.event);
   // the snapshot's relay is a copy: the live one is these slots
-  event.set("relay", slots).set("handoff", { gapMs });
-  return { event, slots, hashes: new Map(s.hashes), loaded: still(s.loaded), goAt: s.goAt, fillers: still(s.fillers), fills: s.fills, left: new Map(s.left), handoff: { until: Date.now() + HOLD_FILLS_MS, players: new Set(members.filter((c) => slots[c.slot])) } };
+  event.set("relay", relay.slots).set("handoff", { gapMs });
+  room.match = { event, relay };
 }
