@@ -31,6 +31,8 @@ export interface SessionHandoff {
   /** Per slot: [frame, input] for every real input after `frame`; the local slot also carries the recent past, which resends draw on. */
   realInputs: [number, InputFrame][][];
   remoteNewest: [number, number][];
+  /** Who has left: [slot, their last frame]. Absent from bundles older than this field, which still wait on them. */
+  gone?: [number, number][];
 }
 
 /** Time sync: samples averaged per remote, the lead below which nothing is done (network jitter), and how many
@@ -242,6 +244,7 @@ export class RollbackSession {
     this.realInputs.forEach((inputs) => inputs.clear());
     h.realInputs.forEach((list, slot) => { for (const [frame, input] of list) this.realInputs[slot].set(frame, cloneInput(input)); });
     this.remoteNewest = new Map(h.remoteNewest);
+    this.gone = new Map(h.gone);
     this.clock = h.frame;
     // everyone confirmed through the handoff frame, so everyone holds every input up to it
     for (const slot of this.humanSlots) {
@@ -249,7 +252,7 @@ export class RollbackSession {
       while (this.realInputs[slot].has(held + 1)) held++;
       this.held[slot] = held;
       this.final[slot] = h.frame;
-      if (slot !== this.localSlot) this.peerAcks.set(slot, h.frame);
+      if (slot !== this.localSlot && !this.gone.has(slot)) this.peerAcks.set(slot, h.frame);
     }
     this.localOldest = Math.min(h.frame + 1, ...this.realInputs[this.localSlot].keys());
     this.confirmedThrough = h.frame;
@@ -276,6 +279,7 @@ export class RollbackSession {
         return [...inputs].filter(([f]) => f > from).sort((a, b) => a[0] - b[0]).map(([f, i]) => [f, cloneInput(i)] as [number, InputFrame]);
       }),
       remoteNewest: [...this.remoteNewest],
+      gone: [...this.gone],
     };
   }
 

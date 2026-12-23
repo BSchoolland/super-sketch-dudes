@@ -417,6 +417,26 @@ describe("rollback session over links and the relay", () => {
     playTo(net, resumed, 900, 6000);
     sameAt(resumed, 900);
   });
+
+  it("doesn't wait, after a swap, on a player who had already left", () => {
+    const config = makeConfig(3);
+    const { net, peers } = room(config, 0x5a4c);
+    play(net, peers, 300);
+    net.drain();
+    net.relay.leave(2, 3);
+    const stay = peers.slice(0, 2);
+    play(net, stay, 60);
+    const swapAt = 400;
+    for (const p of stay) p.session.keepFrom = swapAt;
+    playTo(net, stay, swapAt + 40);
+    const handoffs = stay.map((p) => { p.session.synchronize(); const h = p.session.handoff(swapAt); p.session.close(); p.link.close(); return h; });
+    const resumed: Peer[] = stay.map((_, slot) => {
+      const { link, relay, mesh } = net.endpoint(slot, 3);
+      return { session: new RollbackSession({ config, localSlot: slot, transport: link, resume: handoffs[slot]! }), link, relay, mesh };
+    });
+    playTo(net, resumed, 900, 6000);
+    sameAt(resumed, 900);
+  });
 });
 
 describe("players whose inputs stop reaching the relay", () => {
