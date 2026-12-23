@@ -153,7 +153,8 @@ export class WebSocketTransport {
     if (now - this.stuckAt > RESUME_GRACE_MS) { this.fail(); return; }
     if (this.resuming) {
       if (now - this.resuming.at < RESUME_WAIT_MS) return;
-      this.resuming.ws.close(1000);
+      // the relay may have moved this client onto it already: a 1000 would read as leaving
+      this.resuming.ws.close();
       this.resuming = null;
     }
     const newest = this.connecting.reduce((at, a) => Math.max(at, a.at), -Infinity);
