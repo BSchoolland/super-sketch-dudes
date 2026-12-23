@@ -57,7 +57,7 @@ export function prepareCharacter(job: JobSpec, drawingSrc: string, dir: string):
   fs.copyFileSync(drawingSrc, drawing);
   // generator/tools/wait-sheet.sh is how the agent waits for it: sheet.exit appears when it's done
   const sheet = spawn("bash", ["-c", 'npx tsx generator/tools/sheet.ts "$1" "$2/cells" > "$2/sheet.log" 2>&1; echo $? > "$2/sheet.exit"', "sheet", drawing, work],
-    { cwd: wt, stdio: "ignore", detached: true, env: { ...process.env, GENERATOR_SHEET_LEDGER: path.join(dir, "sheet-cost.jsonl") } });
+    { cwd: wt, stdio: "ignore", detached: true, env: { ...process.env, GENERATOR_SHEET_LEDGER: path.join(dir, "sheet-cost.jsonl"), GENERATOR_CHARACTER: job.hint?.name ?? "" } });
   return { wt, work, drawing, sheet };
 }
 
@@ -83,7 +83,7 @@ export async function runCharacter(job: JobSpec, prep: PreparedCharacter, dir: s
   fs.writeFileSync(path.join(dir, "prompt.txt"), prompt);
   await io.progress("an agent is making it");
 
-  const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(path.join(work, "payload.json")), CHARACTER_AGENT).finally(() => stopSheet(prep));
+  const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(path.join(work, "payload.json")), { ...CHARACTER_AGENT, character: job.hint?.name }).finally(() => stopSheet(prep));
   fs.writeFileSync(path.join(dir, "agent-final.txt"), result.text);
 
   const payloadFile = path.join(work, "payload.json");

@@ -69,21 +69,21 @@ export interface AgentResult { costUsd: number; text: string; sessionId: string 
 /**
  * How long an agent may run, its progress stages in order, and which tool call puts it on which stage. `resume`: an
  * earlier session to carry on from (a copy of it: --fork-session), which only works from the working directory it ran in.
- * `model`: defaults to AGENT_MODEL. `harness`: defaults to the model's own.
+ * `character`: its name, for the alerts about its images. `model`: defaults to AGENT_MODEL. `harness`: defaults to the model's own.
  */
-export interface AgentOptions { timeoutMs: number; stages: readonly string[]; stageOf(tool: string, cmd: string): string | null; harness?: Harness; resume?: string; model?: string }
+export interface AgentOptions { timeoutMs: number; stages: readonly string[]; stageOf(tool: string, cmd: string): string | null; harness?: Harness; resume?: string; model?: string; character?: string }
 
 /**
  * Runs a session on `prompt` in the worktree. A non-zero exit is a failure unless `finished()` says the work landed
  * anyway; an agent stopped by its account's usage limit rejects with an AgentLimit (limit.ts).
  */
 export function runAgent(wt: string, prompt: string, dir: string, io: GeneratorIO, finished: () => boolean, opts: AgentOptions): Promise<AgentResult> {
-  const { timeoutMs, stages, stageOf, resume, model = AGENT_MODEL, harness = harnessFor(model) } = opts;
+  const { timeoutMs, stages, stageOf, resume, character = "", model = AGENT_MODEL, harness = harnessFor(model) } = opts;
   const log = fs.createWriteStream(path.join(dir, "session.jsonl"));
   const ledger = path.join(dir, "sheet-cost.jsonl");
   return new Promise<AgentResult>((resolve, reject) => {
     // its own process group: codex is a launcher, and killing only that leaves the agent working
-    const child = spawn(harness.bin, harness.args(model, resume), { cwd: wt, detached: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, GENERATOR_SHEET_LEDGER: ledger } });
+    const child = spawn(harness.bin, harness.args(model, resume), { cwd: wt, detached: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, GENERATOR_SHEET_LEDGER: ledger, GENERATOR_CHARACTER: character } });
     const kill = () => { try { process.kill(-child.pid!, "SIGKILL"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e; } };
     let buf = "", err = "", timedOut = false, costUsd = 0, text = "", sessionId = "", lost = "", reached = -1;
     // a background task finishing wakes the agent for another turn with its own result: the first one is the answer

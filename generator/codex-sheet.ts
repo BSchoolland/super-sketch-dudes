@@ -1,17 +1,11 @@
-// Sheets through the codex CLI's image_generation tool on Ben's ChatGPT login, and a ping to Ben for each sheet
-// the generator has to draw on the paid API instead.
+// Sheets through the codex CLI's image_generation tool on Ben's ChatGPT login.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { tellBen } from "./mod-alerts";
 import type { SheetResult } from "./sheet";
 
 const CODEX_DRIVER = "gpt-6-luna";
-
-export async function codexFellBack(reason: string, apiModel: string): Promise<void> {
-  await tellBen(`⚠️ a generator sheet went to the paid ${apiModel} API.\n\`${reason.slice(0, 300)}\``);
-}
 
 /** One `codex exec` turn whose only job is a single image_generation call; the image lands in ~/.codex/generated_images/<thread>/. */
 export async function drawSheetCodex(drawingPath: string, outPath: string, prompt: string, timeoutMs = 5 * 60_000): Promise<SheetResult> {

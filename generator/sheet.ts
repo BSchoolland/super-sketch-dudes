@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import OpenAI, { toFile } from "openai";
-import { codexFellBack, drawSheetCodex } from "./codex-sheet";
+import { drawSheetCodex } from "./codex-sheet";
+import { alertNoCodexImage } from "./mod-alerts";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
 
 export const SHEET_MODEL = "gpt-image-2.5-sunburst";
@@ -50,8 +51,13 @@ export async function drawFromDrawing(drawingPath: string, outPath: string, prom
   } catch (e) {
     const codexError = e instanceof Error ? e.message : String(e);
     console.error(`no codex sheet, drawing with ${SHEET_MODEL} instead: ${codexError}`);
-    await codexFellBack(codexError, SHEET_MODEL);
-    return { ...(await drawSheetApi(drawingPath, outPath, prompt)), codexError };
+    const image = { fighterId: path.basename(path.dirname(path.resolve(drawingPath))), file: path.basename(outPath, ".png"), codexError };
+    const drawn = await drawSheetApi(drawingPath, outPath, prompt).catch(async (apiError: Error & { code?: string }) => {
+      await alertNoCodexImage(image, apiError);
+      throw apiError;
+    });
+    await alertNoCodexImage(image, null);
+    return { ...drawn, codexError };
   }
 }
 

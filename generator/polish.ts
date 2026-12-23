@@ -118,7 +118,7 @@ export async function runPolish(job: PolishJobSpec, live: string, dir: string, r
   const payloadFile = path.join(work, "polish.json");
   try {
     const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(payloadFile),
-      { timeoutMs: TIMEOUT_MS, stages: POLISH_STAGES, stageOf: polishStage, resume, model: MODEL });
+      { timeoutMs: TIMEOUT_MS, stages: POLISH_STAGES, stageOf: polishStage, resume, model: MODEL, character: job.name ?? undefined });
     fs.writeFileSync(path.join(dir, "agent-final.txt"), result.text);
     // keep what it made, payload or not
     for (const f of ["polish.json", `${job.fighterId}.fighter.js`]) if (fs.existsSync(path.join(work, f))) fs.copyFileSync(path.join(work, f), path.join(dir, f));
