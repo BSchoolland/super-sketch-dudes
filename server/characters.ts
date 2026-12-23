@@ -4,7 +4,7 @@ import type express from "express";
 import { COMMUNITY_PAGE, COMMUNITY_SORTS, DRAW_PNG_MAX_BYTES, isGuest, parseHint, FEATURED, FEATURED_PER_CREATOR, brawlWeight, type CommunityCharacter, type FeaturedCharacter } from "../shared/account";
 import { playerOf } from "./auth";
 import type { WideEvent } from "../shared/wide";
-import type { LibraryEntry } from "../shared/account";
+import type { LibraryEntry, SharedCharacter } from "../shared/account";
 import { drawingUrlOf, enqueueJob, entryOf, jobOf, newFighterId, retryJob, reviseCharacter, standingOf, storeCharacter } from "./character-jobs";
 import { admit, staffIds } from "./budget";
 import { closeGift, giftOf } from "./bonus";
@@ -313,6 +313,12 @@ export function decodePng(dataUrl: string): Buffer | null {
   if (!m) return null;
   const buf = Buffer.from(m[1], "base64");
   return buf.length > 8 && buf.readUInt32BE(0) === 0x89504e47 ? buf : null;
+}
+
+/** The characters a player has in COMMUNITY, newest first, as `caller` sees them. */
+export function listedCharactersOf(owner: string, caller: string): SharedCharacter[] {
+  const saved = new Set(caller ? savedOf(caller).map((e) => e.id) : []), picks = bestIds();
+  return rankedCommunity("new").filter((c) => c.entry.owner === owner).map((c) => ({ ...asCommunity(c, caller, saved, picks), saveable: true }));
 }
 
 function asCommunity({ entry: e, creator, plays, saves }: ReturnType<typeof communityCharacters>[number], caller: string, saved: Set<string>, picks: string[]): CommunityCharacter {

@@ -82,9 +82,6 @@ export interface MapEntry {
   public: boolean;
 }
 
-/** Everyone's map, offered to play in MAPS' COMMUNITY tab: how many players saved it, whether the caller did, whether it's a BEST pick. */
-export interface CommunityMap { id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number; saves: number; saved: boolean; best: boolean }
-
 /**
  * What one map claim spends of the generator's weekly budget, in character claims: a map session runs 10-15 minutes of
  * Opus against a character's 5-7, and cost about twice as much on the first ones (OVERPASS $3.25, SIR POINTY $1.71).

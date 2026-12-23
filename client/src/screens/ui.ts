@@ -30,6 +30,14 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: number, si
   return size;
 }
 
+export function textWidth(ctx: CanvasRenderingContext2D, text: string, weight: number, size: number): number {
+  ctx.save();
+  fitFont(ctx, text, weight, size);
+  const w = ctx.measureText(text).width;
+  ctx.restore();
+  return w;
+}
+
 export function title(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color = INK, align: CanvasTextAlign = "center", maxW?: number): void {
   ctx.save();
   ctx.textAlign = align;

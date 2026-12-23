@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type express from "express";
 import type { RoomMap } from "../shared/lobby";
-import { MAP_SORTS, type MapSort } from "../shared/map-community";
+import { MAP_SORTS, type CommunityMap, type MapSort } from "../shared/map-community";
 import { playerOf } from "./auth";
 import { staffIds } from "./budget";
-import { made, mapJob, mapJobsOf, mapsChanged, offerable, offerableMaps, roomMapOf, type CommunityMap, type MapJob } from "./map-jobs";
+import { made, mapJob, mapJobsOf, mapsChanged, offerable, offerableMaps, roomMapOf, type MapJob } from "./map-jobs";
 
 /**
  * MAPS' COMMUNITY: everyone's offerable maps under BEST (Ben's picks, then the most saved), MOST SAVED and NEWEST, and
@@ -78,6 +78,12 @@ function asCommunity(job: MapJob, caller: string, count: Map<string, number>): C
     ...room, description: job.description ?? "", createdAt: job.createdAt,
     saves: count.get(job.id) ?? 0, saved: !!saves.get(caller)?.has(job.id), best: best.includes(job.id),
   };
+}
+
+/** The maps a player offers everyone, newest first, as `caller` sees them. */
+export function listedMapsOf(owner: string, caller: string): CommunityMap[] {
+  const count = saveCount();
+  return mapJobsOf(owner).filter(offerable).map((j) => asCommunity(j, caller, count));
 }
 
 export function attachMapCommunity(api: express.Router, opts: { dataDir: string }): void {

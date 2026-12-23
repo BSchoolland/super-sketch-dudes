@@ -15,7 +15,7 @@ import { backRect, bg, card, grow, hover, label, settings, small, title, type Sc
 import { ButtonMenu, type Button } from "./buttons";
 import { drawCharacterCell, preloadArt, PRELOAD_ROWS, RED } from "./character";
 import { CharacterDetail, moveRows, type MoveRow } from "./charcard";
-import type { Nav } from "./nav";
+import type { FromMaker, Nav } from "./nav";
 import { TextField } from "./textfield";
 import { drawCharTabs, otherCharTab } from "./chartabs";
 import { ScrollView, type Rect } from "./scroll";
@@ -40,7 +40,7 @@ export class CommunityScreen implements Screen {
   private sort: CommunitySort = "best";
   private picker = false;
   private device: DeviceId = "kb1";
-  private items: CommunityCharacter[] | null = null;
+  private items: SharedCharacter[] | null = null;
   private pages = 0;
   private loaded = 0;
   /** Bumped on every sort switch so a page that lands late for the old sort is dropped. */
@@ -62,22 +62,37 @@ export class CommunityScreen implements Screen {
   private query = "";
   private typedAt = 0;
 
-  /** `open`: a character to show straight away (a share link's, or clicked in the title-screen brawl); BACK from it goes to the title. */
-  constructor(private nav: Nav, private open?: string) {}
+  /** A character shown straight away: BACK from it goes to the title, or to its maker's page if that opened it. */
+  private open?: string;
+  private fromMaker: (() => Screen) | null = null;
+
+  /** `open`: a share link's character, one clicked in the title-screen brawl, or one on its maker's page. */
+  constructor(private nav: Nav, open?: string | FromMaker<{ character: SharedCharacter }>) {
+    if (typeof open !== "object") { this.open = open; return; }
+    this.fromMaker = open.back;
+    this.pick(open.character);
+  }
+
+  private pick(c: SharedCharacter): void {
+    this.selected = c;
+    this.detail = new CharacterDetail(c, c);
+    this.detailMenu.focus = 0;
+  }
 
   enter(): void {
     this.search = new TextField({
-      maxLength: 40, quiet: true,
+      maxLength: 40, quiet: true, value: this.query,
       onSubmit: () => this.search?.el.blur(),
       onCancel: () => { this.search!.value = ""; this.search!.el.blur(); },
     });
     this.search.el.addEventListener("input", () => { this.typedAt = this.t; });
     seeNews("community");
     void refreshDummy();
-    this.load(0);
+    // back from a page this one opened, the list is where it was
+    if (!this.items && !this.fromMaker) this.load(0);
     if (this.open) {
       library.shared(this.open).then(
-        ({ character }) => { this.selected = character; this.detail = new CharacterDetail(character, character); this.detailMenu.focus = 0; },
+        ({ character }) => this.pick(character),
         (error: unknown) => {
           console.error(`community character ${this.open} failed`, error);
           this.open = undefined;
@@ -94,7 +109,8 @@ export class CommunityScreen implements Screen {
       ({ characters, pages, picker }) => {
         if (id !== this.fetchId) return;
         this.picker = picker;
-        this.items = page ? [...(this.items ?? []), ...characters] : characters;
+        const listed = characters.map((c) => ({ ...c, saveable: true }));
+        this.items = page ? [...(this.items ?? []), ...listed] : listed;
         this.pages = pages;
         this.loaded = page + 1;
         this.loading = false;
@@ -121,7 +137,7 @@ export class CommunityScreen implements Screen {
     this.load(0);
   }
 
-  private get entries(): CommunityCharacter[] {
+  private get entries(): SharedCharacter[] {
     return this.items ?? [];
   }
 
@@ -153,8 +169,14 @@ export class CommunityScreen implements Screen {
     const w = Math.min(320, (VIEW_W - 80 - (b.length - 1) * gap) / b.length);
     let x = (VIEW_W - (b.length * w + (b.length - 1) * gap)) / 2;
     for (const btn of b) { btn.w = w; btn.x = x; x += w + gap; }
+    if (this.linksMaker(c)) b.push(this.detail!.makerButton());
     for (const r of this.rows(c)) b.push({ id: `m${r.i}`, x: r.x, y: r.y, w: r.w, h: r.h, text: "", custom: true });
     return b;
+  }
+
+  /** "by NAME" opens the maker's page: not when that's where this came from, or for a guest's character, which isn't in COMMUNITY. */
+  private linksMaker(c: SharedCharacter): boolean {
+    return c.saveable && !this.fromMaker;
   }
 
   private rows(c: CommunityCharacter): MoveRow[] {
@@ -191,12 +213,7 @@ export class CommunityScreen implements Screen {
     if (sort) this.resort(sort);
     if (pressed === "search") this.search?.el.focus();
     if (pressed?.startsWith("c")) {
-      const c = this.entries[Number(pressed.slice(1))];
-      // the detail and the selection are the same object: the moves list (and so the demo) only shows for its own entry
-      const picked: SharedCharacter = { ...c, saveable: true };
-      this.selected = picked;
-      this.detail = new CharacterDetail(picked, picked);
-      this.detailMenu.focus = 0;
+      this.pick(this.entries[Number(pressed.slice(1))]);
     }
     // the next page while the last loaded rows are still a screen away
     if (!this.loading && this.loaded < this.pages && this.scroll.nearEnd(this.scroll.view.h)) this.load(this.loaded);
@@ -210,8 +227,10 @@ export class CommunityScreen implements Screen {
     if (pressed === "best") this.toggleBest(c);
     // leaving practice comes back to this character
     if (pressed === "practice") return this.nav.practice(c, this.device, () => this);
+    if (pressed === "maker") return this.nav.maker({ kind: "character", id: c.id }, () => this);
     if (pressed === "back" || m.back) {
       sfx.menuBack();
+      if (this.fromMaker) return this.fromMaker();
       this.selected = null;
       if (this.open) { this.search?.remove(); return this.nav.title(); }
     }
@@ -318,7 +337,7 @@ export class CommunityScreen implements Screen {
     const rows = this.rows(c);
     const focused = this.detailMenu.focused(this.detailButtons(c));
     const active = rows.find((r) => hover(r.x, r.y, r.w, r.h)) ?? rows.find((r) => focused?.id === `m${r.i}`) ?? null;
-    this.detail!.draw(ctx, rows, active, dt);
+    this.detail!.draw(ctx, rows, active, dt, this.linksMaker(c) ? { focused: focused?.id === "maker" } : null);
     this.detailMenu.draw(ctx, this.detailButtons(c));
     if (this.shareNote && this.t - this.shareNote.at < 3) label(ctx, this.shareNote.text, VIEW_W / 2, VIEW_H - 170, grow(28, 12), INK);
   }

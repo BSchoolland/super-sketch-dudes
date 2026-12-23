@@ -5,8 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
 import { attachAuth } from "../server/auth";
-import { initLibrary } from "../server/library";
+import { initLibrary, upsertCharacter } from "../server/library";
+import type { LibraryEntry, MakerPage } from "../shared/account";
 import { attachMapJobs, MAP_CLAIM_COST, NO_MAPS } from "../server/map-jobs";
+import { attachMaker } from "../server/maker";
 import { attachMapCommunity, roomMaps } from "../server/map-community";
 import { boardOf, dayOf, loadBounties } from "../server/bounties";
 import { DEFAULT_BUDGET, loadBudget, restingOf } from "../server/budget";
@@ -52,6 +54,7 @@ async function site(opts: { maps?: Record<string, number>; staff?: string[]; dev
   attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
   const genDir = attachMapJobs(api, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => opts.resting?.now ?? false });
   attachMapCommunity(api, { dataDir });
+  attachMaker(api);
   app.use("/api", api);
   app.use("/map-gen", express.static(genDir));
   const server = app.listen(0, "127.0.0.1");
@@ -279,6 +282,31 @@ describe("map generator", () => {
     // unsaved
     expect((await s.call("DELETE", `/maps/saved/${older}`, undefined, bob)).status).toBe(200);
     expect(roomMaps(["dev-comm-bob"])).toEqual([]);
+  });
+
+  it("a player's page has what they share, characters and maps, by any one of them, and never their id", async () => {
+    const s = await site({ devLogin: true });
+    const eve = await s.signIn("Page Eve"), fay = await s.signIn("Page Fay");
+    const character = (id: string, createdAt: number, over: Partial<LibraryEntry> = {}) => upsertCharacter({
+      id, owner: "dev-page-eve", status: "ready", stage: "done", error: null, name: id, tagline: null, description: null, drawingUrl: `/gen/${id}/drawing.png`,
+      bundleUrl: `/gen/${id}/bundle.json`, sheetUrl: null, createdAt, origin: "creator", public: true, ...over,
+    });
+    character("pg-old", 1); character("pg-new", 2); character("pg-private", 3, { public: false }); character("pg-held", 4, { held: true });
+    character("pg-other", 5, { owner: "dev-page-fay" });
+    const older = await s.ready(eve, "OLDER"), newer = await s.ready(eve, "NEWER"), secret = await s.ready(eve, "SECRET"), fays = await s.ready(fay, "FAYS");
+    await s.call("POST", `/maps/${secret}/public`, { public: false }, eve);
+    await s.call("POST", `/maps/saved/${older}`, undefined, fay);
+    for (const of of ["character/pg-old", `map/${newer}`]) {
+      const said = await (await s.call("GET", `/maker/${of}`, undefined, fay)).text();
+      expect(said).not.toContain("dev-page-eve");
+      const page = JSON.parse(said) as MakerPage;
+      expect(page.name).toBe("Page Eve");
+      expect(page.characters.map((c) => c.id)).toEqual(["pg-new", "pg-old"]);
+      expect(page.maps.map((m) => [m.id, m.saved])).toEqual([[newer, false], [older, true]]);
+    }
+    expect((await (await s.call("GET", `/maker/map/${fays}`)).json()).characters.map((c: { id: string }) => c.id)).toEqual(["pg-other"]);
+    // nothing they keep to themselves leads to the page, not even for them
+    for (const of of ["character/pg-private", "character/pg-held", `map/${secret}`, "character/nobody", "map/nobody"]) expect((await s.call("GET", `/maker/${of}`, undefined, eve)).status).toBe(404);
   });
 
   it("SHARE WITH EVERYONE unticked keeps a map to its maker; FAVORITE puts one first in its player's rooms", async () => {

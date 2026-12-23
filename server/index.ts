@@ -21,6 +21,7 @@ import { webhookAlert } from "./worker-watch";
 import { attachCharacters } from "./characters";
 import { attachBounties, loadBounties } from "./bounties";
 import { attachMapJobs } from "./map-jobs";
+import { attachMaker } from "./maker";
 import { attachMapCommunity } from "./map-community";
 import { attachBrawlStats } from "./brawl-stats";
 import { attachEvents, endUncarried, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
@@ -94,6 +95,7 @@ attachBounties(api);
 // generator isn't resting), served under map-gen/
 const mapGenDir = attachMapJobs(api, { token: GENERATOR_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, resting: (now) => !!generatorResting(now) });
 attachMapCommunity(api, { dataDir: DATA_DIR });
+attachMaker(api);
 endUncarried();
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {

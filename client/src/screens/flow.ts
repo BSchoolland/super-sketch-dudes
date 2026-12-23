@@ -7,6 +7,7 @@ import { forgetMadeMaps } from "../mapgen/api";
 import { SHIPPED_MAPS } from "../mapgen/load";
 
 import { MapMakingScreen } from "./mapmaking";
+import { MakerScreen } from "./maker";
 import { MapsScreen } from "./maps";
 import { MapDrawScreen } from "./mapdraw";
 import { settings } from "./ui";
@@ -58,6 +59,7 @@ export function menus(): Nav {
     generating: (entry) => new GeneratingScreen(nav, entry),
     library: (focus) => new LibraryScreen(nav, focus),
     community: (open) => new CommunityScreen(nav, open),
+    maker: (of, back) => new MakerScreen(nav, of, back),
     // the Activity opens here, not on the title screen that fetches these for the website
     call: () => { void refreshLibrary(); return new OnlineScreen(() => nav.title(), "call", null); },
     room: (code) => { void refreshLibrary(); return new OnlineScreen(() => nav.title(), code ? { join: code } : "private", null); },

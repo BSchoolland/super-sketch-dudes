@@ -12,7 +12,8 @@ import { backRect, bg, card, grow, label, small, title, type Screen, INK } from 
 import { ButtonMenu, type Button } from "./buttons";
 import { drawFavoriteStar, RED } from "./character";
 import { wrapped } from "./text";
-import type { Nav } from "./nav";
+import { drawBy } from "./by";
+import type { FromMaker, Nav } from "./nav";
 import { ScrollView, type Rect } from "./scroll";
 import { canSendMap, refreshBounties } from "../bounties";
 import { drawMapBalance } from "./status";
@@ -38,6 +39,8 @@ function readyIn(at: number): string {
 
 /** A map's picture on its own page. */
 const DETAIL = { x: 100, y: 110, w: 1040, h: 1040 / 1.6 };
+/** The line under the map's name, beside the picture: "by NAME", or how yours is coming along. */
+const BY = { x: DETAIL.x + DETAIL.w + 60, y: DETAIL.y + 150, w: VIEW_W - DETAIL.x - DETAIL.w - 140 };
 const COLS = 4, W = 400, H = 340, GAP = 40, TOP = 140, BOTTOM = VIEW_H - 180;
 /** COMMUNITY's sorts, words on a row under the tabs at the right; its grid starts under them. */
 const SORTS_Y = 140, SORTS_H = 76, SORT_W = 220, COMMUNITY_TOP = 230;
@@ -54,6 +57,14 @@ const POLL_S = 3;
 export function contain(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
   const k = Math.min(w / img.width, h / img.height);
   ctx.drawImage(img, x + (w - img.width * k) / 2, y + (h - img.height * k) / 2, img.width * k, img.height * k);
+}
+
+/** A map's card in a grid: its picture with its name under it. */
+export function drawMapCard(ctx: CanvasRenderingContext2D, m: Pick<Shown, "name" | "img">, r: Rect, focused: boolean): void {
+  card(ctx, r.x, r.y, r.w, r.h, INK, focused);
+  const tw = r.w - 24, th = tw / 1.6;
+  if (m.img) contain(ctx, m.img, r.x + 12, r.y + 12, tw, th);
+  title(ctx, m.name, r.x + r.w / 2, r.y + th + 50, grow(28, 12), INK, "center", r.w - 30);
 }
 
 /** Where a map is at, in the game's own words (never the plumbing). */
@@ -101,10 +112,18 @@ export class MapsScreen implements Screen {
 
   private tab: MapTab = "mine";
 
-  /** `open`: one of the player's maps to open on its own page; `linked`, a share link's map, from COMMUNITY. */
-  constructor(private nav: Nav, open?: string, linked?: string) {
+  /** The maker's page this map was opened from, where BACK goes. */
+  private fromMaker: (() => Screen) | null = null;
+
+  /** `open`: one of the player's maps to open on its own page; `linked`, a map from COMMUNITY: a share link's, or one on its maker's page. */
+  constructor(private nav: Nav, open?: string, linked?: string | FromMaker<{ map: CommunityMap }>) {
     if (open) this.selectedId = open;
-    if (linked) {
+    if (typeof linked === "object") {
+      this.tab = "community";
+      this.linked = linked.map;
+      this.selectedId = linked.map.id;
+      this.fromMaker = linked.back;
+    } else if (linked) {
       this.tab = "community";
       this.selectedId = linked;
       this.linking = true;
@@ -174,6 +193,7 @@ export class MapsScreen implements Screen {
     const w = Math.min(320, (VIEW_W - 80 - (b.length - 1) * gap) / b.length);
     let x = (VIEW_W - (b.length * w + (b.length - 1) * gap)) / 2;
     for (const btn of b) { btn.w = w; btn.x = x; x += w + gap; }
+    if (this.linksMaker(s)) b.push({ id: "maker", x: BY.x - 10, y: BY.y - 56, w: BY.w, h: small() ? 100 : 80, text: "", custom: true });
     // under the picture, in MINE: your own made map's sharing, then FAVORITE (yours or saved)
     if (this.tab === "mine" && (m?.status === "ready" || l)) {
       const top = DETAIL.y + DETAIL.h + 24, th = small() ? 100 : 80, half = (DETAIL.w - 20) / 2, size = small() ? 36 : 32;
@@ -183,6 +203,9 @@ export class MapsScreen implements Screen {
     }
     return b;
   }
+
+  /** "by NAME" opens the maker's page, unless that's where this came from. */
+  private linksMaker(s: Shown): boolean { return !!s.listed && !this.fromMaker; }
 
   private ownsListed(l: CommunityMap): boolean { return this.maps.some((x) => x.id === l.id); }
 
@@ -239,6 +262,7 @@ export class MapsScreen implements Screen {
     const pressed = this.detailMenu.update(this.detailButtons(sel), m, taps);
     const id = sel.id;
     if (pressed === "play" && sel.bundleUrl) this.play(sel);
+    if (pressed === "maker") return this.nav.maker({ kind: "map", id }, () => this);
     if (pressed === "copy") this.copy(id);
     if (pressed === "public" && sel.mine) this.flipPublic(sel.mine);
     if (pressed === "favorite") this.flipFavorite(id);
@@ -257,6 +281,7 @@ export class MapsScreen implements Screen {
     }
     if (pressed === "back" || m.back) {
       sfx.menuBack();
+      if (this.fromMaker) return this.fromMaker();
       this.selectedId = null;
       this.linked = null;
       const i = this.shown.findIndex((x) => x.id === id);
@@ -381,12 +406,9 @@ export class MapsScreen implements Screen {
       const c = this.cell(i);
       if (!this.scroll.shows(c.y, H)) return;
       const y = this.scroll.at(c.y);
-      card(ctx, c.x, y, W, H, INK, i === focus);
-      const tw = W - 24, th = tw / 1.6;
-      if (m.img) contain(ctx, m.img, c.x + 12, y + 12, tw, th);
-      title(ctx, m.name, c.x + W / 2, y + th + 50, grow(28, 12), INK, "center", W - 30);
+      drawMapCard(ctx, m, { ...c, y }, i === focus);
       const s = m.status;
-      label(ctx, s.text, c.x + W / 2, y + th + 84, grow(22, 10), s.color, "center", 500, W - 30);
+      label(ctx, s.text, c.x + W / 2, y + H - 21, grow(22, 10), s.color, "center", 500, W - 30);
       if (this.tab === "mine" && mapFavorites.at?.has(m.id)) drawFavoriteStar(ctx, c.x + W - 34, y + 36, 24);
     }));
     for (const b of buttons) {
@@ -403,12 +425,16 @@ export class MapsScreen implements Screen {
     const { x, y, w, h } = DETAIL;
     card(ctx, x - 6, y - 6, w + 12, h + 12, INK, false);
     if (m.img) contain(ctx, m.img, x, y, w, h);
-    const rx = x + w + 60, rw = VIEW_W - rx - 80;
+    const rx = BY.x, rw = BY.w;
+    const buttons = this.detailButtons(m);
     title(ctx, m.name, rx, y + 70, 72, INK, "left", rw);
     const s = m.status;
-    const used = wrapped(ctx, s.text, rx, y + 150, rw, grow(32, 13), s.color, 4, "left");
+    const size = grow(32, 13);
+    let used = size * 1.15;
+    if (m.listed) drawBy(ctx, m.listed.maker, rx, BY.y, size, rw, this.linksMaker(m) ? { focused: this.detailMenu.focused(buttons)?.id === "maker" } : null, s.color);
+    else used = wrapped(ctx, s.text, rx, BY.y, rw, size, s.color, 4, "left");
     const description = m.description?.trim();
-    if (description) wrapped(ctx, description, rx, y + 150 + used + 40, rw, grow(28, 12), INK, 12, "left");
-    this.detailMenu.draw(ctx, this.detailButtons(m));
+    if (description) wrapped(ctx, description, rx, BY.y + used + 40, rw, grow(28, 12), INK, 12, "left");
+    this.detailMenu.draw(ctx, buttons);
   }
 }

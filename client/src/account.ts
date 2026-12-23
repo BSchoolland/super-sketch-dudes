@@ -1,6 +1,6 @@
 import { site } from "./base";
 import type { ChosenSettings } from "../../shared/settings";
-import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type FeaturedCharacter, type CharacterHint, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Played, type Player, type LibraryEntry, isGuest } from "../../shared/account";
+import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type MakerPage, type FeaturedCharacter, type CharacterHint, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Played, type Player, type LibraryEntry, isGuest } from "../../shared/account";
 import { FRESH_MS, releasesSince, type Fresh, type Release } from "../../shared/releases";
 import type { Strokes } from "../../shared/strokes";
 import { sessionTrace } from "./telemetry/events";
@@ -262,6 +262,10 @@ export async function apiBlob(path: string): Promise<Blob> {
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   return res.blob();
 }
+
+/** One of a player's characters or maps in COMMUNITY: how their page is asked for. */
+export interface MakerOf { kind: "character" | "map"; id: string }
+export const makerPage = (of: MakerOf): Promise<MakerPage> => api<MakerPage>(`/maker/${of.kind}/${encodeURIComponent(of.id)}`);
 
 export const library = {
   list: () => api<{ player: Player; characters: LibraryEntry[]; standing: GeneratorStanding }>("/library"),

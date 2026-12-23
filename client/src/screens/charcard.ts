@@ -4,6 +4,8 @@ import type { LibraryEntry, Player } from "../../../shared/account";
 import { practiceDummy } from "../fighters";
 import { fighterLoad } from "../gen";
 import { card, grow, label, small, title, INK } from "./ui";
+import type { Button } from "./buttons";
+import { drawBy } from "./by";
 import { drawImageIn } from "./images";
 import { inkRect } from "../render/paper";
 import { wrapped } from "./text";
@@ -15,6 +17,8 @@ import { Celebration } from "../render/celebration";
 
 export const DEMO = { x: 90, y: 100, w: 1060 };
 export const COL_X = 1210, COL_W = 620, ROW_H = 56, ROW_GAP = 10;
+/** The baseline of "by NAME", under the character's name. */
+const BY_Y = DEMO.y + 130;
 
 /** One of the fighter's moves as a button in the right-hand column, or its win celebration. */
 export interface MoveRow { i: number; head: string; move: DemoMove | "win"; x: number; y: number; w: number; h: number }
@@ -53,6 +57,11 @@ export class CharacterDetail {
 
   constructor(readonly entry: DetailSource, private credit: Credit | null = null) {}
 
+  /** The "by NAME" line, as a button to its maker's page. */
+  makerButton(): Button {
+    return { id: "maker", x: COL_X - 10, y: BY_Y - 52, w: COL_W - 250, h: small() ? 84 : 66, text: "", custom: true };
+  }
+
   private demoReady(): MoveDemo | null {
     if (this.demo) return this.demo;
     const you = this.entry.bundleUrl ? fighterLoad(this.entry.bundleUrl) : null;
@@ -62,7 +71,8 @@ export class CharacterDetail {
     return this.demo;
   }
 
-  draw(ctx: CanvasRenderingContext2D, rows: MoveRow[], active: MoveRow | null, dt: number): void {
+  /** `maker`: whether "by NAME" is a button here, and has the focus. */
+  draw(ctx: CanvasRenderingContext2D, rows: MoveRow[], active: MoveRow | null, dt: number, maker: { focused: boolean } | null = null): void {
     const e = this.entry;
     const h = (DEMO.w * VIEW_H) / VIEW_W;
     const demo = this.demoReady();
@@ -100,10 +110,10 @@ export class CharacterDetail {
     title(ctx, e.name ?? "?", COL_X, DEMO.y + 70, 80, INK, "left", COL_W);
     let ty = DEMO.y + 130;
     if (this.credit) {
-      const cy = ty - 10, plays = this.credit.plays;
+      const plays = this.credit.plays;
       const size = grow(28, 12);
-      label(ctx, `by ${this.credit.creator.name}`, COL_X, cy + 10, size, INK, "left", 800, COL_W - 260);
-      label(ctx, `${plays} online ${plays === 1 ? "game" : "games"}`, COL_X + COL_W, cy + 10, size, PENCIL, "right", 800, 250);
+      drawBy(ctx, this.credit.creator.name, COL_X, BY_Y, size, COL_W - 260, maker);
+      label(ctx, `${plays} online ${plays === 1 ? "game" : "games"}`, COL_X + COL_W, BY_Y, size, PENCIL, "right", 800, 250);
       ty += 64;
     }
     if (e.tagline) ty += wrapped(ctx, e.tagline, COL_X, ty, COL_W, grow(30, 12), INK, 3, "left") + 24;

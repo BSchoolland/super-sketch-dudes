@@ -1,7 +1,9 @@
 import { api, apiBlob } from "../account";
 import type { MapStrokes } from "../../../shared/map-strokes";
 import type { RoomMap } from "../../../shared/lobby";
-import type { MapSort } from "../../../shared/map-community";
+import type { CommunityMap, MapSort } from "../../../shared/map-community";
+
+export type { CommunityMap };
 
 /** A map the player drew, as the site describes it (server/map-jobs.ts). */
 export interface MapEntry {
@@ -24,12 +26,6 @@ export interface MapEntry {
   shared: boolean;
   /** SHARE WITH EVERYONE, as the player left it. */
   public: boolean;
-}
-
-/** Someone's map in COMMUNITY, or one the player saved (server/map-community.ts). */
-export interface CommunityMap {
-  id: string; name: string; description: string; maker: string; bundleUrl: string; thumbUrl: string; createdAt: number;
-  saves: number; saved: boolean; best: boolean;
 }
 
 /** COMMUNITY in the sort it was last asked for, and whether the player picks BEST; null until fetched. */

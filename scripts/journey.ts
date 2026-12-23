@@ -35,7 +35,7 @@ const clock = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: 
 const LABEL: Record<string, string> = {
   TitleScreen: "title", BattleMenuScreen: "battle menu", OnlineScreen: "room lobby", VersusScreen: "match (local)", NetVersusScreen: "match (online)",
   LoadingScreen: "loading", WaitScreen: "connecting", CreateScreen: "DRAW PAD", DescribeScreen: "describe", GeneratingScreen: "generating",
-  LibraryScreen: "my characters", CommunityScreen: "community", SheetScreen: "fighter sheet", SignInScreen: "sign in", FeedbackScreen: "feedback",
+  LibraryScreen: "my characters", CommunityScreen: "community", MakerScreen: "a player's page", SheetScreen: "fighter sheet", SignInScreen: "sign in", FeedbackScreen: "feedback",
   SettingsScreen: "settings", MapsScreen: "maps", MapEditorScreen: "map editor", StageScreen: "stage pick", RenameScreen: "rename",
 };
 const label = (s: string) => LABEL[s] ?? s.replace(/Screen$/, "");

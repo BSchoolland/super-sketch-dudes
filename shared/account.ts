@@ -1,4 +1,5 @@
 import type { Fresh } from "./releases";
+import type { CommunityMap } from "./map-community";
 import type { ChosenSettings } from "./settings";
 
 /** The game's version. Each player's record keeps the last one they played. */
@@ -131,6 +132,8 @@ export interface SharedCharacter extends CommunityCharacter {
   /** In COMMUNITY, so SAVE can take it (a guest's or a starter can be shared but not saved). */
   saveable: boolean;
 }
+/** A player's page: what they have in COMMUNITY, characters and maps, the newest first. */
+export interface MakerPage { name: string; characters: SharedCharacter[]; maps: CommunityMap[] }
 /** BEST: the hand-picked ones, newest pick first, then the rest by `bestScore`. */
 export type CommunitySort = "best" | "saved" | "new";
 export const COMMUNITY_SORTS: readonly CommunitySort[] = ["best", "saved", "new"];
