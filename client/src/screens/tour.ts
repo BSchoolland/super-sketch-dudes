@@ -137,7 +137,7 @@ export function tourTick(dt: number, screen: Screen): void {
 
 /** The screen changed from `was` to `now`: a battle that just ended moves the tour on. */
 export function tourSaw(was: Screen, now: Screen): void {
-  if (!(was instanceof VersusScreen) || was.training || now instanceof VersusScreen) return;
+  if (!(was instanceof VersusScreen) || was.practice || now instanceof VersusScreen) return;
   if (!current()) { offerPad(); return; }
   if (tour!.step === "battle") set({ step: "community", card: "afterBattle" });
   else if (tour!.step === "battleSaved") set({ step: "waiting", card: "almost" });

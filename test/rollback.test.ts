@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { B, cloneInput, type InputFrame } from "../shared/input";
+import { B, cloneInput, packInput, unpackInput, type InputFrame } from "../shared/input";
+import type { ServerMessage } from "../shared/protocol";
 import { hashState, type MatchConfig } from "../shared/sim";
 import { RollbackSession } from "../client/src/net/rollback";
 import { NetLink, type RelayInputs } from "../client/src/net/link";
@@ -7,19 +8,17 @@ import type { PeerMesh } from "../client/src/net/mesh";
 import type { HashCallback, InputsCallback, RelayMessage, Unsubscribe } from "../client/src/net/transport";
 import { loadAllHouse, loadTaunter } from "./house";
 import { loadMapDir } from "../shared/gen/map-files";
-import { liveRuns } from "../server/lobby";
+import { MatchRelay } from "../server/relay";
 
 /**
- * A room on a simulated network, one tick per sim frame. The relay works like the real one: each player's stream
- * reaches it in order (uplink), it trims frames it decided away, decides silent players away (fills), acknowledges
- * each player's own frames, and every receiver gets one ordered stream from it (downlink). Each pair also has a
- * peer-to-peer link: unordered, each packet `linkLatency` ticks plus jitter, a share of them lost. Every endpoint
+ * A room on a simulated network, one tick per sim frame, around the real relay (server/relay.ts): each player's
+ * stream reaches it in order (uplink), and every receiver gets one ordered stream from it (downlink). Each pair also
+ * has a peer-to-peer link: unordered, each packet `linkLatency` ticks plus jitter, a share of them lost. Every endpoint
  * runs the real NetLink. Member ids are slot + 1.
  */
 interface Delivery { at: number; seq: number; run: () => void; hold?: () => boolean }
 /** The network's clock in ms: NetLink's stale-ack timer and the session's step timing read performance.now. */
 let now = 0;
-const FILL_BEHIND = 18;
 
 class Room {
   clock = 0;
@@ -32,7 +31,6 @@ class Room {
   mute = new Set<number>();
   /** Endpoints whose relay connection alone is stalled (their links still work). */
   relayMute = new Set<number>();
-  fills = true;
   private queue: Delivery[] = [];
   private seq = 0;
   private seed: number;
@@ -40,17 +38,11 @@ class Room {
   private downLast = new Map<number, number>();
   readonly relays: FakeRelay[] = [];
   readonly meshes: FakeMesh[] = [];
-  /** The relay's per-slot bookkeeping: newest frame passed on, frames decided away through, what each was told is final. */
-  forwarded: number[] = [];
-  filled: number[] = [];
-  fillRanges: [number, number][][] = [];
-  /** Per slot, what each player said it holds of every slot. */
-  acks: number[][] = [];
-  finalSent: number[] = [];
-  gone = new Set<number>();
+  readonly relay: MatchRelay;
 
-  constructor(seed: number, public relayLatency: [number, number], public linkLatency: [number, number]) {
+  constructor(seed: number, players: number, public relayLatency: [number, number], public linkLatency: [number, number]) {
     this.seed = seed >>> 0;
+    this.relay = new MatchRelay(players, (slot, message) => this.downTo(slot, () => this.relays[slot].receive(message)));
   }
 
   random(): number {
@@ -93,49 +85,6 @@ class Room {
     return this.down.has(`${Math.min(a, b)}-${Math.max(a, b)}`);
   }
 
-  /** The relay, as it handles a player's inputs (see server/lobby.ts). */
-  relayInputs(slot: number, frame: number, inputs: InputFrame[], ahead: number[], acks?: number[]): void {
-    if (acks) acks.forEach((a, s) => { this.acks[slot][s] = Math.max(this.acks[slot][s] ?? 0, a); });
-    const runs = liveRuns(frame, inputs, this.fillRanges[slot]) as { frame: number; inputs: InputFrame[] }[];
-    if (runs.length) this.forwarded[slot] = Math.max(this.forwarded[slot], runs[runs.length - 1].frame);
-    for (const run of runs) {
-      for (const r of this.relays) {
-        if (r.slot === slot) continue;
-        this.downTo(r.slot, () => { for (const l of r.inputListeners) l(slot, run.frame, run.inputs.map(cloneInput), [...ahead], acks ? [...acks] : undefined); });
-      }
-    }
-    if (this.forwarded[slot] - this.finalSent[slot] >= 6) {
-      const final = this.finalSent[slot] = this.forwarded[slot];
-      this.downTo(slot, () => { for (const l of this.relays[slot].lobbyListeners) l({ t: "final", frame: final }); });
-    }
-    this.checkFills();
-  }
-
-  checkFills(): void {
-    if (!this.fills) return;
-    const live = this.relays.filter((r) => !this.gone.has(r.slot)).map((r) => r.slot);
-    if (live.length < 2) return;
-    const vouched = (s: number) => {
-      const others = live.filter((o) => o !== s).map((o) => this.acks[o][s] ?? 0);
-      return Math.max(this.forwarded[s], this.filled[s], others.length ? Math.min(...others) : 0);
-    };
-    for (const slot of live) {
-      const others = live.filter((o) => o !== slot).map(vouched).sort((a, b) => b - a);
-      const through = others[Math.min(1, others.length - 1)] - FILL_BEHIND;
-      const from = vouched(slot) + 1;
-      if (through < from) continue;
-      this.filled[slot] = through;
-      const last = this.fillRanges[slot][this.fillRanges[slot].length - 1];
-      if (last && last[1] === from - 1) last[1] = through;
-      else this.fillRanges[slot].push([from, through]);
-      for (const r of this.relays) this.downTo(r.slot, () => { for (const l of r.lobbyListeners) l({ t: "fill", slot, from, through }); });
-    }
-  }
-
-  frontier(slot: number): number {
-    return Math.max(this.forwarded[slot], this.filled[slot]);
-  }
-
   tick(): void {
     this.clock++;
     now = this.clock * (1000 / 60);
@@ -154,7 +103,6 @@ class Room {
     const mesh = new FakeMesh(this, slot);
     this.relays[slot] = relay;
     this.meshes[slot] = mesh;
-    this.forwarded[slot] ??= 0; this.filled[slot] ??= 0; this.finalSent[slot] ??= 0; this.fillRanges[slot] ??= []; this.acks[slot] ??= [];
     const roster = Array.from({ length: members }, (_, s) => ({ id: s + 1, name: `P${s + 1}`, slot: s }));
     return { link: new NetLink(relay as unknown as RelayInputs, mesh as unknown as PeerMesh, roster, slot), relay, mesh };
   }
@@ -166,18 +114,21 @@ class FakeRelay {
   lobbyListeners = new Set<(m: RelayMessage) => void>();
   constructor(private room: Room, readonly slot: number) {}
   send(frame: number, inputs: InputFrame[], ahead: number[], acks?: number[]): void {
-    const copy = inputs.map(cloneInput), a = [...ahead], k = acks ? [...acks] : undefined;
-    this.room.up(this.slot, () => this.room.relayInputs(this.slot, frame, copy, a, k));
+    const message = { t: "inputs" as const, frame, inputs: inputs.map(packInput), ahead: [...ahead], ...(acks ? { acks: [...acks] } : {}) };
+    this.room.up(this.slot, () => this.room.relay.inputs(this.slot, message));
   }
   onInputs(cb: InputsCallback): Unsubscribe { this.inputListeners.add(cb); return () => this.inputListeners.delete(cb); }
   onLobby(cb: (m: RelayMessage) => void): Unsubscribe { this.lobbyListeners.add(cb); return () => this.lobbyListeners.delete(cb); }
   sendHash(frame: number, hash: number): void {
-    this.room.up(this.slot, () => {
-      for (const r of this.room.relays) if (r.slot !== this.slot) this.room.downTo(r.slot, () => { for (const l of r.hashListeners) l(this.slot, frame, hash); });
-    });
+    this.room.up(this.slot, () => this.room.relay.hash(this.slot, frame, hash));
   }
   onHash(cb: HashCallback): Unsubscribe { this.hashListeners.add(cb); return () => this.hashListeners.delete(cb); }
   rtt(): number { return 50; }
+  receive(m: ServerMessage): void {
+    if (m.t === "inputs") for (const l of this.inputListeners) l(m.slot, m.frame, m.inputs.map(unpackInput), m.ahead, m.acks);
+    else if (m.t === "hash") for (const l of this.hashListeners) l(m.slot, m.frame, m.hash);
+    else for (const l of this.lobbyListeners) l(m as RelayMessage);
+  }
 }
 
 class FakeMesh {
@@ -219,13 +170,16 @@ function makeConfig(players = 2, withCpus = false): MatchConfig {
 interface Peer { session: RollbackSession; link: NetLink; relay: FakeRelay; mesh: FakeMesh }
 
 function room(config: MatchConfig, seed: number, opts: { relay?: [number, number]; link?: [number, number]; loss?: number } = {}): { net: Room; peers: Peer[] } {
-  const net = new Room(seed, opts.relay ?? [3, 7], opts.link ?? [2, 6]);
-  net.linkLoss = opts.loss ?? 0;
   const humans = config.players.map((p, slot) => (p.cpu ? -1 : slot)).filter((s) => s >= 0);
+  const net = new Room(seed, humans.length, opts.relay ?? [3, 7], opts.link ?? [2, 6]);
+  net.linkLoss = opts.loss ?? 0;
   const peers = humans.map((slot) => {
     const { link, relay, mesh } = net.endpoint(slot, config.players.length);
-    return { session: new RollbackSession({ config, localSlot: slot, transport: link }), link, relay, mesh };
+    const session = new RollbackSession({ config, localSlot: slot, transport: link });
+    relay.onLobby((m) => { if (m.t === "left") session.drop(m.slot, m.frame); });
+    return { session, link, relay, mesh };
   });
+  for (const slot of humans) net.relay.loaded(slot, true);
   return { net, peers };
 }
 
@@ -301,8 +255,8 @@ describe("rollback session over links and the relay", () => {
     const { net, peers } = room(config, 0x7a0e7, { relay: [8, 20], link: [1, 9], loss: 0.25 });
     playTo(net, peers, 1800, 1800 * 4, taunting);
     sameAt(peers, 1800);
-    const taunts = peers[0].session.takeEvents().filter((e) => e.t === "move" && e.move === "taunt");
-    expect(new Set(taunts.map((e) => e.t === "move" && e.slot))).toEqual(new Set([0, 1]));
+    // each from their own session: what another player's rollback changed isn't in this one's events
+    for (const slot of [0, 1]) expect(peers[slot].session.takeEvents().some((e) => e.t === "move" && e.move === "taunt" && e.slot === slot), `slot ${slot} taunted`).toBe(true);
   });
 
   it("stays identical with a third of link packets lost and reordered, four players", () => {
@@ -377,10 +331,7 @@ describe("rollback session over links and the relay", () => {
     const [a, b, leaver] = peers;
     play(net, peers, 1, (p) => p === leaver);
     net.drain();
-    const frame = net.frontier(2);
-    net.gone.add(2);
-    a.session.drop(2, frame);
-    b.session.drop(2, frame);
+    net.relay.leave(2, 3);
     playTo(net, [a, b], 900);
     sameAt([a, b], 900);
     expect(leaver.session.state.frame).toBeLessThan(900);
@@ -441,7 +392,7 @@ describe("rollback session over links and the relay", () => {
     const config = makeConfig();
     const { net, peers } = room(config, 0x5a4b);
     // the relay stops deciding anyone away once a swap is scheduled
-    net.fills = false;
+    net.relay.stopFills();
     net.down.add("0-1");
     play(net, peers, 300);
     const swapAt = 330;
@@ -463,6 +414,26 @@ describe("rollback session over links and the relay", () => {
     });
     // one client resumes 30 ticks before the other
     play(net, resumed, 30, (p) => p.session.localSlot === 0);
+    playTo(net, resumed, 900, 6000);
+    sameAt(resumed, 900);
+  });
+
+  it("doesn't wait, after a swap, on a player who had already left", () => {
+    const config = makeConfig(3);
+    const { net, peers } = room(config, 0x5a4c);
+    play(net, peers, 300);
+    net.drain();
+    net.relay.leave(2, 3);
+    const stay = peers.slice(0, 2);
+    play(net, stay, 60);
+    const swapAt = 400;
+    for (const p of stay) p.session.keepFrom = swapAt;
+    playTo(net, stay, swapAt + 40);
+    const handoffs = stay.map((p) => { p.session.synchronize(); const h = p.session.handoff(swapAt); p.session.close(); p.link.close(); return h; });
+    const resumed: Peer[] = stay.map((_, slot) => {
+      const { link, relay, mesh } = net.endpoint(slot, 3);
+      return { session: new RollbackSession({ config, localSlot: slot, transport: link, resume: handoffs[slot]! }), link, relay, mesh };
+    });
     playTo(net, resumed, 900, 6000);
     sameAt(resumed, 900);
   });

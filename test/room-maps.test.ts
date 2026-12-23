@@ -1,13 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import http from "node:http";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { RelayPeer, startRelay, type TestRelay } from "./relay-peer";
 import express from "express";
-import { WebSocketServer, WebSocket } from "ws";
-import { initEvents } from "../server/events";
-import { attachLobby } from "../server/lobby";
-import { initLibrary } from "../server/library";
 import { attachAuth, playerFromSession } from "../server/auth";
 import { attachMapJobs, isReadyMap } from "../server/map-jobs";
 import { loadBounties } from "../server/bounties";
@@ -17,7 +10,7 @@ import { rollStage } from "../shared/lobby";
 
 /** The room's map offer through the real lobby: every member's made maps, gone when they leave or delete one. */
 const TOKEN = "room-maps-token";
-let server: http.Server, base: string, port: number, dataDir: string;
+let relay: TestRelay;
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const strokes = { version: 1, size: [MAP_PAD.w, MAP_PAD.h], layers: { drawing: [], markup: [] }, texts: [] };
 const files = {
@@ -25,33 +18,18 @@ const files = {
   "stage.js": Buffer.from("export default function make(api) { return {}; }").toString("base64"),
   "draw.js": Buffer.from("export default function make(kit) { return { stage() {} }; }").toString("base64"),
 };
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until<T>(fn: () => T | undefined, what: string, ms = 3000): Promise<T> {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await wait(20); }
-  throw new Error(`timed out waiting for ${what}`);
-}
 const call = (method: string, p: string, body?: unknown, headers: Record<string, string> = {}) =>
-  fetch(`${base}/api${p}`, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  fetch(`http://127.0.0.1:${relay.port}/api${p}`, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 const worker = { "x-generator-token": TOKEN };
 
-class Peer {
-  ws: WebSocket; inbox: any[] = []; id = 0; session = ""; open: Promise<void>;
-  constructor(trace: string) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws?trace=${trace}`);
-    this.open = new Promise<void>((r) => this.ws.once("open", () => r()));
-    this.ws.on("message", (m) => { const j = JSON.parse(String(m)); if (j.t === "hello") this.id = j.id; this.inbox.push(j); });
-  }
-  async ready(name: string): Promise<void> {
+class Peer extends RelayPeer {
+  session = "";
+  constructor(trace: string) { super(relay.port, trace); }
+  async signIn(name: string): Promise<void> {
     this.session = (await (await call("POST", "/auth/dev", { name })).json()).session;
-    await this.open;
-    await this.expect("hello");
+    await this.ready();
   }
   get headers() { return { "x-session": this.session }; }
-  send(m: unknown): void { this.ws.send(JSON.stringify(m)); }
-  expect(t: string, pred: (m: any) => boolean = () => true): Promise<any> {
-    return until(() => { const i = this.inbox.findIndex((m) => m.t === t && pred(m)); return i >= 0 ? this.inbox.splice(i, 1)[0] : undefined; }, `${t} message`);
-  }
 }
 
 /** A map sent by `who` and made: its id. */
@@ -66,28 +44,25 @@ async function made(who: Peer, name: string): Promise<string> {
 const ids = (room: any) => room.maps.map((m: any) => m.id);
 
 beforeAll(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-room-maps-"));
-  initEvents(dataDir);
-  initLibrary(dataDir);
-  attachModeration(dataDir);
-  const app = express(), api = express.Router();
-  api.use(express.json({ limit: "8mb" }));
-  attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  loadBounties(dataDir, { devLogin: true });
-  attachMapJobs(api, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
-  app.use("/api", api);
-  server = http.createServer(app);
-  attachLobby(new WebSocketServer({ server, path: "/ws" }), playerFromSession);
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
-  port = (server.address() as { port: number }).port;
-  base = `http://127.0.0.1:${port}`;
+  relay = await startRelay({
+    mount: (app, dataDir) => {
+      attachModeration(dataDir);
+      const api = express.Router();
+      api.use(express.json({ limit: "8mb" }));
+      attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
+      loadBounties(dataDir, { devLogin: true });
+      attachMapJobs(api, { token: TOKEN, dataDir, genBase: "/map-gen", resting: () => false });
+      app.use("/api", api);
+    },
+    playerOf: playerFromSession,
+  });
 });
-afterAll(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+afterAll(() => relay.stop());
 
 describe("a room's maps", () => {
   it("offers every member's maps once they say who they are, drops a leaver's and a deleted one, and only starts on one on offer", async () => {
     const ann = new Peer("s-rm-ann"), bob = new Peer("s-rm-bob");
-    await Promise.all([ann.ready("Rooms Ann"), bob.ready("Rooms Bob")]);
+    await Promise.all([ann.signIn("Rooms Ann"), bob.signIn("Rooms Bob")]);
     const [a1, a2] = [await made(ann, "ANN ONE"), await made(ann, "ANN TWO")];
     const b1 = await made(bob, "BOB ONE");
 

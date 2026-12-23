@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { autoInputDelay, liveRuns } from "../server/lobby";
+import { autoInputDelay } from "../server/lobby";
+import { liveRuns } from "../server/relay";
 
 describe("auto input delay", () => {
   it("keeps the minimum on a normal ping", () => {
@@ -28,8 +29,9 @@ describe("auto input delay", () => {
 describe("relay fill ranges", () => {
   it("passes on only the frames outside them, as contiguous runs", () => {
     // frames 11..20, with 13-14 and 18 decided away
-    const runs = liveRuns(20, [11, 12, 13, 14, 15, 16, 17, 18, 19, 20], [[13, 14], [18, 18]]);
-    expect(runs).toEqual([{ frame: 12, inputs: [11, 12] }, { frame: 17, inputs: [15, 16, 17] }, { frame: 20, inputs: [19, 20] }]);
-    expect(liveRuns(5, [3, 4, 5], [[1, 10]])).toEqual([]);
+    const inputs = (...frames: number[]) => frames.map((f) => [f, 0, 0, 0, 0]);
+    const runs = liveRuns(20, inputs(11, 12, 13, 14, 15, 16, 17, 18, 19, 20), [[13, 14], [18, 18]]);
+    expect(runs).toEqual([{ frame: 12, inputs: inputs(11, 12) }, { frame: 17, inputs: inputs(15, 16, 17) }, { frame: 20, inputs: inputs(19, 20) }]);
+    expect(liveRuns(5, inputs(3, 4, 5), [[1, 10]])).toEqual([]);
   });
 });

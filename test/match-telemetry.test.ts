@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-vi.hoisted(() => { (globalThis as Record<string, unknown>).__BUILD__ = "test"; });
 vi.mock("../client/src/telemetry/events", async () => {
   const { WideEvent } = await import("../shared/wide");
   return {

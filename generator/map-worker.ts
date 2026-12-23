@@ -3,34 +3,20 @@
 // site hands out map jobs only while the character generator isn't resting, and each spends its weekly budget.
 import fs from "node:fs";
 import path from "node:path";
-import { endUnmade, type ClaimPause } from "./claim-pause";
+import { endUnmade } from "./claim-pause";
+import { claimLoop, type WorkerIO } from "./claims";
 import { runMap, type MapJobSpec } from "./map";
-import { draining, drainCounts } from "./drain";
 import { moderateMap, ModerationUnavailable } from "./moderate";
-import { alertFlagged, tellBen, type Submission } from "./mod-alerts";
-
-/** `pause`: the character loop's, shared: an agent account out of usage stops both. */
-export interface MapWorkerIO {
-  api(p: string, init?: RequestInit, patient?: boolean): Promise<Response>;
-  post(p: string, body: unknown): Promise<Response>;
-  log(tag: string, line: string): void;
-  runs: string;
-  pause: ClaimPause;
-}
+import { alertFlagged, alertOutOfUsage, sendAlert, tellBen, type JudgeOutcome, type Submission } from "./mod-alerts";
 
 /** Maps at once: each is a 10-15 minute Opus session out of the characters' subscription, so maps never crowd them out. */
 const MAP_CONCURRENCY = Number(process.env.MAP_GENERATOR_CONCURRENCY ?? 2);
-const POLL_MS = 5000;
 /** After the judges couldn't run, maps wait this long before the next claim: none is made unjudged. */
 const JUDGES_BACKOFF_MS = 5 * 60_000;
 let judgesDownUntil = 0, judgesDown = false;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const active = new Set<string>();
 
-async function handle(io: MapWorkerIO, job: MapJobSpec): Promise<void> {
+async function handle(io: WorkerIO, job: MapJobSpec): Promise<void> {
   const tag = job.mapId;
-  if (active.has(job.id)) { io.log(tag, `claimed ${job.id} again while still on it: carrying on with the one in progress`); return; }
-  active.add(job.id);
   const dir = path.join(io.runs, "maps", job.id);
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
@@ -57,15 +43,14 @@ async function handle(io: MapWorkerIO, job: MapJobSpec): Promise<void> {
         judgesDownUntil = Date.now() + JUDGES_BACKOFF_MS;
         if (!judgesDown) {
           judgesDown = true;
-          await tellBen(`⚠️ the judges couldn't check a map, so maps are waiting (retrying every ${JUDGES_BACKOFF_MS / 60_000} min): \`${e.message.slice(0, 300)}\``)
-            .catch((err) => io.log(tag, `ALERT FAILED (unavailable): ${err instanceof Error ? err.message : String(err)}`));
+          await sendAlert(io, tag, "unavailable", tellBen(`⚠️ the judges couldn't check a map, so maps are waiting (retrying every ${JUDGES_BACKOFF_MS / 60_000} min): \`${e.message.slice(0, 300)}\``));
         }
         return;
       }
       judgesDown = false;
-      const d = (await (await io.post(`/map-jobs/${job.id}/moderation`, j)).json()) as { blocked: boolean; held: boolean; before: number; after: number };
+      const d = (await (await io.post(`/map-jobs/${job.id}/moderation`, j)).json()) as JudgeOutcome;
       io.log(tag, `moderation: harsh ${j.harsh.verdict}, lenient ${j.lenient.verdict}, reputation ${d.before} -> ${d.after}${d.blocked ? ": BLOCKED" : d.held ? ": held out of other players' rooms" : ""}`);
-      if (j.harsh.verdict !== "pass" || j.lenient.verdict !== "pass") await alertFlagged(submission, j, d).catch((e) => io.log(tag, `ALERT FAILED (flagged): ${e instanceof Error ? e.message : String(e)}`));
+      if (j.harsh.verdict !== "pass" || j.lenient.verdict !== "pass") await sendAlert(io, tag, "flagged", alertFlagged(submission, j, d));
       if (d.blocked) return;
     }
     const payload = await runMap(job, { drawing: files["drawing.png"], markup: files["markup.png"], strokes: files["strokes.json"] }, dir, {
@@ -77,30 +62,12 @@ async function handle(io: MapWorkerIO, job: MapJobSpec): Promise<void> {
   } catch (e) {
     fs.writeFileSync(path.join(dir, "error.txt"), e instanceof Error ? e.stack ?? e.message : String(e));
     const paused = await endUnmade(io, { id: job.id, fighterId: tag }, e, io.pause, Math.round((Date.now() - t0) / 1000), Date.now(), "map-jobs");
-    if (paused) await tellBen(`⏸️ the generator agent is out of usage (${paused.until ? "it resets" : "no reset time given, trying again"} <t:${Math.floor(io.pause.until / 1000)}:R>): maps wait in line until then`)
-      .catch((err) => io.log(tag, `ALERT FAILED (out of usage): ${err instanceof Error ? err.message : String(err)}`));
-  } finally {
-    active.delete(job.id);
+    if (paused) await sendAlert(io, tag, "out of usage", alertOutOfUsage("maps", paused.until, io.pause.until));
   }
 }
 
-/** The map loop: never behind the character loop, never in its slots. */
-export async function pollMaps(io: MapWorkerIO): Promise<void> {
-  let running = 0;
-  drainCounts(() => running);
-  for (;;) {
-    if (draining || running >= MAP_CONCURRENCY || !io.pause.open(Date.now()) || Date.now() < judgesDownUntil) { await sleep(500); continue; }
-    let job: MapJobSpec | null = null;
-    try {
-      const res = await io.api("/map-jobs/next", undefined, false);
-      if (res.status === 200) job = await res.json();
-      else if (res.status !== 204) io.log("maps", `poll: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-    } catch (e) {
-      io.log("maps", `poll failed: ${(e as Error).message}`);
-    }
-    if (!job) { await sleep(POLL_MS); continue; }
-    running++;
-    const claim = job;
-    void handle(io, claim).finally(() => running--);
-  }
-}
+export const pollMaps = (io: WorkerIO): Promise<never> => claimLoop<MapJobSpec>(io, {
+  name: "maps", next: "/map-jobs/next", slots: MAP_CONCURRENCY, pollMs: 5000,
+  held: () => !io.pause.open(Date.now()) || Date.now() < judgesDownUntil,
+  run: (job) => handle(io, job),
+});

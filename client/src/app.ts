@@ -16,29 +16,29 @@ import { SignInScreen } from "./screens/signin";
 import { WaitScreen } from "./screens/loading";
 import { menus, signInScreen } from "./screens/flow";
 import { loadSettings, settings, takeHandoff, type Screen } from "./screens/ui";
-import { music, setMusicVolume, setVolume } from "./audio/audio";
+import { music } from "./audio/audio";
 import { watchAudio } from "./audio/health";
-import { setMemeSounds } from "./audio/fighter-sounds";
 import { classTime, watchClassTime } from "./classtime";
 import { ClassScreen, FeedbackScreen, SketchScreen } from "./screens/classtime";
 import { FeedbackDetailScreen, FeedbackListScreen } from "./screens/feedbacklist";
 import { everywhere, noteActivity, noteCrazyGames, noteScreen, noteView, sessionTrace, startTelemetry } from "./telemetry/events";
 import { loadGeneratedFighter } from "./gen";
 import { activitySignIn, devSignIn, finishSignIn, guestSignIn, keepAccountApart, loadAccount, markPlayed, onAccountSettings, signedIn, unfinishedSignIn } from "./account";
-import { takeAccountSettings } from "./settings-sync";
+import { applySoundSettings, takeAccountSettings } from "./settings-sync";
 import { activityLaunch, discordCode, startActivity } from "./activity";
 import { crazyGames, crazyGamesLaunch, crazyGamesLoggedIn, crazyGamesPlayer, followPlay, onCrazyGamesInvite, onCrazyGamesLogin, showRoom, startCrazyGames, takeFirstRoom } from "./crazygames";
 import { CreateScreen } from "./screens/create";
 import { GeneratingScreen } from "./screens/generating";
 import { polishDraw, polishTick } from "./screens/polishing";
-import { forgetLibrary, refreshLibrary } from "./fighters";
-import { forgetMadeMaps } from "./mapgen/api";
+import { refreshLibrary } from "./fighters";
+import { forgetPlayer } from "./forget";
 import { loadFighters, quickMatch } from "./quick";
 import { site, setSiteBase } from "./base";
 import { swap, type Handoff } from "./handoff";
 import { TitleScreen } from "./screens/title";
 import { closeAbout } from "./about";
 import { sharedIdOf, sharing } from "./share";
+import { startPage } from "./page";
 import { startBars } from "./bars";
 import { onStage, stageSize, turned } from "./turn";
 import { tourButtons, tourCardUp, tourDraw, tourSaw, tourTick, tourUpdate } from "./screens/tour";
@@ -73,6 +73,7 @@ function wonHere(v: VersusScreen): boolean {
  * bundle the room is on and remounts the next one, mid-match, when the room switches.
  */
 export async function mount(opts: MountOptions): Promise<AppController> {
+  startPage();
   setSiteBase(opts.base);
   swap.hash = opts.hash ?? "";
   const shellSwap = opts.swap;
@@ -89,9 +90,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
   loadSettings();
   onAccountSettings(takeAccountSettings);
   loadPickableMaps();
-  setVolume(settings.volume);
-  setMusicVolume(settings.music);
-  setMemeSounds(settings.memeSounds);
+  applySoundSettings();
 
   const ctx = canvas.getContext("2d", { alpha: false })!;
   const stopCanvasLoss = watchCanvasLoss(canvas);
@@ -230,8 +229,7 @@ export async function mount(opts: MountOptions): Promise<AppController> {
     const shown = next ?? screen;
     if (!signedIn() && !(shown instanceof SignInScreen || shown instanceof WaitScreen || shown instanceof VersusScreen || shown instanceof SheetScreen || shown instanceof ClassScreen || shown instanceof FeedbackScreen || shown instanceof SketchScreen)) {
       shown.abandon?.();
-      forgetLibrary();
-      forgetMadeMaps();
+      forgetPlayer();
       next = launch ? signInScreen(nav) : nav.guest();
     }
     if (next) { tourSaw(screen, next); screen = next; screen.enter?.(); noteScreen(screen.constructor.name); }

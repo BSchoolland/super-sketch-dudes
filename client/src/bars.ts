@@ -13,8 +13,6 @@ import { turnUpright, turned } from "./turn";
  * viewport has grown, and after that nothing but the about sections may scroll the page, or the bars come back. From
  * the home screen (the manifest, apple-mobile-web-app-capable) there are no bars at all.
  */
-const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
-const root = document.documentElement;
 /** How long the card waits before offering a way past it, for a browser whose bars a swipe doesn't move. */
 const PATIENCE_MS = 6000;
 /** Bars back this soon after tucking count as a bounce; some browsers (the Google app) won't keep them down, and the card retires after two. */
@@ -36,7 +34,7 @@ export function startBars(canvas: HTMLCanvasElement): void {
   // embedded (a game portal's iframe), the page around the game owns the screen
   if (window.top !== window.self) return;
   if (!matchMedia("(pointer: coarse)").matches) return;
-  root.classList.add("handheld");
+  document.documentElement.classList.add("handheld");
   turnUpright();
   mobileNote();
   // only here: a desktop browser offered to install the site would be a change on the desktop
@@ -45,14 +43,14 @@ export function startBars(canvas: HTMLCanvasElement): void {
   manifest.href = `${site.base}manifest.webmanifest`;
   document.head.append(manifest);
   if (standalone()) { note("standalone"); return; }
-  if (IPHONE) swipeGate();
+  if (/iPhone|iPod/.test(navigator.userAgent)) swipeGate();
   else fullscreenOnTap(canvas);
 }
 
 type Prefixed = HTMLElement & { webkitRequestFullscreen?: () => void };
 
 function fullscreenOnTap(canvas: HTMLCanvasElement): void {
-  const el = root as Prefixed;
+  const el = document.documentElement as Prefixed;
   const request = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => { el.webkitRequestFullscreen!(); return Promise.resolve(); } : null;
   if (!request) { note("no fullscreen api"); return; }
   note("fullscreen");
@@ -99,7 +97,7 @@ function gateCard(): { gate: HTMLElement; way: HTMLElement; through: HTMLButtonE
 
 function swipeGate(): void {
   note("swipe");
-  root.classList.add("swipe");
+  document.documentElement.classList.add("swipe");
   const { gate, way, through } = gateCard();
   let shownAt = 0, tuckedAt = -Infinity, bounces = 0, gaveUp = false;
   /** The viewport's height with the bars out, at this width: a browser whose bars collapse to a strip never reaches the screen's. */

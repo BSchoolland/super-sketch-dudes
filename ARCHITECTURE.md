@@ -25,14 +25,16 @@ sketch-battle/
     rules.ts         stocks, time, KO, sudden death
   client/
     index.html, vite.config.ts (base "/")
-    src/main.ts      boot, screen router
+    src/main.ts      boot, screen router; page.ts starts what listens on the page, so every other module loads without one
     src/render/      canvas renderer: camera, rigs, effects, particles, stages, hud
     src/input/       keyboard + gamepad -> input records per slot; device assignment
     src/screens/     title, character select, stage select, versus, online lobby, training, settings, maps + the map pad
     src/net/         rollback session (predict / snapshot / resimulate), peer-to-peer links + the relay connection
     src/audio/       sound effects (pre-rendered, bank.mp3) + music
+    src/practice.ts  practice over a local match: the dummy, the helper keys, the frame-data overlay
     src/telemetry/   wide events: the page session, each online match's view, sent to /api/events
-  server/index.ts    static files, /api/health, /api/events, lobby + input relay over /ws
+  server/index.ts    static files, /api/health, /api/events, /ws
+  server/lobby.ts, relay.ts  sockets and rooms; one running match's input relay (Online, below)
   server/map-jobs.ts  /api/maps: drawings in (each spends a map generation), generated stages out, and each room's map offer
   server/events.ts   wide event store writer, request/process events; eventlog.ts reads it back
   scripts/           headless: ladder (CPU vs CPU matchups), frames (dump move data),
@@ -494,22 +496,28 @@ latency, so half their difference is the real clock lead: equal clocks over any 
 that is genuinely ahead gives up ticks, in proportion (gain 1/12, dead zone 1.5 frames, at most every other tick).
 The slower client never skips.
 
-Server: `/ws` upgrade. Messages: `hello`, `queue` (quick match), `room create/join <code>`, `pick` (a member's
-token onto a fighter, or `fighter: ""` back in hand: having a fighter is being ready; the host's `bots` carry the
-bots' picks the same way), `fight` (anyone's FIGHT!: once every slot, bots included, has a fighter and nobody is on the
-stage screen yet, the relay asks the host, who answers with `picking`; anything else is dropped, so two presses at
-once or a token lifted on the way do nothing; the rule is `shared/lobby.ts`), `picking` (the host on the stage
-screen), `start` (host sets rules; the server picks the seed and slot order), `loaded` (a client's match screen is up) and `go` (everyone's is:
-the countdowns start together), `inputs` (frame, run of inputs, `ahead`, `acks`), `fill` and `final` (the relay's
-decisions, and how far it has each player's own inputs), `hash`, `rtc` (signaling, between members of one room),
-`ice` (STUN/TURN servers, with TURN credentials minted per connection: server/ice.ts), `peers` (each client's link
-round trips, which auto input delay uses for linked pairs), `leave`. The server never simulates; it relays, keeps
-the lobby and makes the away call. A mid-match leave carries the relay's last frame for the leaver; a leaver is out
-of stocks (the sim ignores an eliminated fighter's input) or the match is over (hashes stop at the end), so clients
-needn't agree on it exactly. Rooms die when empty. Quick match pairs the two oldest queued clients. The host's `end`
-reopens the room and takes everyone back to it; a guest quitting mid-match closes their connection, so the others
-see them leave rather than wait on them. The relay drops a player it has not heard inputs from for 20 s after the
-go, or who hasn't loaded 20 s after the start.
+Server: `/ws` upgrade. Every message either way is in `shared/protocol.ts`, which both ends compile against.
+`server/lobby.ts` has the sockets, rooms and members; `server/relay.ts` (`MatchRelay`) is one running match without
+sockets, so the rollback tests play over the real one. The rules worth knowing:
+
+- Rooms: `quick` joins the fullest open public room, or opens one. Having a fighter is being ready. `fight` is anyone's
+  FIGHT!: once every slot, bots included, has a fighter and nobody is on the stage screen yet, the relay asks the
+  host, who answers with `picking`; anything else is dropped, so two presses at once or a token lifted on the way do
+  nothing (the rule is `shared/lobby.ts`). Rooms die when empty.
+- A match: `start` (the host sets the rules, the server picks the seed and slot order), `loaded` (a client's match
+  screen is up), then `go` once everyone's is, so the countdowns start together. A client says `loaded` again on a new
+  connection until the go. The relay drops a player who hasn't loaded 20 s after the start, or whose inputs it hasn't
+  heard for 20 s after the go.
+- The relay never simulates: it relays, and decides `fill` (who is away) and `final` (how far it has each player's own
+  inputs). `peers` carries each client's link round trips, which auto input delay uses for linked pairs; `ice` the
+  STUN/TURN servers, with TURN credentials minted per connection (server/ice.ts).
+- A mid-match leave carries the relay's last frame for the leaver; a leaver is out of stocks (the sim ignores an
+  eliminated fighter's input) or the match is over (hashes stop at the end), so clients needn't agree on it exactly.
+  Someone whose link was replaced hears the go and every leave again. The host's `end` reopens the room and takes
+  everyone back to it; a guest quitting mid-match closes their connection, so the others see them leave rather than
+  wait on them.
+- A client counts a finished match (bounties, its result) once every input up to the end is final
+  (`MatchDriver.result`), not on a prediction.
 
 Deploys don't end anything (`server/handoff.ts`). On SIGINT/SIGTERM the relay writes every client, room and running
 match (with the inputs it forwarded) to `server-data/handoff.json`; the next process loads it and treats every

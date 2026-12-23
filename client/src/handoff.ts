@@ -1,7 +1,8 @@
 import type { DeviceId } from "./input/devices";
 import type { MatchConfig } from "../../shared/sim";
 import type { SessionHandoff } from "./net/rollback";
-import type { RelayMessage, RoomMember, WebSocketTransport } from "./net/transport";
+import type { RelayMessage, WebSocketTransport } from "./net/transport";
+import type { RoomMember } from "../../shared/protocol";
 import type { PeerMesh } from "./net/mesh";
 
 /**

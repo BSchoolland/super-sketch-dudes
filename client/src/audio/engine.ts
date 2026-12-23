@@ -69,7 +69,10 @@ export function unlockAudio(): void {
   live();
   if (ctx!.state === "suspended") ctx!.resume().catch((err) => console.error("audio resume failed", err));
 }
-for (const ev of ["keydown", "pointerdown", "touchstart"]) window.addEventListener(ev, unlockAudio, { passive: true });
+/** The first press starts the audio, and a later one restarts it if the browser suspended it (page.ts). */
+export function unlockOnPress(): void {
+  for (const ev of ["keydown", "pointerdown", "touchstart"]) window.addEventListener(ev, unlockAudio, { passive: true });
+}
 
 export function running(): (Mix & { c: AudioContext }) | null { return ctx?.state === "running" ? mix : null; }
 

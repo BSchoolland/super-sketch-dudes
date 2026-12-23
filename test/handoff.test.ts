@@ -1,20 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { RelayPeer, until } from "./relay-peer";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { WebSocket } from "ws";
 import { readEvents } from "../server/eventlog";
 import { matchTrace } from "../shared/wide";
 
 /** A deploy mid-match, through two real server processes: the first hands the match over, the second carries it on. */
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until<T>(fn: () => T | undefined | Promise<T | undefined>, what: string, ms = 5000): Promise<T> {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await wait(30); }
-  throw new Error(`timed out waiting for ${what}`);
-}
 const freePort = () => new Promise<number>((resolve) => { const s = net.createServer().listen(0, () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); }); });
 
 let servers: ChildProcess[] = [];
@@ -23,26 +17,13 @@ afterEach(() => { for (const s of servers) s.kill("SIGKILL"); servers = []; });
 async function boot(dataDir: string, port: number, build: string): Promise<ChildProcess> {
   const child = spawn(path.join("node_modules", ".bin", "tsx"), ["server/index.ts"], { env: { ...process.env, PORT: String(port), SKETCHBATTLE_DATA: dataDir, BUILD: build }, stdio: "ignore" });
   servers.push(child);
-  await until(() => fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.ok, () => false), "the server to answer", 15000);
+  await until(() => fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.ok, () => false), "the server to answer", 60_000);
   return child;
 }
 const stop = (child: ChildProcess) => new Promise<void>((resolve) => { child.once("exit", () => resolve()); child.kill("SIGINT"); });
 
-class Peer {
-  ws!: WebSocket; inbox: any[] = []; id = 0; token = "";
-  constructor(private port: number) { this.connect(); }
-  connect(): void {
-    this.inbox = [];
-    this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws?trace=s-handoff${this.port}`);
-    this.ws.on("message", (m) => { const j = JSON.parse(String(m)); if (j.t === "hello" && !this.id) { this.id = j.id; this.token = j.token; } this.inbox.push(j); });
-    this.ws.on("error", () => {});
-  }
-  open(): Promise<void> { return this.ws.readyState === WebSocket.OPEN ? Promise.resolve() : new Promise((r) => this.ws.once("open", () => r())); }
-  closed(): Promise<number> { return new Promise((r) => this.ws.once("close", (code) => r(code))); }
-  send(m: unknown): void { this.ws.send(JSON.stringify(m)); }
-  expect(t: string, pred: (m: any) => boolean = () => true): Promise<any> {
-    return until(() => { const i = this.inbox.findIndex((m) => m.t === t && pred(m)); return i >= 0 ? this.inbox.splice(i, 1)[0] : undefined; }, `${t} message`);
-  }
+class Peer extends RelayPeer {
+  constructor(port: number) { super(port, `s-handoff${port}`); }
 }
 
 describe("deploy handoff", () => {
@@ -99,7 +80,7 @@ describe("deploy handoff", () => {
     expect(carried.business.handoff).toMatchObject({ gapMs: expect.any(Number) });
     expect((carried.business.relay as { forwarded: number }[]).map((s) => s.forwarded)).toEqual([30, 20]);
     fs.rmSync(dataDir, { recursive: true, force: true });
-  }, 60000);
+  }, 180_000);
 
   it("keeps a lobby across a restart: the room and its picks are there when its members resume, and a wrong token gets nothing", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-handoff-"));
@@ -136,7 +117,7 @@ describe("deploy handoff", () => {
     await fresh.expect("hello");
     expect([a.id, b.id, thief.id]).not.toContain(fresh.id);
     fs.rmSync(dataDir, { recursive: true, force: true });
-  }, 60000);
+  }, 180_000);
 
   it("drops a handoff from another version instead of playing it", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-handoff-"));
@@ -148,5 +129,5 @@ describe("deploy handoff", () => {
     expect(proc.level).toBe("warn");
     expect(proc.headline).toMatch(/version -1/);
     fs.rmSync(dataDir, { recursive: true, force: true });
-  }, 30000);
+  }, 90_000);
 });

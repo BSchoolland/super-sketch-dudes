@@ -1,5 +1,5 @@
 /** Browser entry for scripts/sound-reel.mjs: renders every sound offline through the real mix. */
-import { bankReady } from "../client/src/audio/bank";
+import { loadBank } from "../client/src/audio/bank";
 import { buildMix, voiceOn, type Voice } from "../client/src/audio/engine";
 import * as S from "../client/src/audio/sounds";
 
@@ -53,7 +53,7 @@ const cues: [string, number, (v: Voice) => void][] = [
 ];
 
 async function render(): Promise<{ name: string; l: number[]; r: number[] }[]> {
-  await bankReady;
+  await loadBank();
   const out = [];
   for (const [name, dur, fn] of cues) {
     const c = new OfflineAudioContext(2, Math.ceil(48000 * (dur + 0.6)), 48000);

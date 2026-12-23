@@ -12,28 +12,32 @@ let inputFrame = 0;
 const pressedAt = new Map<string, number>();
 const typedThisFrame: string[] = [];
 let anyPress = false;
-window.addEventListener("keydown", (e) => {
-  if (e.repeat) return;
-  // text fields own their keystrokes; the page does while the about sections are open
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || aboutOpen()) return;
-  stopTouch();
-  keys.add(e.code);
-  pressedThisFrame.add(e.code);
-  pressedAt.set(e.code, inputFrame);
-  if (/^[a-z0-9]$/i.test(e.key)) typedThisFrame.push(e.key.toUpperCase());
-  if (e.key === "Backspace") typedThisFrame.push("\b");
-  if (e.key === "Enter") typedThisFrame.push("\n");
-  anyPress = true;
-  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Slash"].includes(e.code)) e.preventDefault();
-});
-window.addEventListener("keyup", (e) => keys.delete(e.code));
 // mouse buttons are keys named Mouse<button>; menus and join prompts leave them alone (`menu: true`)
 const isMouse = (code: string) => code.startsWith("Mouse");
-window.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") return; stopTouch(); keys.add(`Mouse${e.button}`); pressedThisFrame.add(`Mouse${e.button}`); });
-window.addEventListener("pointerup", (e) => { if (e.pointerType === "mouse") keys.delete(`Mouse${e.button}`); });
-window.addEventListener("pointercancel", (e) => { if (e.pointerType === "mouse") keys.delete(`Mouse${e.button}`); });
-window.addEventListener("contextmenu", (e) => { if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault(); });
-window.addEventListener("blur", () => keys.clear());
+
+/** Listens to the keyboard and the mouse buttons (page.ts). */
+export function startKeys(): void {
+  window.addEventListener("keydown", (e) => {
+    if (e.repeat) return;
+    // text fields own their keystrokes; the page does while the about sections are open
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || aboutOpen()) return;
+    stopTouch();
+    keys.add(e.code);
+    pressedThisFrame.add(e.code);
+    pressedAt.set(e.code, inputFrame);
+    if (/^[a-z0-9]$/i.test(e.key)) typedThisFrame.push(e.key.toUpperCase());
+    if (e.key === "Backspace") typedThisFrame.push("\b");
+    if (e.key === "Enter") typedThisFrame.push("\n");
+    anyPress = true;
+    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Slash"].includes(e.code)) e.preventDefault();
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.code));
+  window.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") return; stopTouch(); keys.add(`Mouse${e.button}`); pressedThisFrame.add(`Mouse${e.button}`); });
+  window.addEventListener("pointerup", (e) => { if (e.pointerType === "mouse") keys.delete(`Mouse${e.button}`); });
+  window.addEventListener("pointercancel", (e) => { if (e.pointerType === "mouse") keys.delete(`Mouse${e.button}`); });
+  window.addEventListener("contextmenu", (e) => { if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault(); });
+  window.addEventListener("blur", () => keys.clear());
+}
 
 /** Each keyboard's last horizontal direction: where a smash with no direction held goes. */
 const lastX = new Map<DeviceId, 1 | -1>();

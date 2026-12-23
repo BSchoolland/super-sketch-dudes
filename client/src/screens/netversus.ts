@@ -13,7 +13,8 @@ import { reportMatch } from "../bounties";
 import { RollbackMatch } from "../net/match";
 import { RollbackSession, type SessionHandoff } from "../net/rollback";
 import { swap } from "../handoff";
-import type { RelayMessage, RoomMember, Unsubscribe, WebSocketTransport } from "../net/transport";
+import type { RelayMessage, Unsubscribe, WebSocketTransport } from "../net/transport";
+import type { RoomMember } from "../../../shared/protocol";
 import type { PeerMesh } from "../net/mesh";
 import { NetLink } from "../net/link";
 import { VersusScreen } from "./versus";
@@ -56,8 +57,9 @@ export function startConfig(value: unknown, seed: number): { match: MatchConfig;
 /**
  * Why a networked match hands control back: "done" (the players left the result screen, or the
  * mode's `finished` said so), "quit" (this player left through the pause menu before the match
- * ended), "left" (a player dropped mid-match), "failure" (desync), "closed".
+ * ended), "left" (a player dropped mid-match), "failure" (desync), "closed" (the relay connection is gone for good).
  */
+export type LeftMessage = Extract<RelayMessage, { t: "left" }>;
 export type NetExit = "done" | "quit" | "left" | "failure" | "closed";
 
 export interface NetVersusOptions {
@@ -75,6 +77,8 @@ export interface NetVersusOptions {
   onLobby?: (message: RelayMessage) => void;
   /** Polled every frame; true hands control back with "done" without waiting for a button. */
   finished?: () => boolean;
+  /** Who left while this client was still loading. */
+  left?: LeftMessage[];
   /** Continue a match another bundle was running. */
   resume?: SessionHandoff;
   /** Whether this client answers a `game` message with the swap frame (the room's host). */
@@ -93,7 +97,7 @@ export class NetVersusScreen extends VersusScreen {
   /** The relay's go: every member's match screen is up. The countdown waits for it (a resumed match has it). */
   private go: boolean;
   private loadWait = 0;
-  protected failure: { title: string; detail: string; automatic: boolean } | null = null;
+  protected failure: { title: string; detail: string; automatic: boolean; exit: NetExit } | null = null;
   private failureTime = 0;
   private pingTime = 0;
   private waitingFor = 0;
@@ -142,17 +146,7 @@ export class NetVersusScreen extends VersusScreen {
     this.unsubscribers.push(
       opts.transport.onLobby((message) => {
         opts.onLobby?.(message);
-        if (message.t === "left" && message.duringMatch) {
-          // someone already out of stocks (or a finished match) can go without ending it for everyone else
-          const out = (this.session.state.fighters[message.slot]?.stocks ?? 0) <= 0;
-          const dropped = out || this.session.state.ended;
-          telemetry.left(message.slot, dropped);
-          if (dropped) this.session.drop(message.slot, message.frame);
-          else {
-            this.failure = { title: "PLAYER DISCONNECTED", detail: "Returning to the room", automatic: true };
-            this.session.waiting = true;
-          }
-        }
+        if (message.t === "left" && message.duringMatch) this.playerLeft(message);
         // a bundle switch: the host names a frame far enough ahead that everyone can confirm it
         if (message.t === "game" && opts.isHost()) opts.transport.sendLobby({ t: "gameAt", hash: message.hash, frame: this.session.state.frame + 90 });
         if (message.t === "gameAt" && message.hash !== swap.hash) { this.swapAt = { hash: message.hash, frame: message.frame }; this.session.keepFrom = message.frame; }
@@ -161,17 +155,22 @@ export class NetVersusScreen extends VersusScreen {
       opts.transport.onClose((cause) => {
         telemetry.issue("warn", "closed", `the relay connection closed (${cause}) at frame ${this.session.state.frame}`);
         this.failure = cause === "elsewhere"
-          ? { title: "OPENED IN ANOTHER TAB", detail: "This match goes on in your other tab", automatic: false }
-          : { title: "CONNECTION LOST", detail: "The relay closed", automatic: false };
+          ? { title: "OPENED IN ANOTHER TAB", detail: "This match goes on in your other tab", automatic: false, exit: "closed" }
+          : { title: "CONNECTION LOST", detail: "The relay closed", automatic: false, exit: "closed" };
         this.session.waiting = true;
       }),
     );
     // the relay link heals itself mid-match (an older bundle's connection, handed across a swap, can't)
     opts.transport.watchMatch?.(() => this.session.finalFrames());
     // `fills`: this client plays the relay's away decisions (see checkFills on the server)
-    if (!this.go) opts.transport.sendLobby({ t: "loaded", fills: true });
+    const loaded = () => { if (!this.go) opts.transport.sendLobby({ t: "loaded", fills: true }); };
+    loaded();
+    const resumed = opts.transport.onResumed?.(loaded);
+    if (resumed) this.unsubscribers.push(resumed);
     this.cleanupMatch = (exit) => {
       opts.transport.watchMatch?.(null);
+      // leaving the finished match before the last inputs came: it counts as it ended here (after a swap, the next build reports it)
+      if (session.state.ended && exit !== "swap") this.report(session.state);
       telemetry.finish(exit);
       this.session.close();
       this.link.close();
@@ -179,6 +178,19 @@ export class NetVersusScreen extends VersusScreen {
       this.unsubscribers.length = 0;
     };
     cleanup = this.cleanupMatch;
+    for (const message of opts.left ?? []) this.playerLeft(message);
+  }
+
+  private playerLeft({ slot, frame }: LeftMessage): void {
+    // a resumed relay link says every leave again
+    if (this.session.hasLeft(slot)) return;
+    // someone already out of stocks (or a finished match) can go without ending it for everyone else
+    const out = (this.session.state.fighters[slot]?.stocks ?? 0) <= 0;
+    const dropped = out || this.session.state.ended;
+    this.opts.telemetry.left(slot, dropped);
+    if (dropped) { this.session.drop(slot, frame); return; }
+    this.failure = { title: "PLAYER DISCONNECTED", detail: "Returning to the room", automatic: true, exit: "left" };
+    this.session.waiting = true;
   }
 
   protected override running(): boolean {
@@ -197,21 +209,16 @@ export class NetVersusScreen extends VersusScreen {
     this.waitingFor = this.session.waiting ? this.waitingFor + dt : 0;
     if (this.session.desync && !this.failure) {
       const desync = this.session.desync;
-      this.failure = { title: "DESYNC", detail: `frame ${desync.frame} · ${desync.localHash} ≠ ${desync.remoteHash}`, automatic: false };
+      this.failure = { title: "DESYNC", detail: `frame ${desync.frame} · ${desync.localHash} ≠ ${desync.remoteHash}`, automatic: false, exit: "failure" };
     }
     if (this.failure) {
       this.failureTime += dt;
       this.renderer.fx.update(dt);
-      if (this.failure.automatic && this.failureTime >= 2) {
-        this.cleanupMatch("left");
-        return this.opts.exit("left");
-      }
-      if (menu.back || menu.confirm || consumeTaps().length) {
-        const exit = this.failure.title === "CONNECTION LOST" ? "closed" : "failure";
-        this.cleanupMatch(exit);
-        return this.opts.exit(exit);
-      }
-      return null;
+      const leaving = this.failure.automatic ? this.failureTime >= 2 : menu.back || menu.confirm || consumeTaps().length > 0;
+      if (!leaving) return null;
+      const { exit } = this.failure;
+      this.cleanupMatch(exit);
+      return this.opts.exit(exit);
     }
     if (this.opts.finished?.()) {
       // the host moved on: a celebration still playing here goes quiet

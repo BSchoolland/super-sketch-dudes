@@ -27,9 +27,9 @@ export interface EndIO {
 
 /**
  * Fails the job, or releases it when the agent hit its limit. Returns the pause it started, if it started one. `route`:
- * the worker API's jobs, characters' or maps'.
+ * the worker API's jobs, characters', maps' or second passes'.
  */
-export async function endUnmade(io: EndIO, job: { id: string; fighterId: string }, e: unknown, pause: ClaimPause, elapsedS: number, now = Date.now(), route: "jobs" | "map-jobs" = "jobs"): Promise<{ until: number | null } | null> {
+export async function endUnmade(io: EndIO, job: { id: string; fighterId: string }, e: unknown, pause: ClaimPause, elapsedS: number, now = Date.now(), route: "jobs" | "map-jobs" | "polish" = "jobs"): Promise<{ until: number | null } | null> {
   const tag = job.fighterId;
   if (e instanceof AgentLimit) {
     const retryAt = e.until !== null && e.until > now ? e.until + RESET_SLACK_MS : now + LIMIT_BACKOFF_MS;

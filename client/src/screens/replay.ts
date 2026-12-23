@@ -47,6 +47,7 @@ export class ReplayDriver implements MatchDriver {
     return true;
   }
 
+  result(): State | null { return this.state.ended ? this.state : null; }
   takeEvents(): GameEvent[] { const e = this.events; this.events = []; return e; }
 }
 

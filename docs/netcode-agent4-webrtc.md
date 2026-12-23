@@ -69,7 +69,7 @@ newest frame it has every input for, up from 8. Each step plus its snapshot is t
 re-simulation buys at that cost, with a floor of 12. The heaviest production fighters cost 70-100 µs a step here
 and ~200 µs on the 4×-throttled lab Chromebook (Lima), so Lima's window sits at 28-30 and dips to 12-14.
 
-**5. The relay plays a silent player AWAY** (`server/lobby.ts` `checkFills`, `rollback.ts` `fill`). A player whose
+**5. The relay plays a silent player AWAY** (`server/relay.ts` `checkFills`, `rollback.ts` `fill`). A player whose
 uplink dies would otherwise freeze everyone until the 20 s drop. Once a player is 18 frames behind the second most
 advanced other player at the relay, the relay decides their frames away up to there, sends `fill` to everyone, and
 drops the late inputs for those frames. Frames another player holds over a link count as alive: every relay message

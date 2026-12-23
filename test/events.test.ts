@@ -1,27 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import http from "node:http";
+import { RelayPeer, startRelay, until, wait, type TestRelay } from "./relay-peer";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import express from "express";
-import { WebSocketServer, WebSocket } from "ws";
-import { attachEvents, initEvents, requestErrors, requestEvents } from "../server/events";
+import { WebSocket } from "ws";
+import { attachEvents, requestErrors, requestEvents } from "../server/events";
 import { filterEvents, readEvents } from "../server/eventlog";
 import { attachAuth } from "../server/auth";
-import { attachLobby, dropSilentPlayers, INPUT_TIMEOUT_MS } from "../server/lobby";
-import { initLibrary, playCount } from "../server/library";
+import { dropSilentPlayers } from "../server/lobby";
+import { INPUT_TIMEOUT_MS } from "../server/relay";
+import { playCount } from "../server/library";
 import { matchTrace, WideEvent } from "../shared/wide";
 
 /** The wide event store through the real server pieces: client ingest, request events, and the relay's room/match/connection events. */
-let server: http.Server, port: number, dataDir: string;
-const url = (p: string) => `http://127.0.0.1:${port}/api${p}`;
-const events = () => readEvents(dataDir);
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until<T>(fn: () => T | undefined, what: string, ms = 3000): Promise<T> {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await wait(20); }
-  throw new Error(`timed out waiting for ${what}`);
-}
+let relay: TestRelay;
+const url = (p: string) => `http://127.0.0.1:${relay.port}/api${p}`;
+const events = () => readEvents(relay.dataDir);
 
 function record(id: string, seq: number, business: Record<string, unknown> = {}) {
   let t = 5000;
@@ -33,38 +27,25 @@ function record(id: string, seq: number, business: Record<string, unknown> = {})
 }
 const post = (body: string, type = "text/plain", trace?: string) => fetch(url("/events"), { method: "POST", headers: { "content-type": type, ...(trace ? { "x-trace-id": trace } : {}) }, body });
 
-class Peer {
-  ws: WebSocket; inbox: any[] = []; id = 0; token = "";
-  constructor(trace: string) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws?trace=${trace}`);
-    this.ws.on("message", (m) => { const j = JSON.parse(String(m)); if (j.t === "hello") { this.id = j.id; this.token = j.token; } this.inbox.push(j); });
-  }
-  open(): Promise<void> { return this.ws.readyState === WebSocket.OPEN ? Promise.resolve() : new Promise((r) => this.ws.once("open", () => r())); }
-  send(m: unknown): void { this.ws.send(JSON.stringify(m)); }
-  expect(t: string, pred: (m: any) => boolean = () => true): Promise<any> {
-    return until(() => { const i = this.inbox.findIndex((m) => m.t === t && pred(m)); return i >= 0 ? this.inbox.splice(i, 1)[0] : undefined; }, `${t} message`);
-  }
+class Peer extends RelayPeer {
+  constructor(trace: string) { super(relay.port, trace); }
 }
 
 beforeAll(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-events-"));
-  initEvents(dataDir);
-  initLibrary(dataDir);
-  const app = express();
-  app.use(express.json({ limit: "256kb" }));
-  const api = express.Router();
-  app.use("/api", api);
-  api.use(requestEvents());
-  attachEvents(api);
-  attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
-  api.get("/boom", () => { throw new Error("kaboom"); });
-  api.use(requestErrors());
-  server = http.createServer(app);
-  attachLobby(new WebSocketServer({ server, path: "/ws" }), (s) => (typeof s === "string" ? { id: `dev-${s}`, name: s, avatar: null } : null));
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
-  port = (server.address() as { port: number }).port;
+  relay = await startRelay({
+    mount: (app, dataDir) => {
+      app.use(express.json({ limit: "256kb" }));
+      const api = express.Router();
+      app.use("/api", api);
+      api.use(requestEvents());
+      attachEvents(api);
+      attachAuth(api, { dataDir, devLogin: true, botKey: null, discord: { api: "http://discord.invalid", clientSecret: null }, crazygames: { jwks: "http://crazygames.invalid", gameId: null } });
+      api.get("/boom", () => { throw new Error("kaboom"); });
+      api.use(requestErrors());
+    },
+  });
 });
-afterAll(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+afterAll(() => relay.stop());
 
 describe("client event ingest", () => {
   it("stores a batch sent as text/plain (sendBeacon's type) and keeps only the newest snapshot of each event", async () => {
@@ -77,7 +58,7 @@ describe("client event ingest", () => {
     expect(one.seq).toBe(2);
     expect(one.business).toEqual({ net: { frames: 600 } });
     expect(Date.parse(one.at)).toBeGreaterThan(0);
-    expect(fs.readFileSync(path.join(dataDir, "events.jsonl"), "utf8").split("\n").filter((l) => l.includes("ingest1"))).toHaveLength(2);
+    expect(fs.readFileSync(path.join(relay.dataDir, "events.jsonl"), "utf8").split("\n").filter((l) => l.includes("ingest1"))).toHaveLength(2);
   });
 
   it("rejects what isn't a client wide event, keeps the good ones, and records the rejection loudly", async () => {
@@ -193,7 +174,7 @@ describe("relay events", () => {
     a.send({ t: "start", config: { stage: "proving", rules: { stocks: 3, time: 0 } } });
     const start = await b.expect("start");
     expect([playCount("rocket"), playCount("wizard")]).toEqual([1, 1]);
-    expect(JSON.parse(fs.readFileSync(path.join(dataDir, "plays.json"), "utf8"))).toMatchObject({ rocket: 1, wizard: 1 });
+    expect(JSON.parse(fs.readFileSync(path.join(relay.dataDir, "plays.json"), "utf8"))).toMatchObject({ rocket: 1, wizard: 1 });
     await wait(500);
     a.send({ t: "inputs", frame: 3, inputs: [] });
     await b.expect("inputs");

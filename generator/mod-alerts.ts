@@ -19,6 +19,8 @@ export const REVIEW_QUEUE = path.join(MODERATION_DIR, "moderation-review.jsonl")
 /** The review job's own record of what it has decided. */
 export const REVIEWED = path.join(MODERATION_DIR, "moderation-reviewed.jsonl");
 
+/** What the site did with a verdict, and what it did to the player's reputation. */
+export interface JudgeOutcome { blocked: boolean; held: boolean; before: number; after: number }
 export interface Submission { jobId: string; fighterId: string; playerName: string; name: string; drawing: string }
 
 function config(): { channel: string; ping: string } {
@@ -41,10 +43,18 @@ export async function tellBen(text: string): Promise<void> {
   await run(SEND, [config().channel, `<@${config().ping}> ${text}`]);
 }
 
+/** Waits for an alert; one that can't be sent is logged and the job goes on. */
+export const sendAlert = (io: { log(tag: string, line: string): void }, tag: string, what: string, alert: Promise<void>): Promise<void> =>
+  alert.catch((e) => io.log(tag, `ALERT FAILED (${what}): ${e instanceof Error ? e.message : String(e)}`));
+
+/** The agent's account hit its limit. `resets`: when it said it would reset, if it did; `retryAt`: when claims open again. */
+export const alertOutOfUsage = (waiting: "drawings" | "maps", resets: number | null, retryAt: number): Promise<void> =>
+  tellBen(`⏸️ the generator agent is out of usage (${resets ? "it resets" : "no reset time given, trying again"} <t:${Math.floor(retryAt / 1000)}:R>): ${waiting} wait in line until then`);
+
 const title = (s: Submission) => `**${s.name || "(no name)"}** by ${s.playerName} · \`${s.fighterId}\``;
 
 /** A character at least one judge flagged, whatever came of it. */
-export async function alertFlagged(s: Submission, j: Judgements, d: { blocked: boolean; held: boolean; before: number; after: number }): Promise<void> {
+export async function alertFlagged(s: Submission, j: Judgements, d: JudgeOutcome): Promise<void> {
   await post(s, [
     title(s),
     `harsh: **${j.harsh.verdict}**: ${j.harsh.reason}`,
@@ -54,7 +64,7 @@ export async function alertFlagged(s: Submission, j: Judgements, d: { blocked: b
 }
 
 /** A name at least one judge flagged, whatever came of it. */
-export async function alertFlaggedName(n: { player: string; playerName: string | null; name: string }, j: Judgements<NameVerdict>, d: { blocked: boolean; before: number; after: number }): Promise<void> {
+export async function alertFlaggedName(n: { player: string; playerName: string | null; name: string }, j: Judgements<NameVerdict>, d: Omit<JudgeOutcome, "held">): Promise<void> {
   await run(SEND, [config().channel, "--", [
     `name **${n.name}** asked for by ${n.playerName ?? "?"} · \`${n.player}\``,
     `harsh: **${j.harsh.verdict}**: ${j.harsh.reason}`,

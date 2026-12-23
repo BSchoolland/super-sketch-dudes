@@ -38,6 +38,12 @@ export class RollbackMatch implements MatchDriver {
     return this.session.takeCorrections();
   }
 
+  /** The state shown can end on a guess at someone's inputs, winner included: the result waits for the real ones. */
+  result(): State | null {
+    const state = this.session.confirmedState();
+    return state?.ended ? state : null;
+  }
+
   takeEvents(): GameEvent[] {
     return this.session.takeEvents();
   }
