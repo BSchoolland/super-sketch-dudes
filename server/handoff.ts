@@ -82,7 +82,7 @@ export function restoreHandoff(dataDir: string, processEvent: WideEvent): void {
       code: r.code, trace: r.event.trace, members: r.members.map(byId), started: r.started, host: byId(r.host), seed: r.seed, config: r.config,
       public: r.public, picking: r.picking, game: r.game, bots: r.bots.map((b) => ({ ...b, team: b.team ?? 0 })), teams: r.teams ?? false,
       // handed over by a process from before Discord Activity rooms: none were
-      instance: r.instance ?? null, waiting: (r.waiting ?? []).map(byId), event: resumeEvent(r.event), match: r.match ? restoreMatch(r.match, r.members.map(byId), byId, gapMs) : null,
+      instance: r.instance ?? null, waiting: (r.waiting ?? []).map(byId), event: resumeEvent(r.event), match: r.match ? restoreMatch(r.match, r.members.map(byId), gapMs) : null,
     };
     for (const c of room.members) c.room = room;
     rooms.set(room.code, room);
@@ -93,10 +93,12 @@ export function restoreHandoff(dataDir: string, processEvent: WideEvent): void {
   }
 }
 
-function restoreMatch(s: SavedMatch, members: Client[], byId: (id: number) => Client, gapMs: number): RelayMatch {
+function restoreMatch(s: SavedMatch, members: Client[], gapMs: number): RelayMatch {
+  // someone who left mid-match is still named in it
+  const still = (ids: number[]) => new Set(members.filter((c) => ids.includes(c.id)));
   const slots: SlotRelay[] = s.slots.map((slot) => ({ ...slot, history: new Map(slot.history) }));
   const event = resumeEvent(s.event);
   // the snapshot's relay is a copy: the live one is these slots
   event.set("relay", slots).set("handoff", { gapMs });
-  return { event, slots, hashes: new Map(s.hashes), loaded: new Set(s.loaded.map(byId)), goAt: s.goAt, fillers: new Set(s.fillers.map(byId)), fills: s.fills, left: new Map(s.left), handoff: { until: Date.now() + HOLD_FILLS_MS, players: new Set(members.filter((c) => slots[c.slot])) } };
+  return { event, slots, hashes: new Map(s.hashes), loaded: still(s.loaded), goAt: s.goAt, fillers: still(s.fillers), fills: s.fills, left: new Map(s.left), handoff: { until: Date.now() + HOLD_FILLS_MS, players: new Set(members.filter((c) => slots[c.slot])) } };
 }
