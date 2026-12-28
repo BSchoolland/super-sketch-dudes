@@ -1,3 +1,5 @@
 User-agent: *
 Allow: /
+# characters' sound files, loaded with every character page
+Disallow: /gen/*.mp3$
 Sitemap: https://supersketchdudes.com/sitemap.xml
