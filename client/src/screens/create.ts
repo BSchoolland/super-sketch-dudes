@@ -80,7 +80,7 @@ export class CreateScreen implements Screen {
   /** Putting the last unsent drawing back on the pad. */
   private restoring = false;
 
-  constructor(private nav: Nav, private given?: DrawPad, private hint?: CharacterHint) {
+  constructor(private nav: Nav, private given?: DrawPad, private hint?: CharacterHint, private back: () => Screen = () => nav.title()) {
     const touch = fingers();
     const layout: PadLayout = touch ? TOUCH_PAD : DESK_PAD;
     this.col = touch ? TOUCH : DESK;
@@ -156,8 +156,8 @@ export class CreateScreen implements Screen {
     if (!this.restoring) this.draft.keep(pad.revision, async () => (pad.blank ? null : { marks: await pad.saved(), hint: this.hint ?? null }));
     const pressed = this.menu.update(this.buttons(), m, consumeTaps());
     if (this.confirming) {
-      if (pressed === "done") return this.leave(this.nav.describe(this.tools.pad, this.hint));
-      if (pressed === "leave") { this.draft.clear(); return this.leave(this.nav.title()); }
+      if (pressed === "done") return this.leave(this.nav.describe(this.tools.pad, this.hint, this.back));
+      if (pressed === "leave") { this.draft.clear(); return this.leave(this.back()); }
       if (pressed === "keep" || m.back) { if (m.back) sfx.menuBack(); this.ask(null); }
       return null;
     }
@@ -171,12 +171,12 @@ export class CreateScreen implements Screen {
     }
     if (pressed === "done") {
       if (pad.lines < FEW_LINES) { this.ask("send"); return null; }
-      return this.leave(this.nav.describe(pad, this.hint));
+      return this.leave(this.nav.describe(pad, this.hint, this.back));
     }
     if (pressed === "back" || m.back) {
       if (!pad.blank && !this.walled) { this.ask("leave"); return null; }
       sfx.menuBack();
-      return this.leave(this.nav.title());
+      return this.leave(this.back());
     }
     if (pressed) this.tools.press(pressed);
     return null;

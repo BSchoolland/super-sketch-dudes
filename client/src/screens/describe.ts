@@ -118,7 +118,7 @@ export class DescribeScreen implements Screen {
   private touch: boolean;
   private draft = characterDraft();
 
-  constructor(private nav: Nav, private pad: DrawPad, hint?: CharacterHint) {
+  constructor(private nav: Nav, private pad: DrawPad, hint: CharacterHint | undefined, private leavePad: () => Screen) {
     pad.locked = true;
     const touch = (this.touch = fingers());
     // on a phone the keyboard would cover the page before it's been seen: it comes up when a field is tapped
@@ -245,7 +245,7 @@ export class DescribeScreen implements Screen {
     const hint = this.hint();
     this.dispose();
     this.pad.locked = false;
-    return this.nav.create(this.pad, hint);
+    return this.nav.create(this.pad, hint, this.leavePad);
   }
 
   private dispose(): void {

@@ -185,7 +185,7 @@ export class CommunityScreen implements Screen {
     this.scroll.tick(dt, PAD_TOP + Math.ceil(this.entries.length / COLS) * ROW_H);
     this.follow(m);
     if (pressed === "back" || m.back) { sfx.menuBack(); return this.nav.title(); }
-    if (pressed === "new") return this.nav.create();
+    if (pressed === "new") return this.nav.create(undefined, undefined, () => this);
     if (pressed === "tab") { sfx.menuConfirm(); return this.nav.library(); }
     const sort = COMMUNITY_SORTS.find((s) => s === pressed);
     if (sort) this.resort(sort);
