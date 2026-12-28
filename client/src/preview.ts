@@ -3,10 +3,10 @@ import type { GameEvent, Stage } from "../../shared/types";
 import { drawClipOverlay, type ClipOverlay } from "./render/clipfx";
 import { renderSfx, renderVoices, type TimedEvent, type TimedOp } from "./audio/offline";
 import { fighterSoundOps, fighterSoundsSettled, type SoundOp } from "./audio/fighter-sounds";
+import { bankReady } from "./audio/bank";
 import { CX, type Celebration } from "./render/celebration";
 import { VIEW_H, VIEW_W } from "./render/camera";
 import { roster } from "../../shared/fighters/index";
-import { stageArtReady } from "./render/stageart";
 import { defOf, setAction, startMove } from "../../shared/fighter";
 import { stageOf } from "../../shared/sim";
 
@@ -61,7 +61,7 @@ export function previewApi(v: VersusScreen): PreviewApi {
   let sounds: SoundOp[] = [];
   let party: Celebration | null = null;
   return {
-    async ready() { await Promise.all([stageArtReady(stageOf(st())), fighterSoundsSettled()]); },
+    async ready() { await Promise.all([bankReady, fighterSoundsSettled()]); },
     moves(slot) {
       const def = defOf(st().fighters[slot]);
       const out: ReturnType<PreviewApi["moves"]> = {};

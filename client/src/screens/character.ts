@@ -127,9 +127,9 @@ const characters = (n: number): string => `${n} new character${n === 1 ? "" : "s
  */
 export function standingWords(st: GeneratorStanding): { title: string | null; text: string; short: string; blocked: boolean } {
   const r = st.resting, offline = r?.kind === "offline", down = r?.kind === "unavailable";
-  const restTitle = offline ? "NEW CHARACTERS ARE ON A BREAK" : down ? UNAVAILABLE.title : "NEW CHARACTERS ARE PAUSED";
+  const restTitle = offline ? "NEW CHARACTERS ARE OFFLINE" : down ? UNAVAILABLE.title : "NEW CHARACTERS ARE PAUSED";
   const rest = r?.kind === "paused" ? r.reason : r?.kind === "week" ? `They're back ${reopenTime(r.until)}.` : "";
-  const restShort = offline ? "new characters are on a break" : down ? UNAVAILABLE.short : r?.kind === "week" ? `new characters are paused until ${reopenTime(r.until)}` : "new characters are paused";
+  const restShort = offline ? "new characters are offline" : down ? UNAVAILABLE.short : r?.kind === "week" ? `new characters are paused until ${reopenTime(r.until)}` : "new characters are paused";
   const yours = st.waiting === 1 ? "Your drawing is" : "Your drawings are";
   const signIn = `Sign in and you get ${DAILY_GIFT.player} drawings every day.`;
   switch (st.wall) {
@@ -161,7 +161,7 @@ export function standingWords(st: GeneratorStanding): { title: string | null; te
  */
 export function restWords(r: NonNullable<GeneratorStanding["resting"]>): { queued: string; below: string; tag: string; sent: string } {
   switch (r.kind) {
-    case "offline": return { queued: "New characters are on a break", below: "your drawing is saved and will be made when it's back", tag: "on a break", sent: "New characters are on a break: this one is saved and will be made when they're back" };
+    case "offline": return { queued: "New characters are offline", below: "your drawing is saved and will be made when it's back", tag: "offline", sent: "New characters are offline: this one is saved and will be made when they're back" };
     case "unavailable": return { queued: UNAVAILABLE.queued, below: UNAVAILABLE.below(backWhen(r.until)), tag: UNAVAILABLE.tag, sent: UNAVAILABLE.sent };
     case "paused": return { queued: "Waiting in line", below: r.reason, tag: "paused", sent: "New characters are paused: this one waits in line until they're back" };
     case "week": return { queued: "Waiting in line", below: `back ${reopenTime(r.until)}`, tag: "paused", sent: `New characters are paused: this one waits in line until they're back ${reopenTime(r.until)}` };

@@ -35,7 +35,7 @@ export const sourceOf = (s: StoredEvent): VisitSource | undefined => s.business.
 
 function nonHuman(s: SessionWho, visitor: string, staff: Set<string>): string | null {
   if (/HeadlessChrome/.test(s.ua)) return "headless browser";
-  if (/bot|crawl|spider|slurp/i.test(s.ua)) return "bot user agent";
+  if (/bot|crawl|spider|slurp|meta-external|meta-webindexer|facebookexternalhit/i.test(s.ua)) return "bot user agent";
   // every browser and webview sends Mozilla/5.0 first; scripts with their own name (RootEvidence/1.0) or a botched one don't
   if (!s.ua.startsWith("Mozilla/5.0 ")) return "not a browser user agent";
   if (s.playerId?.startsWith("bot-")) return "bench bot account";

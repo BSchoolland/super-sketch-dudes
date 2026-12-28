@@ -11,6 +11,4 @@ generator/.env
 generator/runs/
 client/public/gen-test
 generator/work/
-# symlinks the worker leaves where its runs were before the rename (generator/worker.ts)
-/forge/runs
-/forge/work
+__pycache__/

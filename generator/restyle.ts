@@ -2,15 +2,15 @@
 // worktree on RESTYLE-PROMPT.md; the result is kept only if it plays exactly like the original (same-game.ts).
 // Usage: npx tsx generator/restyle.ts <bundle.json | fighter.js cellsDir> <outdir>
 // Writes <outdir>/fighter.js, cells/, meta.json (from a bundle: what scripts/house-roster.mjs packs) and report.json.
+import "./load-env";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadGeneratorEnv } from "./env";
-import { makeWorktree, removeWorktree, runAgent } from "./character";
+import { runAgent } from "./agent";
+import { CHARACTER_AGENT, makeWorktree, removeWorktree } from "./character";
 import { bundleOf } from "./tools/gate";
 import { sameGame } from "./same-game";
 
-loadGeneratorEnv();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const fromBundle = args[0]?.endsWith("bundle.json");
@@ -36,7 +36,7 @@ const rel = (p: string) => path.relative(wt, p);
 const prompt = fs.readFileSync(path.join(here, "RESTYLE-PROMPT.md"), "utf8").replace(/\{\{WORK\}\}/g, rel(work)).replace(/\{\{ID\}\}/g, id).replace(/\{\{NAME\}\}/g, name);
 fs.writeFileSync(path.join(out, "prompt.txt"), prompt);
 
-const result = await runAgent(wt, prompt, out, { progress: async (s) => log(`> ${s}`), log }, () => false);
+const result = await runAgent(wt, prompt, out, { progress: async (s) => log(`> ${s}`), log }, () => false, CHARACTER_AGENT);
 const restyled = fs.readFileSync(path.join(work, `${id}.fighter.js`), "utf8");
 if (restyled === source) throw new Error("the agent finished without changing the fighter");
 const problems = await sameGame(bundleOf(path.join(work, "original.fighter.js"), cells).bundle, bundleOf(path.join(work, `${id}.fighter.js`), cells).bundle);

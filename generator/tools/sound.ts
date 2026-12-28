@@ -1,5 +1,6 @@
 // A fighter's sounds. You can't hear, so every command describes the audio as text: its length, its loudness over time
-// (one mark per slice, where it starts and stops), how bright it is, whether it's clipped.
+// (one mark per slice, where it starts and stops), how bright it is, whether it's clipped, and the words in it (speech
+// recognition, lyrics included: look shows them for up to 15 s of audio, cut always; get doesn't).
 //   npx tsx generator/tools/sound.ts get <url> <rawDir> [--section 12-15.5]   download into a new folder of its own under rawDir
 //   npx tsx generator/tools/sound.ts look <file> [--from s] [--to s]           describe any audio file, or a stretch of it
 //   npx tsx generator/tools/sound.ts cut <file> <sfxDir> <slot> [--keep-silence]
@@ -23,7 +24,7 @@ try {
     const [url, raw] = args;
     if (!url || !raw) usage();
     const file = fetchSound(url, raw, section);
-    console.log(`downloaded -> ${file}\n${look(file).text}`);
+    console.log(`downloaded -> ${file}\n${look(file, undefined, undefined, "none").text}\nwords: not transcribed on download; look (up to 15 s) or cut shows them`);
   } else if (cmd === "look") {
     const from = num("from"), to = num("to");
     if (!args[0]) usage();
@@ -38,7 +39,7 @@ try {
     if (!args[0]) usage();
     let bad = 0;
     for (const f of fs.readdirSync(args[0]).filter((x) => x.endsWith(".mp3")).sort()) {
-      const st = look(path.join(args[0], f));
+      const st = look(path.join(args[0], f), undefined, undefined, "none");
       const p = soundProblems(f.replace(/\.mp3$/, ""), st);
       if (p.length) bad++;
       console.log(`${p.length ? "FAIL" : "ok  "} ${f}: ${st.seconds.toFixed(2)} s, ${st.lufs.toFixed(1)} LUFS${p.length ? `: ${p.join("; ")}` : ""}`);

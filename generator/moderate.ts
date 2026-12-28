@@ -1,7 +1,6 @@
 // The auto moderator: two judges, one harsh and one lenient, look at a drawing and its name before the character generator does,
 // and at every name a player asks to go by.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -10,12 +9,10 @@ import { isJudgement, NAME_VERDICTS, VERDICTS, type Judgement, type Judgements, 
 /** The judges couldn't run (a usage limit, a logout); the character goes to the character generator unjudged. */
 export class ModerationUnavailable extends Error {}
 
-const MODEL = process.env.MODERATION_MODEL ?? "claude-opus-5-5";
-// gpt-* models only answer through claude-router
-const BIN = process.env.MODERATION_BIN ?? (MODEL.startsWith("gpt-") ? path.join(os.homedir(), "Projects/claude-router/bin/ccr") : "claude");
+const MODEL = process.env.MODERATION_MODEL ?? "gpt-6.2-sol";
 const TIMEOUT_MS = 5 * 60_000, NAME_TIMEOUT_MS = 2 * 60_000;
-/** The codex leg (gpt-* judges) refuses connections past roughly 7 at once (403 on the websocket upgrade): drawings
- * get this many judges at once, names their own two, so a name never waits behind drawings. */
+/** Codex (gpt-* judges) refuses connections past roughly 7 at once (403 on the websocket upgrade): drawings get this
+ * many judges at once, names their own two, so a name never waits behind drawings. */
 const MAX_JUDGES = Number(process.env.MODERATION_CONCURRENCY ?? 4);
 const REFUSED = "403 WebSocket upgrade was rejected", RETRIES = 2, RETRY_MS = 15_000;
 const VERDICT_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "tools", "moderation-verdict");
@@ -46,7 +43,7 @@ Record your answer by running exactly one of these (./verdict is the only comman
 ./verdict gore "<reasoning>"
 ./verdict other "<reasoning>"`;
 
-const prompt = (stance: keyof typeof STANCE, name: string): string => `I got a suggestion to add this character to a fighting game.  If this passes the character will be automatically added by a coding agent as a playable community character (one of hundreds that already exist).  Take a look at the art they submitted (drawing.png, open it with the Read tool) and the name.  I need you to check whether the character is okay to add or not.  You should judge pretty ${STANCE[stance]}.
+const prompt = (stance: keyof typeof STANCE, name: string): string => `I got a suggestion to add this character to a fighting game.  If this passes the character will be automatically added by a coding agent as a playable community character (one of hundreds that already exist).  Take a look at the art they submitted (drawing.png in this folder, look at it) and the name.  I need you to check whether the character is okay to add or not.  You should judge pretty ${STANCE[stance]}.
 
 Name: ${name ? `"${name}"` : "(none given)"}
 
@@ -58,7 +55,7 @@ const MAP_STANCE = {
 };
 
 /** A map: its drawing with the maker's notes over it (drawing.png), its name, and every note's text. */
-const mapPrompt = (stance: keyof typeof MAP_STANCE, name: string, notes: string[]): string => `Someone drew a map (a stage) for my fighting game.  If this passes it will be built by a coding agent into a playable stage, and everyone who plays it sees it.  Take a look at what they submitted (drawing.png, open it with the Read tool): the map's drawing, with the maker's notes to the builder drawn and written over it (usually in red; the notes aren't shown in the game, but judge them too).  I need you to check whether the map is okay to add or not.  You should judge pretty ${MAP_STANCE[stance]}.
+const mapPrompt = (stance: keyof typeof MAP_STANCE, name: string, notes: string[]): string => `Someone drew a map (a stage) for my fighting game.  If this passes it will be built by a coding agent into a playable stage, and everyone who plays it sees it.  Take a look at what they submitted (drawing.png in this folder, look at it): the map's drawing, with the maker's notes to the builder drawn and written over it (usually in red; the notes aren't shown in the game, but judge them too).  I need you to check whether the map is okay to add or not.  You should judge pretty ${MAP_STANCE[stance]}.
 
 Name: ${name ? `"${name}"` : "(none given)"}
 What the maker wrote (their description, then the notes on the drawing): ${notes.length ? notes.map((n) => `"${n}"`).join(", ") : "(none)"}
@@ -112,6 +109,16 @@ async function judge<V extends string>(run: JudgeRun<V>, inSlot: <T>(f: () => Pr
   }
 }
 
+function claudeArgs(drawing?: string): [string, string[]] {
+  const tools = drawing ? ["--tools", "Read,Bash", "--allowedTools", "Read", "Bash(./verdict:*)"] : ["--tools", "Bash", "--allowedTools", "Bash(./verdict:*)"];
+  // json output: session.log ends with the result line, cost included, for scripts/generator-spend.mjs
+  return ["claude", ["-p", "--model", MODEL, "--output-format", "json", ...tools, "--permission-mode", "dontAsk"]];
+}
+
+function codexArgs(drawing?: string): [string, string[]] {
+  return ["codex", ["exec", ...(drawing ? ["-i", "drawing.png"] : []), "-m", MODEL, "--json", "--skip-git-repo-check", "--ephemeral", "-s", "workspace-write", "-"]];
+}
+
 async function runJudge<V extends string>(run: JudgeRun<V>): Promise<{ verdict: Judgement<V> | null; code: number | null; log: string }> {
   const wd = path.join(run.dir, `moderation-${run.stance}`);
   fs.rmSync(wd, { recursive: true, force: true });
@@ -121,10 +128,9 @@ async function runJudge<V extends string>(run: JudgeRun<V>): Promise<{ verdict: 
   fs.chmodSync(path.join(wd, "verdict"), 0o755);
   fs.writeFileSync(path.join(wd, "verdicts"), run.verdicts.join(" "));
   const out = fs.openSync(path.join(wd, "session.log"), "w");
-  const tools = run.drawing ? ["--tools", "Read,Bash", "--allowedTools", "Read", "Bash(./verdict:*)"] : ["--tools", "Bash", "--allowedTools", "Bash(./verdict:*)"];
+  const [bin, args] = MODEL.startsWith("gpt-") ? codexArgs(run.drawing) : claudeArgs(run.drawing);
   const code = await new Promise<number | null>((resolve, reject) => {
-    // json output: session.log ends with the result line, cost included, for scripts/generator-spend.mjs
-    const child = spawn(BIN, ["-p", "--model", MODEL, "--output-format", "json", ...tools, "--permission-mode", "dontAsk"], { cwd: wd, stdio: ["pipe", out, out] });
+    const child = spawn(bin, args, { cwd: wd, stdio: ["pipe", out, out] });
     const timer = setTimeout(() => child.kill("SIGKILL"), run.timeoutMs);
     child.on("error", reject);
     child.on("close", (c) => { clearTimeout(timer); resolve(c); });

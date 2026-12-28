@@ -12,6 +12,6 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["shared", "client/src", "server", "scripts", "test", "generator", "forge/worker.ts"],
+  "include": ["shared", "client/src", "server", "scripts", "test", "generator"],
   "exclude": ["generator/runs", "generator/work"]
 }

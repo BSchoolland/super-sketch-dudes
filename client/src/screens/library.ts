@@ -14,7 +14,7 @@ import { CharacterDetail, DEMO, moveRows, type MoveRow } from "./charcard";
 import { canShare, shareCharacter } from "../share";
 import { SHARE_COPY } from "../../../shared/share";
 import { roster } from "../../../shared/fighters/index";
-import { hasSecondPass } from "../../../shared/gen/load";
+import { hasOwnSounds } from "../../../shared/gen/load";
 import { DrawPad } from "./pad";
 import { picturePixels } from "./padtools";
 import { PAD } from "./create";
@@ -110,7 +110,7 @@ export class LibraryScreen implements Screen {
 
   /** Opens the creator with this character's drawing already on the pad, or on why it can't take one now. */
   private copyDrawing(e: LibraryEntry): void {
-    if (myLibrary.standing && standingWords(myLibrary.standing).blocked) { this.next = this.nav.create(); return; }
+    if (myLibrary.standing && standingWords(myLibrary.standing).blocked) { this.next = this.nav.create(undefined, undefined, () => this.nav.library()); return; }
     fetch(e.drawingUrl).then(async (res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return picturePixels(await res.blob());
@@ -118,7 +118,7 @@ export class LibraryScreen implements Screen {
       (pixels) => {
         const pad = new DrawPad(PAD);
         pad.startFrom(pixels, e.id);
-        this.next = this.nav.create(pad, { name: e.name ?? "", description: "" });
+        this.next = this.nav.create(pad, { name: e.name ?? "", description: "" }, () => this.nav.library());
       },
       (error: unknown) => { this.problem = "couldn't load that drawing"; console.error(`copy drawing failed: ${e.drawingUrl}`, error); },
     );
@@ -146,7 +146,7 @@ export class LibraryScreen implements Screen {
     const pressed = this.menu.update(buttons, this.menu.grid(m, COLS, count, buttons.length), taps);
     this.scroll.tick(dt, PAD_TOP + Math.ceil(count / COLS) * ROW_H);
     this.follow(m);
-    if (pressed === "new") return this.nav.create();
+    if (pressed === "new") return this.nav.create(undefined, undefined, () => this.nav.library());
     if (pressed === "tab") { sfx.menuConfirm(); return this.nav.community(); }
     if (pressed === "back" || m.back) { sfx.menuBack(); return this.nav.title(); }
     if (pressed?.startsWith("c")) {
@@ -222,10 +222,10 @@ export class LibraryScreen implements Screen {
     );
   }
 
-  /** Their own character from before the second pass, which gave characters their sounds and a taunt. */
+  /** A character of theirs, or one they saved, without its own sounds: from before the second pass, or its pass failed. */
   private canAddSounds(e: LibraryEntry): boolean {
     const def = roster[e.id];
-    return ownReady(e) && !e.polishing && !playingAsGuest() && !!def && !hasSecondPass(def);
+    return (ownReady(e) || (!!e.saved && e.status === "ready")) && !e.polishing && !playingAsGuest() && !!def && !hasOwnSounds(def);
   }
 
   private addSounds(e: LibraryEntry): void {

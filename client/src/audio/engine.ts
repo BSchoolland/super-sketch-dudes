@@ -1,36 +1,54 @@
-import { roomImpulse, type Voice } from "./synth";
+/** One sound being played: a panned input into the mix, when it starts, and when its last source stops. */
+export interface Voice {
+  c: BaseAudioContext;
+  /** Panned input for this sound; feeds the sfx bus. */
+  out: AudioNode;
+  t: number;
+  /** Random pitch factor for this trigger, so repeats don't machine-gun. */
+  vary: number;
+  /** When the last of this voice's sources has stopped; the sounds push it out as they schedule. */
+  end: number;
+}
 
 /**
- * The live audio graph. Sound effects: voice → panner → sfx bus (+ room send) → limiter → out.
+ * The live audio graph. Sound effects: voice → panner → sfx bus → limiter → ceiling → out.
  * Music runs on its own bus beside the limiter, so hits never pump the song; KOs duck it on purpose.
  */
 export interface Mix {
   c: BaseAudioContext;
   sfx: GainNode;
-  room: ConvolverNode;
   music: GainNode;
 }
+
+/**
+ * The limiter lets the first milliseconds of a pile-up through, louder than full scale: this rounds them off, and
+ * leaves the music room on top. Untouched below 0.6, never past 0.85.
+ */
+const CEILING_SPAN = 4;
+const CEILING = Float32Array.from({ length: 4097 }, (_, i) => {
+  const x = (i / 2048 - 1) * CEILING_SPAN, a = Math.abs(x);
+  return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.25 * Math.tanh((a - 0.6) / 0.25));
+});
 
 /** Builds the sfx and music buses on any context; the offline sound reel uses the same graph. */
 export function buildMix(c: BaseAudioContext, dest: AudioNode): Mix {
   const limiter = c.createDynamicsCompressor();
   limiter.threshold.value = -10; limiter.knee.value = 6; limiter.ratio.value = 12; limiter.attack.value = 0.002; limiter.release.value = 0.15;
   const sfx = c.createGain();
-  const room = c.createConvolver(); room.buffer = roomImpulse(c);
-  const roomReturn = c.createGain(); roomReturn.gain.value = 0.55;
-  sfx.connect(limiter); room.connect(roomReturn); roomReturn.connect(limiter);
-  limiter.connect(dest);
+  sfx.connect(limiter);
+  const ceiling = c.createWaveShaper(); ceiling.curve = CEILING;
+  const into = c.createGain(); into.gain.value = 1 / CEILING_SPAN;
+  limiter.connect(into); into.connect(ceiling); ceiling.connect(dest);
   const music = c.createGain();
   music.connect(dest);
-  return { c, sfx, room, music };
+  return { c, sfx, music };
 }
 
 export function voiceOn(mix: Mix, t: number, pan: number, vary: number): Voice {
   const c = mix.c;
   const out = c.createStereoPanner(); out.pan.value = Math.max(-1, Math.min(1, pan));
-  const send = c.createGain(); send.gain.value = 0.12;
-  out.connect(mix.sfx); out.connect(send); send.connect(mix.room);
-  return { c, out, send, t, end: t, vary: 1 + (Math.random() * 2 - 1) * vary };
+  out.connect(mix.sfx);
+  return { c, out, t, end: t, vary: 1 + (Math.random() * 2 - 1) * vary };
 }
 
 let ctx: AudioContext | null = null;
@@ -77,5 +95,5 @@ export function play(sound: (v: Voice) => void, opts: { x?: number; pan?: number
   sound(v);
   // A finished voice stays wired into the mix otherwise, and WebKit keeps rendering it, silent, forever: a minute of
   // fighting buried an iPhone's audio thread.
-  setTimeout(() => { v.out.disconnect(); v.send.disconnect(); }, (v.end - m.c.currentTime) * 1000 + 250);
+  setTimeout(() => v.out.disconnect(), (v.end - m.c.currentTime) * 1000 + 250);
 }

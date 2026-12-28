@@ -43,7 +43,7 @@ describe("CPU tiers", () => {
 describe("showman CPU", () => {
   it("fights the same fight from the same seed", () => {
     for (const [a, b, seed] of [["woodstove", "rocket", 7], ["wizard", "lampjack", 8]] as const) {
-      const one = fight(a, b, SHOWMAN_TIER, "final", seed, 1, 60 * 90), two = fight(a, b, SHOWMAN_TIER, "final", seed, 1, 60 * 90);
+      const one = fight(a, b, SHOWMAN_TIER, "rooftops", seed, 1, 60 * 90), two = fight(a, b, SHOWMAN_TIER, "rooftops", seed, 1, 60 * 90);
       expect(two.hashes).toEqual(one.hashes);
       expect(two.frame).toBe(one.frame);
     }
@@ -51,7 +51,7 @@ describe("showman CPU", () => {
 
   it("ends one-stock fights in a KO by the opponent, not a fall off the stage", () => {
     for (const [a, b] of [["woodstove", "rocket"], ["slugbert", "wizard"], ["lampjack", "woodstove"], ["rocket", "slugbert"]]) {
-      for (const stage of ["proving", "final"]) for (const seed of [1, 2]) {
+      for (const stage of ["proving", "rooftops"]) for (const seed of [1, 2]) {
         const r = fight(a, b, SHOWMAN_TIER, stage, seed, 1, 60 * 90);
         const what = `${a} v ${b} on ${stage}, seed ${seed}`;
         expect(r.kos.length, `${what}: no KO in 90 s`).toBe(1);

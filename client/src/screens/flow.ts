@@ -46,14 +46,15 @@ export function menus(): Nav {
       if (mode === "create") return nav.create();
       if (mode === "library") return nav.library();
       if (mode === "maps") return nav.maps();
+      if (mode === "mapdraw") return nav.mapDraw();
       if (mode === "bounties") return new BountiesScreen(() => nav.title());
       if (mode === "feedback") return new FeedbackScreen(() => nav.title());
       return new SettingsScreen(() => nav.title(), () => { signOut(); forgetLibrary(); forgetBounties(); forgetMadeMaps(); return activity ? signInScreen(nav) : nav.guest(); });
     }, (id) => nav.community(id), () => (crazyGames ? new WaitScreen(crazyGamesLogin(), () => nav.title(), (error) => signInScreen(nav, error)) : signInScreen(nav))),
     // inside CrazyGames a lost session goes back to the CrazyGames user, if there is one
     guest: () => new WaitScreen(crazyGames ? crazyGamesPlayer() : guestSignIn(), () => nav.title(), (error) => signInScreen(nav, error)),
-    create: (pad, hint) => new CreateScreen(nav, pad, hint),
-    describe: (pad, hint) => new DescribeScreen(nav, pad, hint),
+    create: (pad, hint, back) => new CreateScreen(nav, pad, hint, back),
+    describe: (pad, hint, back) => new DescribeScreen(nav, pad, hint, back),
     generating: (entry) => new GeneratingScreen(nav, entry),
     library: (focus) => new LibraryScreen(nav, focus),
     community: (open) => new CommunityScreen(nav, open),

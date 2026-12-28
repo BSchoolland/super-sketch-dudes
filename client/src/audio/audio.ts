@@ -2,7 +2,7 @@ import type { GameEvent, Move, State } from "../../../shared/types";
 import { defOf } from "../../../shared/fighter";
 import { C } from "../../../shared/config";
 import { panOf, play } from "./engine";
-import type { Voice } from "./synth";
+import type { Voice } from "./engine";
 import * as S from "./sounds";
 import { music } from "./music";
 import { playFighterSounds } from "./fighter-sounds";
@@ -89,7 +89,7 @@ export class StateSounds {
       if (f.action !== "smashCharge") { this.grain.delete(f.slot); continue; }
       const left = (this.grain.get(f.slot) ?? 0) - dt;
       if (left > 0) { this.grain.set(f.slot, left); continue; }
-      this.grain.set(f.slot, 0.07);
+      this.grain.set(f.slot, S.CHARGE_EVERY);
       const level = Math.min(1, f.charge / C.SMASH_CHARGE_MAX);
       play((v) => S.charge(v, level), { x: f.x, vary: 0 });
     }

@@ -1,0 +1,1 @@
+This fighter has been through this pass before, and you're replacing everything that pass made: its `taunt` move and `{{WORK}}/cells/taunt.png`, its win pose, and all its sounds. Come up with your own from scratch: think of a new taunt, draw it over the old one, and rewrite the `taunt` move and its drawing code to match.

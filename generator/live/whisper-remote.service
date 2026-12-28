@@ -1,0 +1,23 @@
+# systemd system unit on the Cell's laptop: a Whisper server for the homeserver's sound passes, reached only through
+# the homeserver's ssh tunnel (sketch-whisper-cell.service). Its code is in /opt/whisper, put there by whisper-remote.sh.
+[Unit]
+Description=Whisper for the Super Sketch Dudes sound passes (the homeserver's second Whisper)
+
+[Service]
+User=whisper
+Group=root
+UMask=0007
+RuntimeDirectory=whisper
+RuntimeDirectoryMode=0770
+WorkingDirectory=/opt/whisper
+Environment=HOME=/opt/whisper
+Environment=WHISPER_DEVICE=cpu
+Environment=WHISPER_MODEL=medium
+Environment=WHISPER_THREADS=8
+Environment=WHISPER_IDLE=900
+ExecStart=/opt/whisper/venv/bin/python -E /opt/whisper/whisper-server.py /run/whisper/whisper.sock
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

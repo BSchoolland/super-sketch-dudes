@@ -8,26 +8,17 @@ NAME=${1:-sketch-battle}; PORT=${2:-3008}; BASE=${3:-/}
 npm run check
 SKETCHBATTLE_BASE=$BASE npm run build
 BUILD=$(git rev-parse --short HEAD)
+# now and then a GitHub runner can't reach the server for a while
+SECONDS=0
+until ssh -o ConnectTimeout=5 ssd-server true; do
+  [ "$SECONDS" -lt 120 ] || { echo "couldn't reach ssd-server for 2 minutes; nothing was deployed, run this again" >&2; exit 1; }
+  sleep 5
+done
 ssh ssd-server "mkdir -p ~/$NAME/dist"
 # a page from the previous build can still be mid-match and fetch its hashed assets (music): those stay a week
 rsync -az --delete --exclude /client/assets/ dist/ ssd-server:~/$NAME/dist/
 rsync -az dist/client/assets/ ssd-server:~/$NAME/dist/client/assets/
 ssh ssd-server "find ~/$NAME/dist/client/assets -type f -mtime +7 -delete"
 rsync -az package.json package-lock.json ssd-server:~/$NAME/
-# the server reads GENERATOR_TOKEN and GENERATOR_ALERT_WEBHOOK, named FORGE_* before: each joins its old line in .env with
-# its value, and the old line stays for a rolled-back build. Drop this once it has run on every site.
-ssh ssd-server bash -s -- "$NAME" <<'ENV'
-cd ~/"$1"
-[ -f .env ] || exit 0
-for old in FORGE_TOKEN FORGE_ALERT_WEBHOOK; do
-  new="GENERATOR_${old#FORGE_}"
-  grep -Eq "^(export )?$new=" .env && continue
-  line=$(sed -nE "s/^(export )?$old=/\1$new=/p" .env | tail -n 1)
-  [ -n "$line" ] || continue
-  [ -z "$(tail -c 1 .env)" ] || echo >> .env
-  echo "$line" >> .env
-  echo "$1/.env: $new added beside $old"
-done
-ENV
 ssh ssd-server "cd ~/$NAME && npm install --omit=dev --no-audit --no-fund >/dev/null && set -a && [ -f .env ] && . ./.env; set +a; export PORT=$PORT BUILD=$BUILD SKETCHBATTLE_BASE=$BASE && (pm2 describe $NAME >/dev/null 2>&1 && pm2 restart $NAME --update-env || pm2 start dist/server.mjs --name $NAME) && pm2 save >/dev/null"
 echo "deployed: https://supersketchdudes.com$BASE"

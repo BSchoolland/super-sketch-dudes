@@ -41,6 +41,19 @@ export async function tellBen(text: string): Promise<void> {
   await run(SEND, [config().channel, `<@${config().ping}> ${text}`]);
 }
 
+/** What the players would call each image, by its file name in the character's cells folder. */
+const IMAGES: Record<string, string> = { sheet: "sprite sheet", "taunt-sheet": "taunt picture", "win-sheet": "win pose" };
+
+/** An image Codex couldn't make, once the paid API has answered. Pings Ben only when the API drew it (`apiError` null). */
+export async function alertNoCodexImage(i: { fighterId: string; file: string; codexError: string }, apiError: (Error & { code?: string }) | null): Promise<void> {
+  const name = process.env.GENERATOR_CHARACTER;
+  const which = `${name ? `**${name}** · ` : ""}\`${i.fighterId}\` · ${IMAGES[i.file] ?? i.file}`;
+  const codex = `Codex: \`${i.codexError.slice(0, 300)}\``;
+  if (!apiError) return tellBen(`⚠️ ${which}: Codex couldn't make it, so the paid API drew it.\n${codex}`);
+  const outcome = apiError.code === "moderation_blocked" ? "OpenAI's safety filter refused it on the paid API too" : `the paid API failed too: \`${apiError.message.slice(0, 300)}\``;
+  await run(SEND, [config().channel, `${which}: not drawn. Codex couldn't make it, and ${outcome}.\n${codex}`]);
+}
+
 const title = (s: Submission) => `**${s.name || "(no name)"}** by ${s.playerName} · \`${s.fighterId}\``;
 
 /** A character at least one judge flagged, whatever came of it. */

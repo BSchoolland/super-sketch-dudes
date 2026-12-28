@@ -1,7 +1,7 @@
 import { packInput, unpackInput, type InputFrame } from "../../../shared/input";
 import { site } from "../base";
 import { sessionTrace } from "../telemetry/events";
-import { CLOSE_CANNOT_RESUME, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../../../shared/resume";
+import { CLOSE_CANNOT_RESUME, CLOSE_ELSEWHERE, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../../../shared/resume";
 import type { RoomMap } from "../../../shared/lobby";
 
 /** Mid-match, own inputs the relay hasn't confirmed (`final`) for this long mean the link is stuck: a fresh socket takes over. */
@@ -44,6 +44,9 @@ export interface LocalInputs {
   /** Per remote slot still playing: the frame through which it has acknowledged every input of ours. */
   peerAcks: Map<number, number>;
 }
+
+/** Why the relay link ended: it broke, or the player opened the game in another tab. */
+export type CloseCause = "lost" | "elsewhere";
 
 /** How a rollback session reaches the other players. */
 export interface Transport {
@@ -126,7 +129,7 @@ export class WebSocketTransport {
   private inputListeners = new Set<InputsCallback>();
   private hashListeners = new Set<HashCallback>();
   private lobbyListeners = new Set<(message: RelayMessage) => void>();
-  private closeListeners = new Set<() => void>();
+  private closeListeners = new Set<(cause: CloseCause) => void>();
   private resumeListeners = new Set<(ack: number) => void>();
   private roundTrip = 0;
   private id = 0;
@@ -246,7 +249,7 @@ export class WebSocketTransport {
     return removeListener(this.lobbyListeners, cb);
   }
 
-  onClose(cb: () => void): Unsubscribe {
+  onClose(cb: (cause: CloseCause) => void): Unsubscribe {
     this.closeListeners.add(cb);
     return removeListener(this.closeListeners, cb);
   }
@@ -276,7 +279,7 @@ export class WebSocketTransport {
     this.closed = true;
     this.stopHealing();
     this.dropAttempts();
-    for (const listener of this.closeListeners) listener();
+    for (const listener of this.closeListeners) listener("lost");
   }
 
   private listen(ws: WebSocket): void {
@@ -290,13 +293,13 @@ export class WebSocketTransport {
       }
       if (ws !== this.ws || this.closed || event.code === CLOSE_SUPERSEDED) return;
       // a broken socket is replaced (see watch); the relay's own verdicts and a clean close end it
-      if (this.id && event.code !== 1000 && event.code !== 4001) {
+      if (this.id && event.code !== 1000 && event.code !== 4001 && event.code !== CLOSE_ELSEWHERE) {
         this.stuckAt ??= performance.now();
         if (!this.match) this.healing ??= setInterval(() => this.watch(), 250);
         return;
       }
       this.closed = true;
-      for (const listener of this.closeListeners) listener();
+      for (const listener of this.closeListeners) listener(event.code === CLOSE_ELSEWHERE ? "elsewhere" : "lost");
     });
   }
 

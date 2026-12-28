@@ -1,14 +1,13 @@
 // Runs the character generator on one drawing, no server.
 // Usage: npx tsx generator/cli.ts <drawing.png> <outdir> [--name Player] [--url /gen-test] [--hint-name N] [--hint-desc D]
 // Writes <outdir>/bundle.json (cell URLs under --url/cells), cells/, payload.json, report.json.
+import "./load-env";
 import fs from "node:fs";
 import path from "node:path";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
 import type { GeneratedBundle } from "../shared/gen/load";
-import { loadGeneratorEnv } from "./env";
 import { prepareCharacter, runCharacter, type JobSpec } from "./character";
 
-loadGeneratorEnv();
 const args = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args.splice(i, 2)[1] : d; };
 const player = opt("name", "Player");

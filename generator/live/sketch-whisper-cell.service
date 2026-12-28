@@ -1,0 +1,13 @@
+# systemd --user unit: an ssh tunnel from this machine to the Whisper server on the Cell's laptop (192.168.1.125,
+# whisper-remote.service there), so sketch-whisper.service can hand it requests. No port is opened on either side.
+# Install: cp to ~/.config/systemd/user/, systemctl --user daemon-reload && systemctl --user enable --now sketch-whisper-cell
+[Unit]
+Description=Tunnel to the Whisper server on the Cell's laptop
+
+[Service]
+ExecStart=/usr/bin/ssh -N -i %h/.ssh/cell_admin -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o StreamLocalBindUnlink=yes -L %t/sketch-whisper-cell.sock:/run/whisper/whisper.sock root@192.168.1.125
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

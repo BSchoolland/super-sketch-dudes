@@ -1,6 +1,7 @@
 import express from "express";
 import { attachSchool } from "./school";
 import { attachFeedback } from "./feedback";
+import { attachNotes } from "./notes";
 import { attachStats } from "./stats-api";
 import { attachReplays } from "./replays";
 import { FEEDBACK_ADMIN } from "../shared/feedback";
@@ -22,7 +23,7 @@ import { attachBounties, loadBounties } from "./bounties";
 import { attachMapJobs } from "./map-jobs";
 import { attachMapCommunity } from "./map-community";
 import { attachBrawlStats } from "./brawl-stats";
-import { attachEvents, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
+import { attachEvents, endUncarried, initEvents, requestErrors, requestEvents, watchProcess } from "./events";
 import { iceConfigured } from "./ice";
 import { restoreHandoff, saveHandoff } from "./handoff";
 import { sweepGuests } from "./guests";
@@ -30,9 +31,6 @@ import { OLD_HOST, oldHostPage } from "./oldhost";
 import { attachHome } from "./home";
 import { attachSharePages, attachShareApi } from "./share";
 import { CRAZYGAMES_JWKS } from "./crazygames";
-import { legacyWorkerRoutes } from "./worker-auth";
-import { legacyPageCalls } from "./legacy-pages";
-import { migrateDataNames } from "./data-names";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -44,7 +42,6 @@ const at = (p: string, ...more: string[]): string[] => [...new Set([p, `${BASE}$
 const PLAY = "/play";
 const DATA_DIR = process.env.SKETCHBATTLE_DATA ?? path.join(root, "server-data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
-migrateDataNames(DATA_DIR);
 initEvents(DATA_DIR);
 const processEvent = watchProcess({ port: PORT, base: BASE, node: process.version }, () => saveHandoff(DATA_DIR));
 
@@ -52,10 +49,9 @@ const app = express();
 // API answers are never cached or revalidated: Safari can turn a 304 into an empty body when its copy is gone,
 // which every JSON caller then fails to parse ("The string did not match the expected pattern")
 app.set("etag", false);
-app.use(legacyWorkerRoutes, legacyPageCalls);
 // a finished character carries nine PNG cells + a sheet as base64; a new character carries its drawing
 // a made map's files (MAP_PAYLOAD_MAX, base64) and a map maker's two drawings with their strokes: generous, a developer tool for now
-app.use((req, res, next) => express.json({ limit: req.path.includes("/worker/map-jobs/") ? "90mb" : req.path.endsWith("/maps") ? "24mb" : req.path.includes("/worker/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") ? "4mb" : req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : "8kb" })(req, res, next));
+app.use((req, res, next) => express.json({ limit: req.path.includes("/worker/map-jobs/") ? "90mb" : req.path.endsWith("/maps") ? "100mb" : req.path.includes("/worker/") || req.path.endsWith("/characters/import") || req.path.endsWith("/cells") ? "12mb" : req.path.endsWith("/cpu") ? "4mb" : req.path.includes("/games") ? "40mb" : req.path.endsWith("/events") ? "256kb" : req.path.endsWith("/source") ? "4mb" : req.path.endsWith("/characters") ? "4mb" : req.path.endsWith("/feedback") || req.path.endsWith("/feedback/response") ? "2mb" : "8kb" })(req, res, next));
 const api = express.Router();
 app.use(at("/api", `${PLAY}/api`), api);
 api.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
@@ -64,10 +60,6 @@ api.use(requestEvents());
 api.get("/health", (_req, res) => res.json({ ok: true, build: process.env.BUILD ?? "dev" }));
 
 const GENERATOR_TOKEN = process.env.GENERATOR_TOKEN ?? "";
-for (const old of ["FORGE_TOKEN", "FORGE_ALERT_WEBHOOK"]) {
-  const now = old.replace("FORGE_", "GENERATOR_");
-  if (process.env[old] && !process.env[now]) throw new Error(`${old} is set and ${now} isn't: it's ${now} now (scripts/deploy.sh adds it to a site's .env)`);
-}
 if (!GENERATOR_TOKEN) console.warn("GENERATOR_TOKEN unset: the generator worker and game bundle uploads are disabled");
 const ice = iceConfigured();
 if (!ice.stun || !ice.turn) console.warn(`peer-to-peer: ${ice.stun} STUN and ${ice.turn} TURN servers (RTC_STUN, RTC_TURN, RTC_TURN_SECRET); pairs that can't connect directly play over the relay`);
@@ -102,6 +94,7 @@ attachBounties(api);
 // generator isn't resting), served under map-gen/
 const mapGenDir = attachMapJobs(api, { token: GENERATOR_TOKEN, dataDir: DATA_DIR, genBase: `${BASE}/map-gen`, resting: (now) => !!generatorResting(now) });
 attachMapCommunity(api, { dataDir: DATA_DIR });
+endUncarried();
 // guests who stopped coming back; a failed sweep is an error on the process event, not a crash loop at every boot
 const sweep = (): void => {
   try {
@@ -129,6 +122,7 @@ attachBrawlStats(api, DATA_DIR);
 attachSchool(api);
 // on a DEV_LOGIN server, ?dev=ben reads and answers feedback
 attachFeedback(api, { dataDir: DATA_DIR, admins: [FEEDBACK_ADMIN, ...(process.env.DEV_LOGIN === "1" ? ["dev-ben"] : [])] });
+attachNotes(api, { dataDir: DATA_DIR, token: GENERATOR_TOKEN });
 attachStats(api);
 attachReplays(api, DATA_DIR);
 // the one-line log that builds from before wide events still post to
@@ -163,8 +157,6 @@ attachSharePages(app, { at, base: `${BASE}/`, indexFile: path.join(clientDir, "i
 // house fighters keep their URLs across builds, so they're kept only briefly, with no ETag or Last-Modified: a browser
 // downloads them again rather than revalidating (Safari can turn a 304 into an empty body)
 app.use(at("/house"), express.static(path.join(clientDir, "house"), { maxAge: "5m", etag: false, lastModified: false }));
-// a page loaded before the shipped maps' folder was named maps/ fetches them from forged/ (legacy-pages.ts)
-app.use(at("/forged"), express.static(path.join(clientDir, "maps"), staticOpts));
 app.use(at("/"), express.static(clientDir, staticOpts));
 // the privacy notice and terms: plain pages beside the game (privacy.html is the URL Google's consent screen has)
 for (const page of ["privacy", "terms"]) app.get(at(`/${page}`), (_req, res) => res.sendFile(path.join(clientDir, `${page}.html`)));

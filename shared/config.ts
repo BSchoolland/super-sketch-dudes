@@ -77,4 +77,4 @@ export const CHARACTER_JOB_MINUTES = 25;
 /** How long a map generator run may take (the worker's limit; the site waits two minutes more before it takes a job back). Generous: maps are a developer tool for now. */
 export const MAP_JOB_MINUTES = 60;
 /** How long the character generator's second pass (a character's sounds and taunt) may take; the site takes a job back two minutes after. */
-export const POLISH_JOB_MINUTES = 20;
+export const POLISH_JOB_MINUTES = 30;

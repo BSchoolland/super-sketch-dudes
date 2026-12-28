@@ -1,9 +1,10 @@
 // Queues the character generator's second pass (a character's own sounds and its taunt) on characters that already exist.
 // Usage: npx tsx scripts/polish-queue.ts <fighterId>... [--again] [--first-pass-job <jobId>]
-//        npx tsx scripts/polish-queue.ts --unpolished      lists every finished character without them; queues nothing
+//        npx tsx scripts/polish-queue.ts --unpolished      lists every finished character without its own sounds; queues nothing
 // --again redoes a character that has them; --first-pass-job names the first-pass job whose session to resume (one id only;
 // the site knows it for characters it made itself). SITE and GENERATOR_TOKEN come from the generator's env (generator/env.ts).
 import { loadGeneratorEnv } from "../generator/env";
+import { hasOwnSounds } from "../shared/gen/load";
 
 loadGeneratorEnv();
 const args = process.argv.slice(2);
@@ -25,7 +26,7 @@ if (unpolished) {
     const b = await fetch(new URL(c.bundleUrl.replace(/^\/(?:sketch-battle|play)\/(?=gen\/)/, "/"), origin));
     if (!b.ok) throw new Error(`${c.id}: GET ${c.bundleUrl}: HTTP ${b.status}`);
     const bundle = await b.json();
-    if (!bundle.sounds && !bundle.sprite?.cells?.taunt) console.log(`${c.id}\t${c.name}`);
+    if (!hasOwnSounds(bundle)) console.log(`${c.id}\t${c.name}`);
   }
 } else {
   let failed = 0;

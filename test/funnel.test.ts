@@ -82,6 +82,7 @@ describe("funnel", () => {
       session("s-ghost", T0, { seq: 1 }),
       session("s-headless", T0, { ua: "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/153.0.0.0 Safari/537.36" }),
       session("s-crawler", T0, { ua: "DuckDuckBot/1.0; (+http://duckduckgo.com/duckduckbot.html)" }),
+      session("s-meta", T0, { player: { id: "guest-meta", name: "Meta" }, ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 (compatible; meta-externalagent/1.1 (+https://developers.f" }),
       session("s-bench", T0, { player: { id: "bot-host", name: "Host" } }),
       session("s-ben", T0, { player: { id: "discord-1", name: "Owner" } }),
       session("s-ben-tab", T0 - 1000, { screens: ["SignInScreen"], source: itch("s-ben-tab", T0) }),
@@ -91,7 +92,7 @@ describe("funnel", () => {
     ], T0 - DAY, "UTC", STAFF);
     expect(f.rows).toEqual([{ source: "(unrecorded)", counts: { ...only(f.total), arrived: 2 } }]);
     expect(f.screenless).toBe(1);
-    expect(f.excluded).toEqual({ sessions: 7, visitors: 6, why: { "headless browser": 1, "bot user agent": 1, "bench bot account": 1, "staff account": 4 } });
+    expect(f.excluded).toEqual({ sessions: 8, visitors: 7, why: { "headless browser": 1, "bot user agent": 2, "bench bot account": 1, "staff account": 4 } });
   });
 
   it("counts drawings sent by their owner, and says when an owner has no session in the window", () => {

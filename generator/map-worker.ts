@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { endUnmade, type ClaimPause } from "./claim-pause";
 import { runMap, type MapJobSpec } from "./map";
+import { draining, drainCounts } from "./drain";
 import { moderateMap, ModerationUnavailable } from "./moderate";
 import { alertFlagged, tellBen, type Submission } from "./mod-alerts";
 
@@ -86,8 +87,9 @@ async function handle(io: MapWorkerIO, job: MapJobSpec): Promise<void> {
 /** The map loop: never behind the character loop, never in its slots. */
 export async function pollMaps(io: MapWorkerIO): Promise<void> {
   let running = 0;
+  drainCounts(() => running);
   for (;;) {
-    if (running >= MAP_CONCURRENCY || !io.pause.open(Date.now()) || Date.now() < judgesDownUntil) { await sleep(500); continue; }
+    if (draining || running >= MAP_CONCURRENCY || !io.pause.open(Date.now()) || Date.now() < judgesDownUntil) { await sleep(500); continue; }
     let job: MapJobSpec | null = null;
     try {
       const res = await io.api("/map-jobs/next", undefined, false);

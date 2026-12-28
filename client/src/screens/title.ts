@@ -8,17 +8,21 @@ import { activity } from "../activity";
 import { crazyGames } from "../crazygames";
 import { myLibrary, refreshLibrary } from "../fighters";
 import { standingWords } from "./character";
-import { myBounties, refreshBounties } from "../bounties";
+import { myBounties, refreshBounties, seeMapNudge } from "../bounties";
 import { drawLevelBadge, drawStatus, drawXpRing } from "./status";
 import { myMadeMaps, refreshMadeMaps } from "../mapgen/api";
 import { bg, card, grow, keyHint, keysInHand, label, small, title, hover, clicked, goTo, type Screen, INK } from "./ui";
 import { pointer } from "../input/pointer";
 import { drawAvatar } from "./images";
 import { MenuBrawl } from "./brawl";
-import { drawNewSticker } from "./sticker";
+import { drawBetaSticker, drawNewSticker } from "./sticker";
 import { UpdateCard } from "./updatecard";
+import { leaving } from "../telemetry/events";
 import { FeedbackResponseCard } from "./feedbackcard";
+import { MapNudgeCard } from "./mapnudge";
 import { unseenResponses } from "../feedback";
+import { unseenNotes } from "../notes";
+import { NoteCard } from "./notecard";
 import { MENU_CARD } from "../../../shared/stages/menu";
 import { HOME_COPY } from "../../../server/home-copy";
 import { aboutOpen, hasAbout, openAbout } from "../about";
@@ -34,7 +38,7 @@ function menuCards(n: number): { x: number; w: number; h: number; step: number }
   return { x: MENU_CARD.x, w: MENU_CARD.w, h, step: h + gap };
 }
 
-export type Mode = "battle" | "library" | "create" | "bounties" | "maps" | "settings" | "feedback";
+export type Mode = "battle" | "library" | "create" | "bounties" | "maps" | "mapdraw" | "settings" | "feedback";
 
 const NOTE = { x: 36, y: 24, w: 290, h: 120 };
 /** `sel` for the FEEDBACK note in the top left, above the menu, and a guest's SIGN IN in the top right. */
@@ -144,7 +148,7 @@ export function drawLegalLinks(ctx: CanvasRenderingContext2D, live: boolean): vo
     if (over) { inkLine(ctx, x, y + 4, x + w, y + 4, INK, 1.2); document.body.style.cursor = "pointer"; }
     if (live && clicked(hit.x, hit.y, hit.w, hit.h)) {
       if (crazyGames) window.open(`${site.base}${page}?from=crazygames`, "_blank", "noopener");
-      else location.href = `${site.base}${page}`;
+      else { leaving(page); location.href = `${site.base}${page}`; }
     }
     x += w + (small() ? size * 1.4 : 22);
   }
@@ -158,7 +162,8 @@ export class TitleScreen implements Screen {
   get items(): { id: Mode; name: string; desc: string }[] {
     return [
       { id: "battle", name: "BATTLE", desc: "Fight the CPU, a friend here, or someone online" },
-      { id: "library", name: "CHARACTERS", desc: this.createNote ? `Yours, everyone else's, and new ones: ${this.createNote}` : "Yours, everyone else's, and new ones" },
+      { id: "create", name: "DRAW A CHARACTER", desc: this.createNote || "Draw your own fighter" },
+      { id: "library", name: "CHARACTERS", desc: "Browse your characters and the community’s" },
       { id: "maps", name: "MAPS", desc: "Draw a stage to fight on" },
       { id: "settings", name: "SETTINGS", desc: "Change settings" },
     ];
@@ -183,6 +188,10 @@ export class TitleScreen implements Screen {
   private whatsNew: UpdateCard | null = unseenReleases.length ? new UpdateCard(unseenReleases.splice(0)) : null;
   /** Ben's responses to their feedback they haven't seen, after what's new. */
   private responses: FeedbackResponseCard | null = null;
+  /** Ben's notes to them they haven't seen, after those. */
+  private notes: NoteCard | null = null;
+  /** Their first map generation and what it's for, after those. */
+  private nudge: MapNudgeCard | null = null;
   /** `onInspect`: a player's character clicked in the brawl, to see and save; `onSignIn`: a guest's SIGN IN. */
   constructor(private onPick: (m: Mode) => Screen, private onInspect: (id: string) => Screen, private onSignIn: () => Screen) {}
   enter(): void {
@@ -193,12 +202,17 @@ export class TitleScreen implements Screen {
       (items) => { if (items.length) this.responses = new FeedbackResponseCard(items); },
       (error: unknown) => console.error("feedback responses failed", error),
     );
+    unseenNotes().then(
+      (notes) => { if (notes.length) this.notes = new NoteCard(notes); },
+      (error: unknown) => console.error("notes failed", error),
+    );
     this.brawl = new MenuBrawl();
   }
   private pick(mode: Mode): Screen {
     sfx.menuConfirm();
     if (mode === "library") seeNews("characters");
     if (mode === "bounties" || mode === "maps") seeNews(mode);
+    if (mode === "maps") seeMapNudge();
     return this.onPick(mode);
   }
   update(dt: number, m: MenuInput): Screen | null {
@@ -210,6 +224,17 @@ export class TitleScreen implements Screen {
     if (this.responses) {
       if (this.responses.update(dt, m)) this.responses = null;
       return null;
+    }
+    if (this.notes) {
+      if (this.notes.update(dt, m)) this.notes = null;
+      return null;
+    }
+    if (!this.nudge && myBounties.board?.mapNudge) this.nudge = new MapNudgeCard();
+    if (this.nudge) {
+      const picked = this.nudge.update(dt, m);
+      if (!picked) return null;
+      this.nudge = null;
+      return picked === "draw" ? this.onPick("mapdraw") : null;
     }
     const n = this.items.length;
     if ((this.sel === SIGN_IN && !offerSignIn()) || (this.sel === BOUNTIES && !myBounties.board)) this.sel = 0;
@@ -231,7 +256,7 @@ export class TitleScreen implements Screen {
     this.t += dt;
     bg(ctx, this.t);
     drawLogo(ctx, 170);
-    const live = !this.whatsNew && !this.responses && !aboutOpen();
+    const live = !this.whatsNew && !this.responses && !this.notes && !this.nudge && !aboutOpen();
     // a fighter in the brawl is on top of the cards it stands on: it takes the hover and the click
     const under = live && pointer.present && this.brawl ? this.brawl.at(pointer.x, pointer.y) : null;
     const tapped = live && pointer.clicked && this.brawl ? this.brawl.at(pointer.tapX, pointer.tapY) : null;
@@ -242,9 +267,10 @@ export class TitleScreen implements Screen {
       if (live && !under && hover(x, y, w, h)) { this.sel = i; document.body.style.cursor = "pointer"; }
       if (live && !tapped && clicked(x, y, w, h)) goTo(this.pick(it.id));
       card(ctx, x, y, w, h, "", i === this.sel);
-      title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK);
+      title(ctx, it.name, x + w / 2, y + h / 2 + 16 + (size - 42) * 0.38, size, INK, "center", w - 40);
       const fresh = it.id === "library" ? "characters" : it.id === "maps" ? it.id : null;
       if (fresh && isNew(fresh)) drawNewSticker(ctx, x + w + 14, y + h / 2 - 4);
+      if (it.id === "maps") drawBetaSticker(ctx, x - 14, y + h / 2 - 4, 0.85);
     });
     // the brawl plays over the menu: fighters stand on the cards and the logo
     if (this.brawl) { this.brawl.update(dt); this.brawl.draw(ctx, dt); }
@@ -279,6 +305,8 @@ export class TitleScreen implements Screen {
     }
     if (under) { this.brawl!.drawHover(ctx, under); document.body.style.cursor = "pointer"; }
     if (this.whatsNew) this.whatsNew.draw(ctx, dt);
-    else this.responses?.draw(ctx);
+    else if (this.responses) this.responses.draw(ctx);
+    else if (this.notes) this.notes.draw(ctx);
+    else this.nudge?.draw(ctx);
   }
 }

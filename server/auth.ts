@@ -4,7 +4,8 @@ import crypto from "node:crypto";
 import type express from "express";
 import { DISCORD_APP_ID, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, isCrazyGames, isGuest, type NameStanding, type Played, type Player } from "../shared/account";
 import type { WideEvent } from "../shared/wide";
-import { markPlayed, nameOf, renamePlayer, seeCards, seeNews } from "./library";
+import { keepSettings, markPlayed, nameOf, renamePlayer, seeCards, seeNews } from "./library";
+import { parseChosenSettings } from "../shared/settings";
 import { FRESH } from "../shared/releases";
 import { adoptGuest, newGuest } from "./guests";
 import { clientIp } from "./school";
@@ -310,7 +311,20 @@ export function attachAuth(api: express.Router, opts: AuthOptions): void {
   api.post("/me/played", (req, res) => {
     const player = playerOf(req);
     if (!player) return res.status(401).json({ error: "not signed in" });
-    res.json(markPlayed(player, gameVersionOf(req)));
+    const played = markPlayed(player, gameVersionOf(req));
+    (res.locals.event as WideEvent | undefined)?.set("settings", played.settings);
+    res.json(played);
+  });
+
+  // their game's settings changed (or it had none on the account yet): kept on the account
+  api.post("/me/settings", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    const settings = parseChosenSettings(req.body);
+    if (typeof settings === "string") return res.status(400).json({ error: settings });
+    (res.locals.event as WideEvent | undefined)?.set("settings", settings);
+    keepSettings(player.id, settings);
+    res.status(204).end();
   });
 
   // they opened something with a NEW sticker on it

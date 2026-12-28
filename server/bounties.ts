@@ -36,6 +36,8 @@ interface PlayerBounties {
   matches: string[];
   /** Numbers waiting rewards' ids. */
   seq: number;
+  /** They've been shown (or found by themselves) what a map generation is for: the nudge isn't shown again. */
+  mapNudged?: boolean;
 }
 
 type Rules = typeof BOUNTY_RULES;
@@ -50,6 +52,7 @@ type Log = { t: number; player: string } & (
   | { what: "spent"; held: number }
   | { what: "spent-map"; maps: number }
   | { what: "refilled" }
+  | { what: "map-nudged" }
 );
 
 /** A match shorter than this (frames at 60 a second) doesn't count. */
@@ -167,7 +170,7 @@ function today(playerId: string, now: number): PlayerBounties {
   const day = dayOf(now).key;
   const was = byPlayer.get(playerId);
   if (was?.day === day) return was;
-  const b: PlayerBounties = { day, cards: [], held: was?.held ?? 0, maps: was?.maps ?? 0, waiting: [], xp: was?.xp ?? 0, matches: [], seq: was?.seq ?? 0 };
+  const b: PlayerBounties = { day, cards: [], held: was?.held ?? 0, maps: was?.maps ?? 0, waiting: [], xp: was?.xp ?? 0, matches: [], seq: was?.seq ?? 0, mapNudged: was?.mapNudged };
   byPlayer.set(playerId, b);
   for (const w of was?.waiting ?? []) convert(b, playerId, w, now, true);
   const dealt = deal(BOUNTY_POOL, BOUNTY_RULES, Math.random, { map: hasReadyMap(playerId) });
@@ -225,6 +228,7 @@ export function boardOf(playerId: string, now = Date.now()): BountyBoard {
   return {
     held: b.held, cap: DRAWING_CAP, gift: giftFor(playerId),
     maps: b.maps, mapCap: MAP_CAP, mapsUnlimited: mapsUnlimited(playerId),
+    mapNudge: !b.mapNudged && b.maps > 0 && !mapsUnlimited(playerId),
     cards: b.cards.flatMap((c) => {
       const d = defOf(c.id);
       // a bounty taken out of the pool mid-day leaves the board
@@ -257,9 +261,19 @@ export function spendMap(playerId: string, now = Date.now()): boolean {
   const b = today(playerId, now);
   if (b.maps < 1) return mapsUnlimited(playerId);
   b.maps--;
+  b.mapNudged = true;
   log({ t: now, player: playerId, what: "spent-map", maps: b.maps });
   save();
   return true;
+}
+
+/** They saw the map nudge: it isn't shown again. */
+export function seeMapNudge(playerId: string, now = Date.now()): void {
+  const b = today(playerId, now);
+  if (b.mapNudged) return;
+  b.mapNudged = true;
+  log({ t: now, player: playerId, what: "map-nudged" });
+  save();
 }
 
 /** Staff fill their pile to the cap, to try things. */
@@ -430,6 +444,13 @@ export function attachBounties(api: express.Router): void {
     const counted = typeof facts === "string" ? facts : countMatch(player.id, report.trace, facts);
     event?.set("bounties", { trace: report.trace, kind: report.kind, guest: isGuest(player.id), ...(typeof counted === "string" ? { skipped: counted } : { xp: counted.xp, draws: counted.draws, maps: counted.maps, waiting: counted.waiting, done: counted.bounties.map((d) => d.id), levels: counted.levels.map((l) => l.level) }) });
     res.json({ payout: typeof counted === "string" ? null : counted, skipped: typeof counted === "string" ? counted : null, board: boardOf(player.id) });
+  });
+
+  api.post("/bounties/map-nudge", (req, res) => {
+    const player = playerOf(req);
+    if (!player) return res.status(401).json({ error: "not signed in" });
+    seeMapNudge(player.id);
+    res.json(boardOf(player.id));
   });
 
   // a waiting reward: into what they hold (as much as fits), or turned into XP

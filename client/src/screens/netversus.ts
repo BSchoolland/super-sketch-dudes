@@ -158,9 +158,11 @@ export class NetVersusScreen extends VersusScreen {
         if (message.t === "gameAt" && message.hash !== swap.hash) { this.swapAt = { hash: message.hash, frame: message.frame }; this.session.keepFrom = message.frame; }
         if (message.t === "go" && !this.go) { this.go = true; telemetry.started(Math.round(this.loadWait * 1000)); }
       }),
-      opts.transport.onClose(() => {
-        telemetry.issue("warn", "closed", `the relay connection closed at frame ${this.session.state.frame}`);
-        this.failure = { title: "CONNECTION LOST", detail: "The relay closed", automatic: false };
+      opts.transport.onClose((cause) => {
+        telemetry.issue("warn", "closed", `the relay connection closed (${cause}) at frame ${this.session.state.frame}`);
+        this.failure = cause === "elsewhere"
+          ? { title: "OPENED IN ANOTHER TAB", detail: "This match goes on in your other tab", automatic: false }
+          : { title: "CONNECTION LOST", detail: "The relay closed", automatic: false };
         this.session.waiting = true;
       }),
     );

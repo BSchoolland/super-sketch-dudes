@@ -11,7 +11,7 @@ const base = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv
 const shotsAt = process.argv.indexOf("--shots");
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : "/tmp/ssd-ctxloss-shots";
 fs.mkdirSync(shots, { recursive: true });
-const STAGES = ["rooftops", "skyline", "stadium", "proving"];
+const STAGES = ["rooftops", "skyline", "proving"];
 
 /** Keeps every canvas the page makes and every pattern, so the check can blank them the way a lost context does. */
 function instrument() {

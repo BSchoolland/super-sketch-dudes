@@ -9,7 +9,8 @@ import { live, play } from "./engine";
  * Each fighter's own sounds (bundle.sounds, from the character generator's second pass), over the synthesised core.
  * A move's "start" sound belongs to that move: it fades out fast when the fighter is knocked out of it, and the
  * fighter's next move with a sound replaces it. A move can have more sounds at later frames (`<move>@<frame>`, a charge's
- * release): each replaces the one playing the same way. A projectile's hit has its own (`<kind>@hit`).
+ * release): each replaces the one playing the same way. A move's "hit" sound plays on its first hit of each use, so a
+ * multi-hit move doesn't stack it, and a grab catching someone counts as its hit; a projectile's hit has its own (`<kind>@hit`), on every hit.
  */
 
 /** The MEME SOUNDS setting: off, fighters play only the game's own sounds. */
@@ -57,6 +58,9 @@ async function decode(url: string): Promise<AudioBuffer> {
 /** The "start" sound each fighter slot is playing, so being knocked out of the move can cut it. */
 const playing = new Map<number, { move: string; source: AudioBufferSourceNode; gain: GainNode }>();
 
+/** The move use (moveInstance) each fighter slot last played its move's hit sound for, and on what frame (a new match starts over at frame 0). */
+const hitSounded = new Map<number, { instance: number; frame: number }>();
+
 /** States a fighter is knocked into: a move's sound stops when its fighter lands in one. */
 const KNOCKED: ReadonlySet<Action> = new Set<Action>(["hitstun", "tumble", "knockdown", "grabbed", "thrown", "shieldBreak", "dead", "respawn"]);
 
@@ -73,6 +77,7 @@ function cut(slot: number): void {
 export function cutFighterSounds(): void {
   for (const slot of [...playing.keys()]) cut(slot);
   reached.clear();
+  hitSounded.clear();
 }
 
 /** How far into its move each fighter slot was when last looked at, for its frame sounds. */
@@ -175,11 +180,18 @@ export function fighterSoundOps(state: State, events: readonly GameEvent[]): Sou
         ops.push({ op: "cut", frame: e.frame, slot: e.slot }, { op: "play", frame: e.frame, cue, x: e.x, owner: { slot: e.slot, move: e.move } });
         break;
       }
-      case "hit": {
-        const name = e.proj !== undefined ? `${e.proj}@hit` : e.move;
+      case "hit":
+      case "grab": {
+        const name = e.t === "hit" && e.proj !== undefined ? `${e.proj}@hit` : e.move;
         if (name === undefined) break;
         const cue = cueOf(state, e.attacker, name);
-        if (cue?.on === "hit") ops.push({ op: "play", frame: e.frame, cue, x: e.x });
+        if (cue?.on !== "hit") break;
+        if (e.t === "grab" || e.proj === undefined) {
+          const instance = state.fighters[e.attacker].moveInstance, last = hitSounded.get(e.attacker);
+          if (last && last.instance === instance && last.frame <= e.frame) break;
+          hitSounded.set(e.attacker, { instance, frame: e.frame });
+        }
+        ops.push({ op: "play", frame: e.frame, cue, x: e.x });
         break;
       }
       case "hookError": ops.push({ op: "cut", frame: e.frame, slot: e.slot }); break;

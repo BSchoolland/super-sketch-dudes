@@ -1,12 +1,14 @@
 # The character generator
 
 Turns a player's drawing into a fighter. Runs on Ben's machine as a worker that polls the site;
-the site never calls in. One job = one character = one Opus session with full tools.
+the site never calls in. One job = one character = one agent session with full tools.
 
 ```
 generator/
   worker.ts        poll loop: claim job -> runCharacter -> post bundle (or failure). N jobs in parallel.
-  character.ts     runCharacter: a git worktree per job, `claude -p` (claude-opus-5-5) on PROMPT.md, reads back payload.json
+  character.ts     runCharacter: a git worktree per job, an agent on PROMPT.md, reads back payload.json
+  agent.ts         runAgent: one session in a worktree. GENERATOR_MODEL gpt-* runs `codex exec` on the login in CODEX_HOME
+                   (~/.codex by default; maps still go through Claude Code), anything else `claude -p`
   PROMPT.md        the agent's prompt
   cli.ts           runCharacter on one local drawing, no server
   tools/           what the agent runs: sheet.ts, check.ts, preview.ts, deploy.ts (and the second pass's, below)
@@ -46,9 +48,10 @@ sounds and a taunt, its gameplay untouched. The character plays meanwhile; its l
 
 ```
   polish-worker.ts   the loop: claim -> fetch the live bundle -> runPolish -> post the polished version (or failure). POLISH_CONCURRENCY (2) slots
-  polish.ts          runPolish: a worktree, `claude -p` on POLISH-PROMPT.md, the gate again on what it left
+  polish.ts          runPolish: a worktree, an agent on POLISH-PROMPT.md, the gate again on what it left
   POLISH-RESUMED.md  the opening when it resumes the character's own first-pass session
   POLISH-FRESH.md    the opening when it can't: a fresh session briefed from the live bundle
+  POLISH-REDO.md     added when the character already has its sounds (`--again`): replace the lot, taunt included
   POLISH-PROMPT.md   the rest: sounds, the taunt, polish-deploy
   polish-gate.ts     plays exactly like the live fighter (defs, a frame-for-frame match and every move, the CPU study),
                      the taunt is a taunt, every declared sound is there and passes
@@ -76,7 +79,8 @@ sounds and a taunt, its gameplay untouched. The character plays meanwhile; its l
    after POLISH_JOB_MINUTES (shared/config.ts, 20; `POLISH_TIMEOUT_MIN` on the worker) + 2 and it goes back in line once.
 
 Backfill: `POST /api/worker/polish/queue { fighterId, firstPassJob?, again? }`, or `npx tsx scripts/polish-queue.ts <id>...`
-(`--unpolished` lists the characters without sounds or a taunt). generator/live/update.sh waits for running second passes, and
+(`--unpolished` lists the characters without sounds). The site hands out one
+backfill every 8 minutes (`BACKFILL_GAP_MS`), so a big redo stays under Codex's image rate limit. generator/live/update.sh waits for running second passes, and
 leaves `~/.local/state/sketch-generator/update-waiting` so the worker claims no new one until it has moved.
 
 ## A name
@@ -90,5 +94,5 @@ per outage). A flagged name goes to the moderation channel. Sessions are kept un
 ## Running it
 
 `GENERATOR_TOKEN=... SITE=https://supersketchdudes.com OPENAI_API_KEY=... npx tsx generator/worker.ts`
-under `systemd --user` (unit in `generator/generator.service`; generator/live/migrate-host.sh moves the `sketch-forge*` units installed before the rename to these names). Logs one line per tool call per job to stdout and
+under `systemd --user` (unit in `generator/generator.service`). Logs one line per tool call per job to stdout and
 keeps every job's prompt, session stream, fighter, payload and cells under `generator/runs/<jobId>/`.

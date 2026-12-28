@@ -9,7 +9,7 @@ import { matchTrace, TRACE_RE, type WideEvent } from "../shared/wide";
 import { finish, newTrace, openEvent } from "./events";
 import { recordPlays } from "./library";
 import { iceServers } from "./ice";
-import { CLOSE_CANNOT_RESUME, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../shared/resume";
+import { CLOSE_CANNOT_RESUME, CLOSE_ELSEWHERE, CLOSE_SUPERSEDED, RESUME_GRACE_MS } from "../shared/resume";
 import { fightBlock } from "../shared/lobby";
 import { onMapsChanged } from "./map-jobs";
 import { roomMaps } from "./map-community";
@@ -504,6 +504,14 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
           c.name = player.name;
           c.player = player.id;
           event.set("name", c.name);
+          // one game per player: the page they opened last takes over from any other
+          for (const other of [...clients.values()]) {
+            if (other === c || other.player !== player.id) continue;
+            if (other.grace) clearTimeout(other.grace);
+            other.grace = null;
+            dropClient(other, { code: CLOSE_ELSEWHERE, reason: "opened in another tab" }, `replaced by client ${c.id}`);
+            other.ws.close(CLOSE_ELSEWHERE, "opened in another tab");
+          }
           if (c.room) broadcast(c.room, roomInfo(c.room));
           break;
         }
@@ -762,8 +770,8 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
       }
     });
     ws.on("close", (code, reason) => {
-      // a socket a resume replaced
-      if (c.ws !== ws) return;
+      // a socket a resume replaced, or a client already dropped (another tab took over)
+      if (c.ws !== ws || clients.get(c.id) !== c) return;
       const exit = { code, reason: String(reason).slice(0, 120) };
       // mid-match a broken socket keeps its slot for a while: a fresh socket can resume it (the others play on meanwhile)
       const m = c.room?.match;

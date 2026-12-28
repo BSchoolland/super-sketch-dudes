@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAP_JOB_MINUTES } from "../shared/config";
-import { GenerationError, makeWorktree, removeWorktree, runAgent, runsTool, type GeneratorIO } from "./character";
+import { claudeCode, GenerationError, runAgent, type GeneratorIO } from "./agent";
+import { makeWorktree, removeWorktree, runsTool } from "./character";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TIMEOUT_MS = Number(process.env.MAP_GENERATOR_TIMEOUT_MIN ?? MAP_JOB_MINUTES) * 60_000;
@@ -56,7 +57,7 @@ export async function runMap(job: MapJobSpec, inputs: { drawing: string; markup:
   await io.progress(MAP_STAGES[0]);
 
   const payloadFile = path.join(work, "payload.json");
-  const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(payloadFile), { timeoutMs: TIMEOUT_MS, stages: MAP_STAGES, stageOf: mapStage });
+  const result = await runAgent(wt, prompt, dir, io, () => fs.existsSync(payloadFile), { timeoutMs: TIMEOUT_MS, stages: MAP_STAGES, stageOf: mapStage, harness: claudeCode });
   fs.writeFileSync(path.join(dir, "agent-final.txt"), result.text);
   if (!fs.existsSync(payloadFile)) throw new GenerationError(`the agent finished without deploying: ${result.text.trim().slice(0, 300)}`);
   const p = JSON.parse(fs.readFileSync(payloadFile, "utf8")) as { name: string; files: Record<string, string>; report?: { check?: unknown } };

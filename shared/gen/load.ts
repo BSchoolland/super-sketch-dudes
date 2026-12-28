@@ -143,8 +143,8 @@ export async function buildGenerated(b: GeneratedBundle): Promise<FighterDef> {
   return def;
 }
 
-/** Whether the character generator's second pass has been on it: it has its own sounds or a drawn taunt. */
-export const hasSecondPass = (c: { sounds?: unknown; sprite: { cells: Record<string, unknown> } }): boolean => !!c.sounds || !!c.sprite.cells.taunt;
+/** Whether it has its own sounds, which only the second pass makes. A taunt doesn't tell: the first pass can draw one too. */
+export const hasOwnSounds = (c: { sounds?: object }): boolean => !!c.sounds && Object.keys(c.sounds).length > 0;
 
 /**
  * A taunt comes with its own drawing (the sheet's `taunt` cell, from the character generator's second pass). Fighters

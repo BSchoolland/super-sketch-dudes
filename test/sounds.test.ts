@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createMatch, step } from "../shared/sim";
+import { startMove } from "../shared/fighter";
 import { B, EMPTY_INPUT } from "../shared/input";
 import { buildGenerated } from "../shared/gen/load";
 import type { GameEvent } from "../shared/types";
@@ -27,6 +28,19 @@ describe("what a fighter's own sounds hang on", () => {
     const shots = hitsOf("wizard", B.ATTACK);
     expect(shots.length).toBeGreaterThan(0);
     for (const e of shots) expect(e.move).toBeUndefined();
+  });
+
+  it("a grab catching someone names the move it caught with", () => {
+    const s = createMatch({ stage: "proving", players: [{ fighter: "wizard" }, { fighter: "lampjack" }], seed: 2 });
+    const [a, v] = s.fighters;
+    const grabs: Extract<GameEvent, { t: "grab" }>[] = [];
+    const run = (n: number, press = 0) => { for (let i = 0; i < n; i++) { step(s, [{ ...EMPTY_INPUT, b: press }, EMPTY_INPUT]); for (const e of s.events) if (e.t === "grab") grabs.push(e); s.events.length = 0; } };
+    run(70);
+    a.x = v.x - 50; a.facing = 1;
+    startMove(s, a, "grab", { facing: 1 });
+    run(40);
+    expect(grabs.length).toBe(1);
+    expect(grabs[0].move).toBe("grab");
   });
 
   it("the bundle's sounds ride on the fighter's def", async () => {

@@ -3,7 +3,7 @@ import type express from "express";
 import type { LibraryEntry, SharedCharacter } from "../shared/account";
 import { SHARE_COPY as C, SHARE_ID_RE, SITE, characterPath } from "../shared/share";
 import { HOME_COPY } from "./home-copy";
-import { esc, gamePage, metaTags, strip } from "./home";
+import { esc, gamePage, metaTags, neighbours, strip } from "./home";
 import { bestIds, communityCharacters, everyCharacter, findCharacter, isShareable, nameOf, playCount, saveCount, savedOf } from "./library";
 import { cardOf, cardVersion, forgetCards, type CardFiles } from "./share-card";
 import { playerOf } from "./auth";
@@ -111,7 +111,7 @@ export function attachSharePages(app: express.Express, opts: SharePageOptions): 
     const e = shareableCharacter(req.params.id);
     if (!e) return missing(res);
     res.setHeader("Cache-Control", "no-cache");
-    res.type("html").send(gamePage(index, characterHead(e), opts.base, characterHero(e, opts.base), strip()));
+    res.type("html").send(gamePage(index, characterHead(e), opts.base, characterHero(e, opts.base), strip(), neighbours(e)));
   });
   app.get(opts.at("/sitemap.xml"), (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");

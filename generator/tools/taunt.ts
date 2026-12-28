@@ -30,7 +30,8 @@ Hard rules:
 - Recognisably the SAME character in both panels: same proportions, same parts, same colours, same line weight. Do not restyle it.
 - Every countable feature of the input (legs, arms, eyes, wheels, dots, stripes, teeth, spikes) appears EXACTLY as many times as in the input.
 - Same scale in both panels, feet/base at the same height, full body fully inside its panel. The character faces RIGHT overall.
-- No ground line, floor, shadow or scenery. No text, no speech bubbles, no labels. Only the character (and any prop the taunt names) on blank paper.
+- Add nothing to the character: no props, clothes, accessories, new parts or effects that aren't in the input. Only what the input has, on blank paper.
+- No ground line, floor, shadow or scenery. No text, no speech bubbles, no labels.
 - Same hand-drawn pencil-on-paper look as the input, same off-white paper background.`;
 const sheet = path.join(cells, `${cell}-sheet.png`);
 if (fs.existsSync(sheet)) {

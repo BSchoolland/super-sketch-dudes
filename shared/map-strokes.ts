@@ -8,7 +8,7 @@ import { COLOR_RE, parseMarks, type StrokesMark } from "./strokes";
 export const MAP_STROKES_VERSION = 1;
 /** The page a map starts on; scrolling past an edge grows it, up to MAP_PAD_MAX. */
 export const MAP_PAD = { w: 1600, h: 1000 } as const;
-export const MAP_PAD_MAX = { w: 4800, h: 3000 } as const;
+export const MAP_PAD_MAX = { w: 48000, h: 30000 } as const;
 /** A map's name, as the maker types it on the pad and as its bundle carries it. */
 export const MAP_NAME_MAX = 28;
 
@@ -22,14 +22,14 @@ export interface MapStrokes {
 }
 
 /** Generous on purpose: this is a developer tool for now (Ben adds maps with it). Rein in if it ever opens up. */
-export const MAP_STROKES_MAX = { bytes: 8_000_000, marks: 20_000, points: 1_000_000, texts: 500, textChars: 400 };
+export const MAP_STROKES_MAX = { bytes: 90_000_000, marks: 150_000, points: 8_000_000, texts: 500, textChars: 400 };
 
 export function parseMapStrokes(raw: unknown): MapStrokes | string {
   if (!raw || typeof raw !== "object") return "not an object";
   const r = raw as Partial<MapStrokes>;
   if (r.version !== MAP_STROKES_VERSION) return `version must be ${MAP_STROKES_VERSION}`;
   const size = r.size;
-  if (!Array.isArray(size) || size.length !== 2 || !size.every((v) => Number.isInteger(v) && v > 0 && v <= 8192)) return "size must be [w, h] in pixels";
+  if (!Array.isArray(size) || size.length !== 2 || !size.every((v) => Number.isInteger(v) && v > 0 && v <= Math.max(MAP_PAD_MAX.w, MAP_PAD_MAX.h))) return "size must be [w, h] in pixels";
   const [w, h] = size;
   if (!r.layers || typeof r.layers !== "object") return "layers must be { drawing, markup }";
   const drawing = parseMarks(r.layers.drawing, w, h, MAP_STROKES_MAX);

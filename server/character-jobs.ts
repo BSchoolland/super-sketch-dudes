@@ -2,14 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import type express from "express";
-import type { LibraryEntry, Player } from "../shared/account";
+import type { CharacterHint, LibraryEntry, Player } from "../shared/account";
 import type { CharStatus } from "../shared/account";
 import { buildGenerated } from "../shared/gen/load";
 import { SPRITE_CELLS } from "../shared/gen/sprite";
 import { CHARACTER_JOB_MINUTES } from "../shared/config";
 import { STUDY_VERSION, type CpuStudy } from "../shared/cpu-study";
 import { setHeld, upsertCharacter } from "./library";
-import { finish, openEvent } from "./events";
+import { carryEvent, finish } from "./events";
 import type { WideEvent } from "../shared/wide";
 import { isJudgement, VERDICTS, type Judgements } from "../shared/moderation";
 import { attachModeration, BLOCKED_ERROR, blockedError, decide } from "./moderation";
@@ -47,7 +47,7 @@ export interface CharacterJob extends BudgetJob {
   retries: number;
   origin: LibraryEntry["origin"];
   /** What the player typed about it, if anything: the design pass reads it. */
-  hint: { name: string; description: string } | null;
+  hint: CharacterHint | null;
   /** Listed in COMMUNITY once it's done. */
   public: boolean;
   createdAt: number;
@@ -88,7 +88,11 @@ function restore(): void {
     if (job.status === "running") { job.claimedAt = Date.now(); restored.push(job); }
   }
   if (restored.length) console.log(`character jobs: picked up ${restored.length} job(s) from before the restart`);
-  for (const job of restored) { openJobEvent(job, null).set("restored", true); upsertCharacter(entryOf(job)); }
+  for (const job of restored) {
+    const { event, resumed } = jobEvent(job, null);
+    if (!resumed) event.issue("warn", "restored", "open before a restart that didn't hand its event over: this one starts at the restart");
+    upsertCharacter(entryOf(job));
+  }
 }
 
 export const jobOf = (id: string): CharacterJob | undefined => jobs.get(id);
@@ -103,7 +107,7 @@ export const onCharacterMade = (fn: (job: CharacterJob) => void): void => void m
 export function busyForPolish(now = Date.now()): string | null {
   if ([...jobs.values()].some((j) => j.status === "queued")) return "a character is waiting in line";
   const resting = restingOf(jobs.values(), now, workerState(now));
-  return resting ? `the generator is resting (${resting.kind})` : null;
+  return resting ? `the generator is not taking jobs (${resting.kind})` : null;
 }
 export const drawingUrlOf = (fighterId: string): string => `${genBase}/drawings/${fighterId}.png`;
 
@@ -130,12 +134,12 @@ export function entryOf(job: CharacterJob): LibraryEntry {
   };
 }
 
-function openJobEvent(job: CharacterJob, parent: string | null): WideEvent {
-  const e = openEvent("generation", `f-${job.id}`, parent)
-    .set("job", { id: job.id, fighterId: job.fighterId, owner: job.owner, player: job.playerName, origin: job.origin, hint: !!job.hint, allowance: job.allowance, retries: job.retries })
-    .set("timeline", []);
-  events.set(job.id, e);
-  return e;
+/** The job's event: new when it's queued (or retried), the same one again after a restart. */
+function jobEvent(job: CharacterJob, parent: string | null): { event: WideEvent; resumed: boolean } {
+  const c = carryEvent(`generation:${job.id}`, "generation", `f-${job.id}`, parent);
+  if (!c.resumed) c.event.set("job", { id: job.id, fighterId: job.fighterId, owner: job.owner, player: job.playerName, origin: job.origin, hint: !!job.hint, allowance: job.allowance, retries: job.retries }).set("timeline", []);
+  events.set(job.id, c.event);
+  return c;
 }
 
 function record(job: CharacterJob): void {
@@ -214,7 +218,7 @@ export function retryJob(player: Player | null, fighterId: string, parent: strin
   job.attempts = 0;
   job.status = "queued"; job.stage = "waiting in line"; job.stageAt = Date.now(); job.error = null;
   queue.push(job.id);
-  openJobEvent(job, parent).set("retry", job.retries);
+  jobEvent(job, parent).event.set("retry", job.retries);
   changed(job, player ?? undefined);
   return job;
 }
@@ -224,7 +228,7 @@ export function retryJob(player: Player | null, fighterId: string, parent: strin
  * as "queued". Strokes that can't be kept don't stop the character. `parent` is the trace the job came from: the
  * creator's request.
  */
-export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: { name: string; description: string } | null; public: boolean; parent: string | null }): CharacterJob {
+export function enqueueJob(spec: { fighterId: string; player: Player; ip: string; allowance: Allowance; png: Buffer; strokes?: unknown; origin: LibraryEntry["origin"]; hint?: CharacterHint | null; public: boolean; parent: string | null }): CharacterJob {
   const drawingPath = path.join(genDir, "drawings", `${spec.fighterId}.png`);
   fs.mkdirSync(path.dirname(drawingPath), { recursive: true });
   fs.writeFileSync(drawingPath, spec.png);
@@ -235,7 +239,7 @@ export function enqueueJob(spec: { fighterId: string; player: Player; ip: string
   };
   jobs.set(job.id, job);
   queue.push(job.id);
-  const event = openJobEvent(job, spec.parent).set("bytes", spec.png.length);
+  const event = jobEvent(job, spec.parent).event.set("bytes", spec.png.length);
   if (spec.strokes == null) event.issue("warn", "strokes", "the drawing came without its strokes");
   else {
     try { event.set("strokes", storeStrokes(strokesDir, spec.fighterId, spec.strokes)); }
