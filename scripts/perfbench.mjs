@@ -23,7 +23,8 @@ try {
   const result = await page.evaluate(async ([seconds, chrome]) => {
     const screen = window.sketchbattle.screen;
     const renderer = screen.renderer;
-    renderer.chrome = chrome;
+    renderer.backdrop = chrome;
+    screen.clean = !chrome;
     const draw = renderer.draw.bind(renderer);
     let draws = 0, drawMs = 0, updates = 0, updateMs = 0;
     renderer.draw = (...a) => { const t = performance.now(); draw(...a); drawMs += performance.now() - t; draws++; };

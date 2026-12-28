@@ -87,7 +87,8 @@ export class MoveDemo {
       : new DemoRun(this.fighter, this.dummy, null, null, restScene(this.fighter, this.dummy), null);
     const scene = run.scene, launch = scene.kind === "spring" ? scene.launch : null;
     this.renderer = new Renderer(run.state, []);
-    this.renderer.chrome = false;
+    this.renderer.backdrop = false;
+    this.renderer.ui = false;
     if (launch) this.renderer.afterWorld = (ctx) => this.drawSpring(ctx);
     // centred on the pair (and the top of the dummy's flight), wide and tall enough for all of it
     let top = Math.min(-330, -(launch?.rise ?? 0) - (roster[this.dummy ?? this.fighter].stats.height + 120));

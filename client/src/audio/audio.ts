@@ -1,7 +1,7 @@
 import type { GameEvent, Move, State } from "../../../shared/types";
 import { defOf } from "../../../shared/fighter";
 import { C } from "../../../shared/config";
-import { panOf, play } from "./engine";
+import { panOf, play, type Voice } from "./engine";
 import * as S from "./sounds";
 import { music } from "./music";
 import { playFighterSounds } from "./fighter-sounds";
@@ -29,40 +29,54 @@ function swingWeight(id: string, mv: Move): 0 | 1 | 2 | null {
   return 0;
 }
 
-/** Sounds for one batch of sim events. The whoosh lands on the move's first active frame, not its start. */
+/** A sound to play: its synth, where it sits and how much its pitch may wander; `delay` is in sim frames. */
+export interface Cue { sound: (v: Voice) => void; x?: number; pan?: number; vary?: number; delay?: number }
+
+/** The sound a sim event makes, or null. `late`: how many frames ago it happened (a move's whoosh lands on its first active frame). */
+export function eventSound(state: State, e: GameEvent, late: number): Cue | null {
+  switch (e.t) {
+    case "hit": return { sound: (v) => S.hit(v, e.damage, e.fx, e.kb), x: e.x, vary: hitVary };
+    case "shieldHit": return { sound: (v) => S.shieldHit(v, e.damage), x: e.x };
+    case "parry": case "clash": return { sound: S.parry, x: e.x, vary: 0 };
+    case "shieldBreak": return { sound: S.shieldBreak, x: e.x };
+    case "land": return { sound: (v) => S.land(v, e.hard), x: e.x };
+    case "jump": return { sound: (v) => S.jump(v, e.double), x: e.x };
+    case "dash": return { sound: S.dash, x: e.x };
+    case "tech": return { sound: S.tech, x: e.x };
+    case "ledge": return { sound: S.ledge, x: e.x };
+    case "grab": return { sound: S.grab, x: e.x };
+    case "throw": return { sound: S.throwSound, x: e.x };
+    case "ko": return { sound: S.ko, pan: e.side === "left" ? -0.8 : e.side === "right" ? 0.8 : panOf(e.x), vary: 0.03 };
+    case "respawn": return { sound: S.respawn, x: e.x, vary: 0 };
+    case "projectile": return { sound: (v) => S.projectile(v, e.kind), x: e.x, vary: 0.03 };
+    case "end": return { sound: S.gameEnd, vary: 0 };
+    case "suddenDeath": return { sound: S.suddenDeath, vary: 0 };
+    case "move": {
+      const f = state.fighters[e.slot];
+      const mv = f && defOf(f).moves[e.move];
+      if (!mv) return null;
+      const w = swingWeight(e.move, mv);
+      if (w === null) return null;
+      const first = Math.min(...mv.hitboxes.filter((h) => !h.grab && !h.wind).map((h) => h.frames[0]));
+      return { sound: (v) => S.swing(v, w), x: e.x, delay: Math.max(0, first - late) };
+    }
+    default: return null;
+  }
+}
+
+/** More hits than this in one batch play as this many: a multi-hit flurry stays a flurry, not a wall. */
+export const HITS_PER_BATCH = 3;
+
+/** Sounds for one batch of sim events. */
 export function playEvents(state: State, events: GameEvent[]): void {
   playFighterSounds(state, events);
   let hits = 0;
   for (const e of events) {
-    switch (e.t) {
-      case "hit": if (hits++ < 3) play((v) => S.hit(v, e.damage, e.fx, e.kb), { x: e.x, vary: hitVary }); break;
-      case "shieldHit": play((v) => S.shieldHit(v, e.damage), { x: e.x }); break;
-      case "parry": case "clash": play(S.parry, { x: e.x, vary: 0 }); break;
-      case "shieldBreak": play(S.shieldBreak, { x: e.x }); break;
-      case "land": play((v) => S.land(v, e.hard), { x: e.x }); break;
-      case "jump": play((v) => S.jump(v, e.double), { x: e.x }); break;
-      case "dash": play(S.dash, { x: e.x }); break;
-      case "tech": play(S.tech, { x: e.x }); break;
-      case "ledge": play(S.ledge, { x: e.x }); break;
-      case "grab": play(S.grab, { x: e.x }); break;
-      case "throw": play(S.throwSound, { x: e.x }); break;
-      case "ko": play(S.ko, { pan: e.side === "left" ? -0.8 : e.side === "right" ? 0.8 : panOf(e.x), vary: 0.03 }); music.duck(); break;
-      case "respawn": play(S.respawn, { x: e.x, vary: 0 }); break;
-      case "projectile": play((v) => S.projectile(v, e.kind), { x: e.x, vary: 0.03 }); break;
-      case "end": play(S.gameEnd, { vary: 0 }); music.muffle(true); break;
-      case "suddenDeath": play(S.suddenDeath, { vary: 0 }); break;
-      case "move": {
-        const f = state.fighters[e.slot];
-        const mv = f && defOf(f).moves[e.move];
-        if (!mv) break;
-        const w = swingWeight(e.move, mv);
-        if (w === null) break;
-        const first = Math.min(...mv.hitboxes.filter((h) => !h.grab && !h.wind).map((h) => h.frames[0]));
-        play((v) => S.swing(v, w), { x: e.x, delay: Math.max(0, first - (state.frame - e.frame)) / 60 });
-        break;
-      }
-      default: break;
-    }
+    if (e.t === "hit" && hits++ >= HITS_PER_BATCH) continue;
+    const cue = eventSound(state, e, state.frame - e.frame);
+    if (cue) play(cue.sound, { x: cue.x, pan: cue.pan, vary: cue.vary, delay: (cue.delay ?? 0) / 60 });
+    if (e.t === "ko") music.duck();
+    if (e.t === "end") music.muffle(true);
   }
 }
 

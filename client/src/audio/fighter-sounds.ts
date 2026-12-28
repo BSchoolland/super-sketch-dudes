@@ -24,17 +24,29 @@ export const ownCue = (cue: SoundCue | undefined): SoundCue | null => (enabled &
 
 /** Per file, its decoded sound; null while it loads or after it failed (reported once). */
 const buffers = new Map<string, AudioBuffer | null>();
+/** Per file, its load, settled either way. */
+const loads = new Map<string, Promise<void>>();
 
 /** Starts fetching and decoding the fighters' sounds. Never waited on: a sound not there yet just doesn't play. */
 export function prepareFighterSounds(ids: readonly string[]): void {
   for (const id of new Set(ids)) for (const [slot, cue] of Object.entries(roster[id]?.sounds ?? {})) {
     if (buffers.has(cue.url)) continue;
     buffers.set(cue.url, null);
-    decode(cue.url).then(
-      (buffer) => buffers.set(cue.url, buffer),
+    loads.set(cue.url, decode(cue.url).then(
+      (buffer) => { buffers.set(cue.url, buffer); },
       (error: unknown) => console.error(`fighter sound failed to load: ${id} ${slot} ${cue.url}`, error),
-    );
+    ));
   }
+}
+
+/** Resolves once every sound asked for so far has loaded or failed: a clip's renderer waits, a match never does. */
+export async function fighterSoundsSettled(): Promise<void> {
+  await Promise.all(loads.values());
+}
+
+/** A cue's decoded sound, once it has loaded. */
+export function cueBuffer(cue: SoundCue): AudioBuffer | null {
+  return buffers.get(cue.url) ?? null;
 }
 
 async function decode(url: string): Promise<AudioBuffer> {
@@ -71,8 +83,16 @@ export function cutFighterSounds(): void {
 /** How far into its move each fighter slot was when last looked at, for its frame sounds. */
 const reached = new Map<number, { instance: number; frame: number }>();
 
+/**
+ * What a batch of sim events does to the fighters' sounds, in order: a cue starts (owned by a fighter's move when being
+ * knocked out of the move should cut it), or a fighter's move sound is cut. `frame` is the sim frame it happens on.
+ */
+export type SoundOp =
+  | { op: "play"; frame: number; cue: SoundCue; x: number; owner?: { slot: number; move: string } }
+  | { op: "cut"; frame: number; slot: number };
+
 /** The `<move>@<frame>` sounds of the frames each fighter's move went through since the last look. */
-function frameSounds(state: State): void {
+function frameSounds(state: State, ops: SoundOp[]): void {
   for (const f of state.fighters) {
     const move = f.action === "attack" || f.action === "attackHold" || f.action === "smashCharge" ? f.move : null;
     if (!move) { reached.delete(f.slot); continue; }
@@ -85,8 +105,8 @@ function frameSounds(state: State): void {
     for (let n = from + 1; n <= f.frame; n++) {
       const cue = ownCue(sounds[`${move}@${n}`]);
       if (!cue) continue;
-      cut(f.slot);
-      sound(cue, f.x, { slot: f.slot, move });
+      const frame = state.frame - (f.frame - n);
+      ops.push({ op: "cut", frame, slot: f.slot }, { op: "play", frame, cue, x: f.x, owner: { slot: f.slot, move } });
     }
   }
 }
@@ -149,15 +169,15 @@ export function playCue(cue: SoundCue, plan: { stop: number; fadeFrom: number | 
   };
 }
 
-/** The fighters' own sounds for one batch of sim events. */
-export function playFighterSounds(state: State, events: readonly GameEvent[]): void {
+/** What one batch of sim events does to the fighters' own sounds. */
+export function fighterSoundOps(state: State, events: readonly GameEvent[]): SoundOp[] {
+  const ops: SoundOp[] = [];
   for (const e of events) {
     switch (e.t) {
       case "move": {
         const cue = cueOf(state, e.slot, e.move);
         if (cue?.on !== "start") break;
-        cut(e.slot);
-        sound(cue, e.x, { slot: e.slot, move: e.move });
+        ops.push({ op: "cut", frame: e.frame, slot: e.slot }, { op: "play", frame: e.frame, cue, x: e.x, owner: { slot: e.slot, move: e.move } });
         break;
       }
       case "hit":
@@ -171,15 +191,23 @@ export function playFighterSounds(state: State, events: readonly GameEvent[]): v
           if (last && last.instance === instance && last.frame <= e.frame) break;
           hitSounded.set(e.attacker, { instance, frame: e.frame });
         }
-        sound(cue, e.x);
+        ops.push({ op: "play", frame: e.frame, cue, x: e.x });
         break;
       }
-      case "hookError": cut(e.slot); break;
+      case "hookError": ops.push({ op: "cut", frame: e.frame, slot: e.slot }); break;
       // a KO plays the game's own sting, never the fighter's (older bundles still carry a ko sound)
-      case "ko": cut(e.slot); break;
+      case "ko": ops.push({ op: "cut", frame: e.frame, slot: e.slot }); break;
     }
   }
-  frameSounds(state);
-  for (const slot of playing.keys()) if (KNOCKED.has(state.fighters[slot]?.action)) cut(slot);
+  frameSounds(state, ops);
+  for (const f of state.fighters) if (KNOCKED.has(f.action)) ops.push({ op: "cut", frame: state.frame, slot: f.slot });
+  return ops;
 }
 
+/** The fighters' own sounds for one batch of sim events. */
+export function playFighterSounds(state: State, events: readonly GameEvent[]): void {
+  for (const o of fighterSoundOps(state, events)) {
+    if (o.op === "cut") cut(o.slot);
+    else sound(o.cue, o.x, o.owner);
+  }
+}

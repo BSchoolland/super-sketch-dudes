@@ -36,7 +36,8 @@ export class MenuBrawl {
   private shared = new Map<string, string>();
 
   constructor() {
-    this.renderer.chrome = false;
+    this.renderer.backdrop = false;
+    this.renderer.ui = false;
     this.renderer.cam.fixed = true;
   }
 

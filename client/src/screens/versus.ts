@@ -15,6 +15,7 @@ import { prepareFighterSounds } from "../audio/fighter-sounds";
 import { label, title, button, goTo, small, type Screen, INK, settings } from "./ui";
 import { spawnFor, type MatchConfig } from "../../../shared/sim";
 import { stages } from "../../../shared/stages/index";
+import type { Fighter, GameEvent } from "../../../shared/types";
 import { B } from "../../../shared/input";
 import { roster } from "../../../shared/fighters/index";
 import { currentMove } from "../../../shared/fighter";
@@ -63,6 +64,8 @@ export class VersusScreen implements Screen {
   /** Preview tooling: off, the app's frame loop doesn't draw this screen; only the tool's shots do (paint). */
   painted = true;
   preview: PreviewApi | null = null;
+  /** Only the fight: no HUD, markers, countdown, banners, results or touch controls (promo clips, ?clean=1). */
+  clean = false;
   /** REMATCH / MENU on the result screen; a mode that moves on by itself turns them off. */
   endButtons = true;
   private touchNoted = false;
@@ -206,8 +209,8 @@ export class VersusScreen implements Screen {
     music.muffle(this.match.paused || st.ended);
     return null;
   }
-  /** The winner (or winning team) celebrating; null for a draw. Only a picture: nothing of it reaches the match. */
-  private celebrate(st: State): Celebration | null {
+  /** The winner (or winning team) celebrating; null for a draw. Only a picture: nothing of it reaches the match. `tall`: laid out for a portrait page (a Short). */
+  celebrate(st: State, audio = true, tall = false): Celebration | null {
     const who = celebrantsOf(st);
     if (!who) return null;
     const defs = who.slots.map((slot) => roster[st.fighters[slot].id]);
@@ -219,7 +222,7 @@ export class VersusScreen implements Screen {
       ring: team === null ? null : TEAM_COLORS[team],
       inkOnly: this.renderer.colors[who.voice],
       voice: roster[st.fighters[who.voice].id],
-    });
+    }, audio, tall);
   }
 
   /**
@@ -267,14 +270,15 @@ export class VersusScreen implements Screen {
     lines.forEach((t, i) => label(ctx, t, 36, 46 + i * 26, 18, INK, "left", 600));
     ctx.restore();
   }
-  /** Advance n sim frames right now, feeding the events to the renderer, regardless of the frame clock. */
-  debugStep(n: number): void {
+  /** Advance n sim frames right now, feeding the events to the renderer, regardless of the frame clock. Returns the events. */
+  debugStep(n: number): GameEvent[] {
     for (let i = 0; i < n; i++) if (this.match.tick()) this.renderer.snapshot(this.match.state);
     this.acc = STEP;
     const st = this.match.state;
     const events = this.match.takeEvents();
     for (const e of events) if (e.t === "hookError") this.hookErr = { text: `${roster[st.fighters[e.slot].id].name}'S ${e.move.toUpperCase()} EXPLODED`, detail: e.error.slice(0, 90), t: 0 };
     this.renderer.fx.consume(st, events, this.renderer.cam);
+    return events;
   }
 
   draw(ctx: CanvasRenderingContext2D, dt: number): void {
@@ -300,7 +304,9 @@ export class VersusScreen implements Screen {
     // on touch the HUD keeps between the controls, paused too, and is drawn up to a readable size on a small screen
     this.renderer.hudBand = this.touchView ? pad.layout.free : null;
     this.renderer.hudScale = this.touchView ? Math.max(1, HUD_CSS / viewScale()) : 1;
+    this.renderer.ui = this.renderer.headBars = !this.clean;
     this.renderer.draw(ctx, st, alpha, dt);
+    if (this.clean) return;
     if (touch) drawTouchControls(ctx, { layout: pad.layout, stick: pad.stickView(), held: (b) => pad.held(b), pause: pad.pauseable ? pad.pauseHeld : null });
     if (this.countdown > 0) {
       const n = Math.ceil(this.countdown - 0.2);

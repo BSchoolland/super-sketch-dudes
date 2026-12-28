@@ -32,9 +32,16 @@ const ease = (x: number): number => 1 - Math.pow(1 - clamp(x), 3);
 const back = (x: number): number => { x = clamp(x); const s = 2.2; return 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2); };
 
 /** Where the fighters stand: the middle of the ring and the floor under them. */
-const CX = 705, CY = 630, FLOOR = 922, RING_R = 393;
+export const CX = 705;
+const CY = 630, FLOOR = 922, RING_R = 393;
 /** The box one fighter's ink fits in. */
 const FIT_H = 560, FIT_W = 520;
+
+/** Where the name and the WINS! stamp go, in the view's coordinates. */
+interface Lettering { left: number; base: number; width: number; stamp: { x: number; y: number } }
+const WIDE: Lettering = { left: 105, base: 165, width: 1700, stamp: { x: 1500, y: 840 } };
+/** A portrait page 1080 wide round the ring (a Short): the name over the ring, the stamp under the floor. */
+const TALL: Lettering = { left: 215, base: -40, width: 980, stamp: { x: 760, y: 1130 } };
 
 /** `scale`: cell pixels to view pixels, once its idle drawing has loaded. */
 interface Drawn { def: FighterDef; idle: CellImages; pose: CellImages | null; scale: number | null }
@@ -66,7 +73,10 @@ export class Celebration {
   private readonly voices: CueVoice[] = [];
   private readonly winClip: number | null;
 
-  constructor(private readonly spec: CelebrationSpec, private readonly audio = true) {
+  private readonly lettering: Lettering;
+
+  constructor(private readonly spec: CelebrationSpec, private readonly audio = true, tall = false) {
+    this.lettering = tall ? TALL : WIDE;
     this.drawn = spec.fighters.map((def) => {
       const d = winDrawings(def);
       return { def, idle: cellImages(d.idle), pose: d.pose ? cellImages(d.pose) : null, scale: null };
@@ -280,13 +290,12 @@ export class Celebration {
 
   /** The name writes itself in, letter by letter, over an underline in the ring's colour; then WINS! stamps down. */
   private title(ctx: CanvasRenderingContext2D, t: number, boil: number, colour: string): void {
-    const name = this.spec.title, per = 0.045, left = 105;
+    const name = this.spec.title, per = 0.045, { left, base, width, stamp } = this.lettering;
     ctx.save(); ctx.textBaseline = "alphabetic";
     let size = 126;
     ctx.font = `${size}px ${FONT}`;
     const full = ctx.measureText(name).width;
-    if (full > 1700) { size *= 1700 / full; ctx.font = `${size}px ${FONT}`; }
-    const base = 165;
+    if (full > width) { size *= width / full; ctx.font = `${size}px ${FONT}`; }
     ctx.fillStyle = INK; ctx.strokeStyle = PAPER; ctx.lineJoin = "round"; ctx.lineWidth = size / 6;
     let x = left;
     for (let i = 0; i < name.length; i++) {
@@ -310,7 +319,7 @@ export class Celebration {
     const st = t - BEAT.stamp;
     if (st > 0) {
       const q = this.calm ? 1 : st < 0.18 ? 2.6 - 1.6 * ease(st / 0.18) : 1 + Math.sin((st - 0.18) * 30) * Math.exp(-(st - 0.18) * 10) * 0.08;
-      ctx.translate(1500, 840); ctx.rotate(-0.12); ctx.scale(q, q);
+      ctx.translate(stamp.x, stamp.y); ctx.rotate(-0.12); ctx.scale(q, q);
       if (this.calm) ctx.globalAlpha *= clamp(st / 0.25);
       ctx.font = `225px ${FONT}`;
       ctx.lineWidth = 24; ctx.strokeStyle = PAPER; ctx.strokeText("WINS!", -285, 75);
