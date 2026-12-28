@@ -8,6 +8,12 @@ NAME=${1:-sketch-battle}; PORT=${2:-3008}; BASE=${3:-/}
 npm run check
 SKETCHBATTLE_BASE=$BASE npm run build
 BUILD=$(git rev-parse --short HEAD)
+# now and then a GitHub runner can't reach the server for a while
+SECONDS=0
+until ssh -o ConnectTimeout=5 ssd-server true; do
+  [ "$SECONDS" -lt 120 ] || { echo "couldn't reach ssd-server for 2 minutes; nothing was deployed, run this again" >&2; exit 1; }
+  sleep 5
+done
 ssh ssd-server "mkdir -p ~/$NAME/dist"
 # a page from the previous build can still be mid-match and fetch its hashed assets (music): those stay a week
 rsync -az --delete --exclude /client/assets/ dist/ ssd-server:~/$NAME/dist/
