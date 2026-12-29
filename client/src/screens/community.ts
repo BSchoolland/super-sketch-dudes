@@ -136,7 +136,7 @@ export class CommunityScreen implements Screen {
     b.push({ id: "search", ...SEARCH, text: "", custom: true });
     const right = X0 + COLS * ART + (COLS - 1) * GAP;
     COMMUNITY_SORTS.forEach((s, i) => b.push({ id: s, x: right - (COMMUNITY_SORTS.length - i) * SORT_W, y: SEARCH.y, w: SORT_W, h: SEARCH.h, text: SORT_NAME[s], custom: true }));
-    b.push({ id: "new", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "DRAW YOUR OWN", size: 44 });
+    b.push({ id: "draw", x: VIEW_W / 2 - 250, y: VIEW_H - 150, w: 500, h: 110, text: "DRAW YOUR OWN", size: 44 });
     b.push(small() ? { id: "back", ...backRect(), text: "BACK", size: 40 } : { id: "back", x: 40, y: VIEW_H - 130, w: 240, h: 90, text: "BACK", size: 40 });
     b.push(otherCharTab("community"));
     return b;
@@ -185,7 +185,7 @@ export class CommunityScreen implements Screen {
     this.scroll.tick(dt, PAD_TOP + Math.ceil(this.entries.length / COLS) * ROW_H);
     this.follow(m);
     if (pressed === "back" || m.back) { sfx.menuBack(); return this.nav.title(); }
-    if (pressed === "new") return this.nav.create(undefined, undefined, () => this);
+    if (pressed === "draw") return this.nav.create(undefined, undefined, () => this);
     if (pressed === "tab") { sfx.menuConfirm(); return this.nav.library(); }
     const sort = COMMUNITY_SORTS.find((s) => s === pressed);
     if (sort) this.resort(sort);
