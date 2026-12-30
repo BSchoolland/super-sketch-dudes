@@ -138,7 +138,8 @@ export class Celebration {
     else { ctx.fillStyle = PAPER; ctx.fillRect(fill.x1, fill.y1, fill.x2 - fill.x1, fill.y2 - fill.y1); }
     ctx.translate(box.x, box.y);
     ctx.scale(k, k);
-    if (!page) this.grid(ctx, (fill.x1 - box.x) / k, (fill.y1 - box.y) / k, (fill.x2 - box.x) / k, (fill.y2 - box.y) / k);
+    const x1 = (fill.x1 - box.x) / k, y1 = (fill.y1 - box.y) / k, x2 = (fill.x2 - box.x) / k, y2 = (fill.y2 - box.y) / k;
+    if (!page) this.grid(ctx, x1, y1, x2, y2);
     ctx.save();
     // the camera: a shake on the landing and on the stamp, then a slow push-in
     const shake = (beat: number, amt: number) => { const d = t - beat; return d > 0 && d < 0.25 ? amt * (1 - d / 0.25) : 0; };
@@ -154,7 +155,7 @@ export class Celebration {
     this.fighters(ctx, t);
     ctx.restore();
     this.title(ctx, t, boil, ring);
-    if (t < 0.08 && !this.calm) { ctx.fillStyle = `rgba(255,255,255,${1 - t / 0.08})`; ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
+    if (t < 0.08 && !this.calm) { ctx.fillStyle = `rgba(255,255,255,${1 - t / 0.08})`; ctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
     ctx.restore();
   }
 
