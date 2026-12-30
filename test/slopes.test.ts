@@ -5,7 +5,7 @@ import { roster } from "../shared/fighters/index";
 import { cpuInput } from "../shared/cpu";
 import { checkTop, FLOOR_GRADE, gradeAt, topAt, walkRun, walkRuns } from "../shared/ground";
 import { surfaces, route, legs, surfaceOn } from "../shared/nav";
-import { stepProjectiles } from "../shared/physics";
+import { groundY, stepProjectiles } from "../shared/physics";
 import type { State } from "../shared/types";
 import { registerStage, stageList, stages } from "../shared/stages/index";
 import { loadMapDir } from "../shared/gen/map-files";
@@ -18,6 +18,7 @@ beforeAll(async () => {
   // Sky Island is a made map: its exemplar bundle, the same files the game and the character generator read
   const sky = await loadMapDir(new URL("../client/public/maps/skyisland", import.meta.url).pathname, "skyisland");
   landingAt = sky.shared.landingAt as typeof landingAt;
+  for (const id of ["desert", "island", "overpass", "skyline"]) await loadMapDir(new URL(`../client/public/maps/${id}`, import.meta.url).pathname, id);
 });
 
 const ID = "test-slopes";
@@ -149,6 +150,37 @@ describe("walking on slopes", () => {
     stepProjectiles(s, testStage(ID, [ramp]));
     expect(p.vy).toBeLessThan(0);
     expect(p.vx).toBeLessThan(0);
+  });
+
+  /** A shot with gravity that never stops bouncing, set down on the ground at `x`: what a summoned walker or a rolling spark is. */
+  const walker = (s: State, i: number, x: number, g: number): State["projectiles"][0] => {
+    s.projectiles = [{ id: 1, owner: 0, from: 0, kind: "walker", x, y: groundY(s, stageOf(s), i, x) - 6, vx: 0, vy: 0, age: 0, life: 9999, facing: 1, hb: { frames: [0, 0], x: 0, y: 0, r: 1, damage: 0, angle: 0, base: 0, growth: 0 }, hitLog: {}, reflected: 0, dead: false, data: { g, bounce: 1e9 } } as never];
+    return s.projectiles[0];
+  };
+  it.each(["desert", "island", "overpass", "skyisland", "skyline"])("a walking or rolling shot stays on the ground of %s", (id) => {
+    for (const [g, speed] of [[0.5, 1.6], [0.6, 6.5]]) for (let k = 0; k < 24; k++) {
+      const s = createMatch({ stage: id, players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 });
+      const ground = stageOf(s).platforms[0];
+      const p = walker(s, 0, ground.x1 + (ground.x2 - ground.x1) * (0.1 + 0.8 * ((k * 0.618) % 1)), g);
+      let dir = k % 2 ? 1 : -1;
+      for (let i = 0; i < 600; i++) {
+        if (p.x < ground.x1 + 40) dir = 1;
+        if (p.x > ground.x2 - 40) dir = -1;
+        p.vx = dir * speed * (1 + k * 0.004);
+        stepProjectiles(s, stageOf(s));
+        expect(p.y - topAt(ground, p.x), `${id}: speed ${speed}, run ${k}, frame ${i}, x ${p.x}`).toBeLessThan(1e-6);
+      }
+    }
+  });
+  it("a platform rising under a settled shot lifts it", () => {
+    const s = createMatch({ stage: "elevators", players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 });
+    const lift = stageOf(s).platforms[1], x = (lift.x1 + lift.x2) / 2;
+    const p = walker(s, 1, x, 0.5);
+    for (let i = 0; i < lift.motion!.period; i++) {
+      s.events.length = 0;
+      step(s, [EMPTY_INPUT, EMPTY_INPUT]);
+      expect(p.y - groundY(s, stageOf(s), 1, x), `frame ${i}`).toBeLessThan(1e-6);
+    }
   });
 });
 

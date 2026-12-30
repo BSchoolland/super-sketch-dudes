@@ -53,6 +53,11 @@ export function updatePlatforms(state: State, stage: Stage): void {
     const half = SINK_WINDOW / 2, v0 = (sank[sank.length - 1] - sank[0]) / (sank.length - 1);
     const at = (k: number) => { const j = sank.length - 1 - SINK_WINDOW + k; return j >= 0 ? sank[j] : sank[0] + j * v0; };
     const recent = at(SINK_WINDOW) - at(half), before = at(half) - at(0);
+    const lift = (o: { x: number; y: number }): void => {
+      if (o.x < p.x1 + dx || o.x > p.x2 + dx) return;
+      const was = topAt(p, o.x - prev.dx) + prev.dy, now = topAt(p, o.x - dx) + dy;
+      if (now < was && o.y <= was + 0.01 && o.y > now) o.y = now;
+    };
     for (const f of state.fighters) {
       if (f.grounded && f.platform === i) {
         // a floor dropping away faster than its rider can fall (speeding up past gravity, or sinking past their
@@ -74,10 +79,9 @@ export function updatePlatforms(state: State, stage: Stage): void {
       // a top that rose past the feet of someone in the air above it lifts them to it, so landing (which looks from
       // where the top is now) still catches them
       if (f.grounded || f.ledge >= 0 || f.action === "dead" || f.action === "respawn" || prev.off) continue;
-      if (f.x < p.x1 + dx || f.x > p.x2 + dx) continue;
-      const was = topAt(p, f.x - prev.dx) + prev.dy, now = topAt(p, f.x - dx) + dy;
-      if (now < was && f.y <= was + 0.01 && f.y > now) f.y = now;
+      lift(f);
     }
+    if (!prev.off) for (const shot of state.projectiles) if (shot.data.bounce && !shot.dead) lift(shot);
   }
 }
 
@@ -314,6 +318,7 @@ export function stepProjectiles(state: State, stage: Stage): void {
         p.facing = (p.vx >= 0 ? 1 : -1) as 1 | -1;
       }
     }
+    const fromX = p.x, fromY = p.y;
     p.x += p.vx;
     p.y += p.vy;
     if (p.data.bounce) {
@@ -321,15 +326,17 @@ export function stepProjectiles(state: State, stage: Stage): void {
         if (platformOff(state, i)) continue;
         const t = platTop(state, stage, i);
         if (p.x < t.x1 || p.x > t.x2) continue;
-        const y = groundY(state, stage, i, p.x), was = groundY(state, stage, i, Math.max(t.x1, Math.min(t.x2, p.x - p.vx)));
+        const y = groundY(state, stage, i, p.x), was = groundY(state, stage, i, Math.max(t.x1, Math.min(t.x2, fromX)));
+        // <=: one that has settled sits exactly on the top, and gravity's next nudge must land it again, not let it through
+        if (p.y < y || fromY > was) continue;
+        p.y = y;
         const g = groundGrade(state, stage, i, p.x, p.vx);
         const len = Math.sqrt(1 + g * g), nx = g / len, ny = -1 / len;
         const vn = p.vx * nx + p.vy * ny;
-        // <=: one that has settled sits exactly on the top, and gravity's next nudge must land it again, not let it through
-        if (p.y >= y && p.y - p.vy <= was && vn < 0) {
+        // over a bend it can come down already moving away from the slope past it: it stays on the ground, with no bounce
+        if (vn < 0) {
           // off the slope at 0.55 of the speed into it, keeping 0.8 of the speed along it
           const vt = p.vx * -ny + p.vy * nx;
-          p.y = y;
           p.vx = -0.55 * vn * nx + 0.8 * vt * -ny;
           p.vy = -0.55 * vn * ny + 0.8 * vt * nx;
           p.data.bounces = (p.data.bounces ?? 0) + 1;
