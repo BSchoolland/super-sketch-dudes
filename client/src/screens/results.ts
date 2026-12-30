@@ -29,22 +29,25 @@ const REST_MAX = 440;
 const REST_FIGHTER_H = 230;
 /** A podium: how far below the winner's top second place starts, and each place after it a little lower. */
 const PODIUM = { second: 110, per: 45 };
+/** The room a loser's drawing gets before the podium steps give way, and the least it's drawn in. */
+const REST_DRAWING = { wanted: 130, least: 40 };
 
 const clamp = (x: number): number => Math.min(1, Math.max(0, x));
 const ease = (x: number): number => 1 - Math.pow(1 - clamp(x), 3);
 const ordinal = (n: number): string => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
 
-/** The columns left to right in placing order, the winners' wider, the rest stepping down like a podium. */
+/** The columns left to right in placing order, the winners' wider, the rest stepping down like a podium, less where their text needs the height. */
 export function resultColumns(order: Placing[], heroes: boolean, bottom: number): ResultColumn[] {
   const isHero = (p: Placing): boolean => heroes && p.place === 1;
   const nHero = order.filter(isHero).length, nRest = order.length - nHero;
   const avail = VIEW_W - 2 * MARGIN - GAP * (order.length - 1);
   const heroW = Math.min(HERO.max, (avail / (nHero * HERO.weight + nRest)) * HERO.weight);
   const restW = nRest ? Math.min(REST_MAX, (avail - nHero * heroW) / nRest) : 0;
+  const lowest = Math.max(TOP, bottom - restTextHeight() - REST_DRAWING.wanted);
   let x = (VIEW_W - (nHero * heroW + nRest * restW + GAP * (order.length - 1))) / 2;
   return order.map((p) => {
     const hero = isHero(p), w = hero ? heroW : restW;
-    const y = hero ? TOP : TOP + PODIUM.second + PODIUM.per * Math.max(0, p.place - 2);
+    const y = hero ? TOP : Math.min(lowest, TOP + PODIUM.second + PODIUM.per * Math.max(0, p.place - 2));
     const col = { ...p, hero, x, y, w, h: bottom - y };
     x += w + GAP;
     return col;
@@ -92,21 +95,29 @@ function drawHero(ctx: CanvasRenderingContext2D, c: ResultColumn, v: ResultsView
   drawStatCells(ctx, f, { x: c.x + pad, y: statsTop, w: c.w - pad * 2, h: c.y + c.h - 16 - statsTop });
 }
 
+const REST = { pad: 22, num: 120 };
+/** Where a loser's card puts its name, stats and drawing. */
+export function restLayout(c: Rect): { name: number; sub: number; nameY: number; stats: StatsBox; drawing: Rect } {
+  const name = grow(42, 16), sub = grow(24, 11), nameY = c.y + 20 + REST.num * 0.72 + 22 + name * 0.72;
+  const stats = statsBox(c, 52, grow(24, 11), grow(36, 15)), top = nameY + sub + 34;
+  return { name, sub, nameY, stats, drawing: { x: c.x + REST.pad + 10, y: top, w: c.w - REST.pad * 2 - 20, h: stats.y - 22 - top } };
+}
+/** The height a loser's card takes with no drawing in it. */
+const restTextHeight = (): number => -restLayout({ x: 0, y: 0, w: 0, h: 0 }).drawing.h;
+
 function drawRest(ctx: CanvasRenderingContext2D, c: ResultColumn, v: ResultsView, t: number, calm: boolean): void {
   const f = v.state.fighters[c.slot], def = roster[f.id], colour = v.colors[c.slot];
   paperCard(ctx, c.x, c.y, c.w, c.h, false);
-  const pad = 22, num = 120, cx = c.x + c.w / 2, room = c.w - pad * 2;
-  placeMark(ctx, c.place, cx, c.y + 20 + num * 0.72, num, colour, "center", t, calm);
-  const name = grow(42, 16), sub = grow(24, 11);
-  const nameY = c.y + 20 + num * 0.72 + 22 + name * 0.72;
+  const cx = c.x + c.w / 2, room = c.w - REST.pad * 2, { name, sub, nameY, stats, drawing: box } = restLayout(c);
+  placeMark(ctx, c.place, cx, c.y + 20 + REST.num * 0.72, REST.num, colour, "center", t, calm);
   title(ctx, v.names[c.slot], cx, nameY, name, colour, "center", room);
   label(ctx, def.name, cx, nameY + sub + 10, sub, PENCIL, "center", 800, room);
-  const stats = statsBox(c, 52, grow(24, 11), grow(36, 15));
-  const top = nameY + sub + 34, box = { x: c.x + pad + 10, y: top, w: room - 20, h: stats.y - 22 - top };
-  shadow(ctx, cx, box.y + box.h, Math.min(box.w, box.h) * 0.3, 0.12);
-  const h = Math.min(box.h, box.w * 1.1, REST_FIGHTER_H);
-  const drawn = fitted(cellImages(winDrawings(def).idle), { ...box, y: box.y + box.h - h, h });
-  if (drawn) drawFitted(ctx, drawn, calm ? null : t + c.slot * 0.7, true);
+  if (box.h >= REST_DRAWING.least) {
+    shadow(ctx, cx, box.y + box.h, Math.min(box.w, box.h) * 0.3, 0.12);
+    const h = Math.min(box.h, box.w * 1.1, REST_FIGHTER_H);
+    const drawn = fitted(cellImages(winDrawings(def).idle), { ...box, y: box.y + box.h - h, h });
+    if (drawn) drawFitted(ctx, drawn, calm ? null : t + c.slot * 0.7, true);
+  }
   drawStats(ctx, f, stats);
 }
 

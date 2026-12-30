@@ -1,6 +1,6 @@
 // The win celebration in a real browser: a CPU match fast-forwarded to its end, screenshots through the celebration and
 // the result screen after it, and (--record) a clip with the game's sound.
-// Usage: node scripts/winshots.mjs <base> <out dir> [--query "f=rocket,wizard&stage=proving&seed=3"] [--phone] [--upright]
+// Usage: node scripts/winshots.mjs <base> <out dir> [--query "f=rocket,wizard&stage=proving&seed=3"] [--phone] [--upright] [--size 693x320]
 //        [--record] [--skip 2.5] [--name prefix]
 // <base> is a quick-match page (http://localhost:3123/) or any URL that ends in a match (pass --manual and get there yourself).
 import { chromium } from "playwright";
@@ -12,14 +12,15 @@ const args = process.argv.slice(2);
 const [base, out] = args;
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; };
 const flag = (k) => args.includes(`--${k}`);
-if (!base || !out) { console.error("usage: node scripts/winshots.mjs <base> <out dir> [--query q] [--phone] [--upright] [--record] [--skip s] [--name prefix]"); process.exit(2); }
+if (!base || !out) { console.error("usage: node scripts/winshots.mjs <base> <out dir> [--query q] [--phone] [--upright] [--size WxH] [--record] [--skip s] [--name prefix]"); process.exit(2); }
 const query = opt("query", "f=rocket,wizard&stage=proving&seed=3");
 const name = opt("name", "win");
 const skip = opt("skip", null);
 fs.mkdirSync(out, { recursive: true });
 
 const phone = flag("phone"), upright = flag("upright");
-const viewport = phone ? (upright ? { width: 390, height: 844 } : { width: 844, height: 390 }) : { width: 1280, height: 720 };
+const size = opt("size", null)?.split("x").map(Number);
+const viewport = size ? { width: size[0], height: size[1] } : phone ? (upright ? { width: 390, height: 844 } : { width: 844, height: 390 }) : { width: 1280, height: 720 };
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage({ viewport, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone });
 const errors = [];
@@ -41,8 +42,8 @@ if (flag("record")) await page.addInitScript(() => {
 });
 await page.goto(`${base}${base.includes("?") ? "&" : "?"}quick=1&p1=cpu&p2=cpu&cpu=9&stocks=1&${query}`);
 await page.waitForFunction(() => window.sketchbattle?.screen?.match);
-// a key unlocks the audio
-await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { code: "F13" })));
+// a key or tap unlocks the audio
+await (phone ? page.touchscreen.tap(viewport.width / 2, viewport.height / 2) : page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { code: "F13" }))));
 await page.waitForFunction(() => window.sketchbattle.screen.countdown <= 0, null, { timeout: 15000 });
 // fight on fast-forward until a second before the end
 await page.evaluate(async () => {
@@ -82,8 +83,8 @@ const marks = skip ? [0.6, 1.6, Number(skip)] : [0.6, 1.5, 1.9, 2.4, 3.6, 5.0, 7
 for (const m of marks) {
   await at(m);
   if (skip && m === Number(skip)) {
-    await page.keyboard.press("KeyK");
-    await page.waitForTimeout(450);
+    await (phone ? page.touchscreen.tap(viewport.width / 2, viewport.height / 2) : page.keyboard.press("KeyK"));
+    await page.waitForTimeout(1200);
     const s = await page.evaluate(() => ({ celebrating: !!window.sketchbattle.screen.celebration }));
     if (s.celebrating) throw new Error("a key press didn't skip the celebration");
     await shot("skipped");
