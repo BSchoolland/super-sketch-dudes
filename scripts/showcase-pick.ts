@@ -1,10 +1,10 @@
 // Simulates 1-stock CPU fights headless at full speed, scores them for a promo clip (a real KO by the opponent, close,
 // hits both ways, lots of different moves, specials and smashes used; a drawn map's hazards hitting someone are counted) and prints a summary per CPU tier plus the best
 // fights as JSON (with the moves each fighter used). Every tier fights the same matchups on the same seeds.
-// Usage: tsx scripts/showcase-pick.ts [--stage final,overpass] [--fighters 16 | --fighters <id or name>,<id or name>,...]
+// Usage: tsx scripts/showcase-pick.ts [--stage island,overpass] [--fighters 16 | --fighters <id or name>,<id or name>,...]
 //          [--seeds 2] [--tiers 5,showman] [--top 8]
 // --stage is the map the clip will be on (stages differ in layout, so it is chosen first; showcase-stage.ts suggests one);
-// a drawn map (overpass, skyline, island, default) is loaded from client/public/maps/<id>.
+// one of the maps in client/public/maps (default "default").
 // --fighters is how many of the most played community characters, or exactly these. Fight k of a matchup has seed 1 + k * 7919.
 // A tier is 1-5 or "showman". The site is $SSD_SITE (default https://supersketchdudes.com).
 import { parseArgs } from "node:util";
@@ -16,7 +16,7 @@ import { roster } from "../shared/fighters/index";
 import { community, load, loadStages, mostPlayed, named } from "./showcase-lib";
 
 const { values: args } = parseArgs({ options: {
-  stage: { type: "string", default: "final,proving" }, fighters: { type: "string", default: "16" },
+  stage: { type: "string", default: "default" }, fighters: { type: "string", default: "16" },
   seeds: { type: "string", default: "2" }, tiers: { type: "string", default: "5,showman" }, top: { type: "string", default: "8" },
 } });
 const SEEDS = Number(args.seeds), STAGES = args.stage!.split(","), TOP = Number(args.top);
