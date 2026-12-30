@@ -172,6 +172,23 @@ describe("walking on slopes", () => {
       }
     }
   });
+  it("a rolling shot that starts inside a slope comes out on top of it", () => {
+    const ramp: TestBlock = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, -500]] };
+    const s = arena([ramp], -700);
+    const p = walker(s, 0, 0, 0.6);
+    p.y += 22; p.vx = 6.5;
+    for (let i = 0; i < 40; i++) { stepProjectiles(s, stageOf(s)); expect(p.y - groundY(s, stageOf(s), 0, p.x)).toBeLessThan(1e-6); }
+  });
+  it("a walking shot that steps past the end of the ground and turns back is on it again", () => {
+    const ramp: TestBlock = { kind: "terrain", x: -800, y: 0, w: 1600, h: 600, top: [[0, 0], [1600, 200]] };
+    const s = arena([ramp], -700);
+    const ground = stageOf(s).platforms[0];
+    const p = walker(s, 0, ground.x2 - 1, 0.5);
+    p.x = ground.x2 + 1; p.y = topAt(ground, ground.x2) + 0.02;
+    for (let i = 0; i < 40; i++) { p.vx = -1.5; if (i === 0) p.vy = -0.5; stepProjectiles(s, stageOf(s)); }
+    expect(p.x).toBeLessThan(ground.x2);
+    expect(p.y - topAt(ground, p.x)).toBeLessThan(1e-6);
+  });
   it("a platform rising under a settled shot lifts it", () => {
     const s = createMatch({ stage: "elevators", players: [{ fighter: "lampjack" }, { fighter: "lampjack" }], seed: 1 });
     const lift = stageOf(s).platforms[1], x = (lift.x1 + lift.x2) / 2;

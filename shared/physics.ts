@@ -6,7 +6,7 @@ import { scripted } from "./stage-script";
 import { FLOOR_GRADE, gradeAt, steep, topAt, walkRun } from "./ground";
 import type { InputFrame } from "./input";
 import { STICK_RUN } from "./input";
-import type { Fighter, Platform, Stage, State } from "./types";
+import type { Fighter, Platform, Projectile, Stage, State } from "./types";
 
 export function platformOffset(state: Pick<State, "platOffsets">, i: number): { dx: number; dy: number } {
   return state.platOffsets[i] ?? { dx: 0, dy: 0 };
@@ -292,6 +292,16 @@ export function stepPhysics(state: State, f: Fighter, input: InputFrame, stage: 
   }
 }
 
+/** A move used facing uphill can put its shot inside the slope: a new one that rolls or bounces starts on top. */
+function surfaceShot(state: State, stage: Stage, p: Projectile): void {
+  for (let i = 0; i < stage.platforms.length; i++) {
+    if (platformOff(state, i)) continue;
+    const t = platTop(state, stage, i);
+    if (!t.p.solid || p.x < t.x1 || p.x > t.x2) continue;
+    if (p.y <= t.p.bottom! + platformOffset(state, i).dy) p.y = Math.min(p.y, groundY(state, stage, i, p.x));
+  }
+}
+
 export function stepProjectiles(state: State, stage: Stage): void {
   for (const p of state.projectiles) {
     if (p.dead) continue;
@@ -318,6 +328,7 @@ export function stepProjectiles(state: State, stage: Stage): void {
         p.facing = (p.vx >= 0 ? 1 : -1) as 1 | -1;
       }
     }
+    if (p.age === 1 && p.data.bounce) surfaceShot(state, stage, p);
     const fromX = p.x, fromY = p.y;
     p.x += p.vx;
     p.y += p.vy;
@@ -328,7 +339,9 @@ export function stepProjectiles(state: State, stage: Stage): void {
         if (p.x < t.x1 || p.x > t.x2) continue;
         const y = groundY(state, stage, i, p.x), was = groundY(state, stage, i, Math.max(t.x1, Math.min(t.x2, fromX)));
         // <=: one that has settled sits exactly on the top, and gravity's next nudge must land it again, not let it through
-        if (p.y < y || fromY > was) continue;
+        // one that stepped just past the end and turned back has dipped a hair below it
+        const lip = fromX < t.x1 || fromX > t.x2 ? 2 : 0;
+        if (p.y < y || fromY > was + lip) continue;
         p.y = y;
         const g = groundGrade(state, stage, i, p.x, p.vx);
         const len = Math.sqrt(1 + g * g), nx = g / len, ny = -1 / len;
