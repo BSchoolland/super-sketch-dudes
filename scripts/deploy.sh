@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and ship to personal-server (user ssd, its own pm2) behind Apache on supersketchdudes.com.
+# Build and ship to the Boston server (user ssd, its own pm2) behind Caddy on supersketchdudes.com.
 # Usage: scripts/deploy.sh [name=sketch-battle] [port=3008] [base=/]
 # Each name is its own pm2 process and Apache path (rules must exist for the base; see ARCHITECTURE.md).
 set -euo pipefail

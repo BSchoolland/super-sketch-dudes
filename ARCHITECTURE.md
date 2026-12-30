@@ -636,19 +636,14 @@ sqlite dependency to lean on; `server/eventlog.ts` reads it back, newest snapsho
   drawings (its THEMES table, documented there). `showcase-lib.ts` is what they share, including `moveNames`: the
   smash and special names the forge's header gives a fighter.
   A pick is recorded with `?quick=1&p1=cpu&p2=cpu&cpu=showman&stocks=1&seed=<seed>&stage=<stage>&f=<ids>`.
-- `scripts/deploy.sh`: build, rsync to personal-server as user `ssd` (`ssd-server` in ~/.ssh/config: /home/ssd/sketch-battle), its own pm2 `sketch-battle` on 3008.
+- `scripts/deploy.sh`: build, rsync to the Boston server (77.37.63.245) as user `ssd` (`ssd-server` in ~/.ssh/config: /home/ssd/sketch-battle), its own pm2 `sketch-battle` on 3008.
   `.github/workflows/deploy.yml` runs it on every push to master, over SSH with the `DEPLOY_SSH_KEY` secret.
 
 ## Deploy
 
-Apache on personal-server, supersketchdudes.com vhost (`/etc/httpd/conf.d/supersketchdudes-le-ssl.conf`):
-
-```
-ProxyPass /ws ws://localhost:3008/ws
-ProxyPassReverse /ws ws://localhost:3008/ws
-ProxyPass / http://localhost:3008/
-ProxyPassReverse / http://localhost:3008/
-```
+Caddy on the Boston server (`mail-server`), `/etc/caddy/fleet/sites/supersketchdudes.com.caddy`: everything, `/ws`
+included, goes to localhost:3008. The visitor's address reaches the game as the last X-Forwarded-For entry
+(server/school.ts reads it).
 
 The server serves the client at `/` and, if `SKETCHBATTLE_BASE` is set, under it too, so it works proxied with or
 without the base. The game was at /play/ for an afternoon: a page there gets a 301 to the same path without /play,
