@@ -15,8 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       WHISPER_MODEL: tiny
+      SERVER: 77.37.63.245
     steps:
       - uses: actions/checkout@v4
+      # another-machine.yml looks for this name
+      - name: Reach the server
+        run: .github/reach-server
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -31,5 +35,5 @@ jobs:
           mkdir -p ~/.ssh
           echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          printf 'Host ssd-server\n  HostName 77.37.63.245\n  User ssd\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n' > ~/.ssh/config
+          printf 'Host ssd-server\n  HostName %s\n  User ssd\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n' "$SERVER" > ~/.ssh/config
       - run: scripts/deploy.sh

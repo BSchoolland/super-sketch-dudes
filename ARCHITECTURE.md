@@ -638,6 +638,7 @@ sqlite dependency to lean on; `server/eventlog.ts` reads it back, newest snapsho
   A pick is recorded with `?quick=1&p1=cpu&p2=cpu&cpu=showman&stocks=1&seed=<seed>&stage=<stage>&f=<ids>`.
 - `scripts/deploy.sh`: build, rsync to the Boston server (77.37.63.245) as user `ssd` (`ssd-server` in ~/.ssh/config: /home/ssd/sketch-battle), its own pm2 `sketch-battle` on 3008.
   `.github/workflows/deploy.yml` runs it on every push to master, over SSH with the `DEPLOY_SSH_KEY` secret.
+  A run whose GitHub machine can't reach the server starts again on another one (`another-machine.yml`, 3 attempts at most).
 
 ## Deploy
 

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Checks that this GitHub machine can reach our server. Some cannot, whatever they try, while others can at the same moment
+# (mostly GitHub's machines at Amazon). another-machine.yml then runs the job again on another one.
+host=${SERVER:?}
+for i in 1 2 3; do
+  if timeout 10 bash -c "exec 3<>/dev/tcp/$host/22" 2>/dev/null; then echo "Reached $host on try $i."; exit 0; fi
+  echo "::warning::Try $i of 3: no answer from $host on port 22."
+  sleep 5
+done
+echo "This machine's address: $(curl -s -m 10 https://checkip.amazonaws.com || echo unknown), at $(date -u +%FT%TZ)"
+echo "Does port 443 answer? $(timeout 10 bash -c "exec 3<>/dev/tcp/$host/443" 2>/dev/null && echo yes || echo no)"
+timeout 60 sudo apt-get install -y -qq traceroute >/dev/null 2>&1 && timeout 40 sudo traceroute -T -p 22 -n -w 2 -q 1 -m 25 "$host" || echo "No path trace."
+echo "::error::This GitHub machine cannot reach $host (attempt ${GITHUB_RUN_ATTEMPT:-1} of 3)."
+exit 1
