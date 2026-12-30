@@ -26,10 +26,10 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       # and read the words in it with this (the tiny model: the tests only need it to run)
       - run: pip install -q faster-whisper
-      - name: SSH to personal-server as ssd
+      - name: SSH to the Boston server as ssd
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          printf 'Host ssd-server\n  HostName 89.116.157.62\n  User ssd\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n' > ~/.ssh/config
+          printf 'Host ssd-server\n  HostName 77.37.63.245\n  User ssd\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n' > ~/.ssh/config
       - run: scripts/deploy.sh
