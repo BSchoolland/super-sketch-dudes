@@ -8,7 +8,6 @@ on:
 
 permissions:
   actions: write
-  contents: read
 
 jobs:
   again:
@@ -20,14 +19,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN: ${{ github.event.workflow_run.id }}
       ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
-      SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - run: |
           failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "failure") | [.steps[] | select(.conclusion == "failure") | .name][0]] | unique | join(", ")')
           if [ "$failed" != "Reach the server" ]; then echo "It failed at: ${failed:-an unknown step}. Not run again."; exit 0; fi
-          # a newer push deploys itself; this one would put the older build back
-          newest=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
-          if [ "$newest" != "$SHA" ]; then echo "$BRANCH has moved on to $newest. Not run again."; exit 0; fi
           gh run rerun "$RUN" --failed
           echo "::warning::GitHub's machine could not reach our server, so run $RUN was started again on another one (attempt $((ATTEMPT + 1)) of 3)."

@@ -18,6 +18,16 @@ jobs:
       SERVER: 77.37.63.245
     steps:
       - uses: actions/checkout@v4
+      # a rerun builds its own, older commit; whatever is newer is live already or waits behind this run
+      - name: Nothing newer is in the repo
+        if: github.run_attempt > 1
+        run: |
+          git fetch -q --depth 1 origin "$GITHUB_REF_NAME"
+          newest=$(git rev-parse FETCH_HEAD)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME has moved on to $newest, so this older build was not put live."
+            exit 1
+          fi
       # another-machine.yml looks for this name
       - name: Reach the server
         run: .github/reach-server
