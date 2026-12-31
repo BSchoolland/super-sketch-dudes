@@ -14,14 +14,14 @@ const loaded = new Map<string, Promise<Stage>>();
 
 /** Maps that ship with the game as map bundles, by stage id. */
 export const SHIPPED_MAPS: Record<string, string> = Object.fromEntries(
-  ["skyisland", "overpass", "skyline", "island", "default", "desert"].map((id) => [id, `maps/${id}/bundle.json`]),
+  ["skyisland", "overpass", "skyline", "island", "default", "desert", "practice"].map((id) => [id, `maps/${id}/bundle.json`]),
 );
 /**
  * The site's maps the pickable ones were made as (each bundle's `id`): in COMMUNITY to save and copy like anyone's, but
  * a room offering one offers the copy that ships.
  */
 export const SHIPPED_AS: Record<string, string> = { overpass: "fmap-3e2bf2fca4", skyline: "fmap-e634a5aac8", default: "fmap-6c0adbd09c", desert: "fmap-f4f251d3a5" };
-/** The shipped maps in the stage select, in order (Sky Island, the map generator's exemplar, and Island, taken out of it, are playable by id only: old replays name them). */
+/** The shipped maps in the stage select, in order (Sky Island, the map generator's exemplar, and Island, taken out of it, are playable by id only: old replays name them; Practice is only where PRACTICE is). */
 export const PICKABLE_MAPS = Object.keys(SHIPPED_AS);
 
 const thumbs = new Map<string, HTMLImageElement>();

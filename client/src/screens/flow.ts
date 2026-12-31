@@ -31,8 +31,8 @@ import { LoadingScreen, WaitScreen } from "./loading";
 import { localMatch, type LocalPlayer } from "./localmatch";
 import { VersusScreen } from "./versus";
 
-/** Where PRACTICE is: the shipped map named Default. */
-const PRACTICE_MAP = "default";
+/** Where PRACTICE is: a shipped map of its own, Default without the middle platform. */
+const PRACTICE_MAP = "practice";
 
 /** Signed in, or BACK: the Activity's room, else the title (a fresh guest's if there's no session). */
 export function signInScreen(nav: Nav, error = ""): Screen {
