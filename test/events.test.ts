@@ -8,9 +8,10 @@ import { WebSocketServer, WebSocket } from "ws";
 import { attachEvents, initEvents, requestErrors, requestEvents } from "../server/events";
 import { filterEvents, readEvents } from "../server/eventlog";
 import { attachAuth } from "../server/auth";
-import { attachLobby, dropSilentPlayers, INPUT_TIMEOUT_MS } from "../server/lobby";
+import { attachLobby, dropSilentPlayers, INPUT_TIMEOUT_MS, MESSAGE_MAX_BYTES } from "../server/lobby";
 import { initLibrary, playCount } from "../server/library";
 import { matchTrace, WideEvent } from "../shared/wide";
+import { MAX_FRAMES } from "../client/src/net/wire";
 
 /** The wide event store through the real server pieces: client ingest, request events, and the relay's room/match/connection events. */
 let server: http.Server, port: number, dataDir: string;
@@ -60,11 +61,38 @@ beforeAll(async () => {
   api.get("/boom", () => { throw new Error("kaboom"); });
   api.use(requestErrors());
   server = http.createServer(app);
-  attachLobby(new WebSocketServer({ server, path: "/ws" }), (s) => (typeof s === "string" ? { id: `dev-${s}`, name: s, avatar: null } : null));
+  attachLobby(new WebSocketServer({ server, path: "/ws", maxPayload: MESSAGE_MAX_BYTES }), (s) => (typeof s === "string" ? { id: `dev-${s}`, name: s, avatar: null } : null));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   port = (server.address() as { port: number }).port;
 });
 afterAll(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+
+describe("a socket's bad messages", () => {
+  const closed = (p: Peer) => new Promise<void>((r) => p.ws.once("close", () => r()));
+
+  it("closes only the socket that sent a malformed frame or one over the limit", async () => {
+    const good = new Peer("s-bad-good-0001"), broken = new Peer("s-bad-broken-01"), big = new Peer("s-bad-big-00001");
+    await Promise.all([good, broken, big].map((p) => p.open()));
+    const gone = Promise.all([closed(broken), closed(big)]);
+    // reserved bits set
+    (broken.ws as unknown as { _socket: { write(b: Buffer): void } })._socket.write(Buffer.from([0xf1, 0x80, 0, 0, 0, 0]));
+    big.ws.send("x".repeat(MESSAGE_MAX_BYTES + 1));
+    await gone;
+    good.send({ t: "ping", at: 7 });
+    expect((await good.expect("pong")).at).toBe(7);
+    good.ws.close();
+  });
+
+  it("takes the longest run of inputs a client sends", async () => {
+    const p = new Peer("s-bad-long-0001");
+    await p.open();
+    const v = -0.12345678901234567;
+    p.send({ t: "inputs", frame: 1e6, inputs: Array(MAX_FRAMES).fill({ x: v, y: v, cx: v, cy: v, b: 511 }), ahead: Array(8).fill(v), acks: Array(8).fill(1e6) });
+    p.send({ t: "ping", at: 8 });
+    expect((await p.expect("pong")).at).toBe(8);
+    p.ws.close();
+  });
+});
 
 describe("client event ingest", () => {
   it("stores a batch sent as text/plain (sendBeacon's type) and keeps only the newest snapshot of each event", async () => {

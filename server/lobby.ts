@@ -112,6 +112,8 @@ function stagePick(v: unknown): StagePick | null {
 const RTT_PING_MS = 1000;
 /** An SDP offer with every candidate is a few kB. */
 const RTC_MAX = 16_000;
+/** The largest message a socket may send, for its WebSocketServer: the game's own stay under 16 kB (signaling, and 120 frames of inputs). */
+export const MESSAGE_MAX_BYTES = 64 * 1024;
 const FRAME_MS = 1000 / 60;
 /** Rollback covers this many frames of latency; input delay covers the rest, so rollbacks stay shallow at any ping. */
 const ROLLBACK_BUDGET = 4;
@@ -769,6 +771,8 @@ export function attachLobby(wss: WebSocketServer, playerOf: (session: unknown) =
         case "end": if (c.room && c.room.host === c) { endRelayMatch(c.room, "host ended"); c.room.started = false; c.room.members.forEach((m, i) => (m.slot = i)); broadcast(c.room, roomInfo(c.room)); if (c.room.waiting.length) admitWaiting(c.room); } break;
       }
     });
+    // ws closes the socket itself after a broken or oversized message; without a listener the error ends the process
+    ws.on("error", (err) => event.issue("warn", "protocol", err.message));
     ws.on("close", (code, reason) => {
       // a socket a resume replaced, or a client already dropped (another tab took over)
       if (c.ws !== ws || clients.get(c.id) !== c) return;

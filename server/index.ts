@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import http from "node:http";
 import { WebSocketServer } from "ws";
-import { attachLobby } from "./lobby";
+import { attachLobby, MESSAGE_MAX_BYTES } from "./lobby";
 import { attachGames } from "./games";
 import { applyName, attachAuth, playerFromSession } from "./auth";
 import { attachNameJudging } from "./name-requests";
@@ -162,7 +162,7 @@ app.use(at("/"), express.static(clientDir, staticOpts));
 for (const page of ["privacy", "terms"]) app.get(at(`/${page}`), (_req, res) => res.sendFile(path.join(clientDir, `${page}.html`)));
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, maxPayload: MESSAGE_MAX_BYTES });
 server.on("upgrade", (req, socket, head) => {
   const url = req.url ?? "";
   if (at("/ws", `${PLAY}/ws`).some((p) => url === p || url.startsWith(`${p}?`))) {
