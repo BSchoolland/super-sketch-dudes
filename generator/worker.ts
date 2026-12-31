@@ -3,6 +3,7 @@
 // Usage: npx tsx generator/worker.ts   (SITE, GENERATOR_TOKEN, OPENAI_API_KEY from the env, generator/.env or ~/.config/sketch-generator/env)
 import "./load-env";
 import { reach } from "./reach";
+import { POLL_TIMEOUT_MS, siteFetch } from "./site-fetch";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +30,7 @@ const log = (tag: string, line: string) => console.log(`${stamp()} [${tag}] ${li
 
 /** The site's worker API. Polls are tried once (their loop tries again anyway); the rest wait out a short outage (reach.ts): a 40 s one used to stop a job five minutes into its agent run. */
 async function api(p: string, init?: RequestInit, patient = true): Promise<Response> {
-  const go = () => fetch(`${SITE}/api/worker${p}`, { ...init, headers: { "x-generator-token": TOKEN, "content-type": "application/json", ...(init?.headers ?? {}) } });
+  const go = () => siteFetch(`${SITE}/api/worker${p}`, { ...init, headers: { "x-generator-token": TOKEN, "content-type": "application/json", ...(init?.headers ?? {}) } }, patient ? undefined : POLL_TIMEOUT_MS);
   return reach(go, `${init?.method ?? "GET"} ${p}`, (line) => log("site", line), patient ? undefined : []);
 }
 async function post(p: string, body: unknown): Promise<Response> {
