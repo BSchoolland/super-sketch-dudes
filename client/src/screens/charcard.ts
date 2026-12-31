@@ -23,16 +23,19 @@ const BY_Y = DEMO.y + 130;
 /** One of the fighter's moves as a button in the right-hand column, or its win celebration. */
 export interface MoveRow { i: number; head: string; move: DemoMove | "win"; x: number; y: number; w: number; h: number }
 
-/** The fighter's moves (none until its bundle has loaded): one column, or on a small screen two of taller rows. */
-export function moveRows(e: Pick<LibraryEntry, "id">, top: number): MoveRow[] {
+/** Where the move rows end: above the buttons along the bottom. */
+const ROWS_END = VIEW_H - 166;
+
+/** The fighter's moves (none until its bundle has loaded): one column, or on a small screen two of taller rows. Squeezed to end above the bottom buttons. */
+export function moveRows(e: Pick<LibraryEntry, "id" | "polishing">, top: number): MoveRow[] {
   const def = roster[e.id];
   if (!def) return [];
   const moves: { head: string; move: DemoMove | "win" }[] = [...demoMoves(def).map((move) => ({ head: move.name, move })), { head: "WIN", move: "win" }];
-  if (small()) {
-    const gap = 12, w = (COL_W - gap) / 2, h = 84;
-    return moves.map((m, i) => ({ i, ...m, x: COL_X + (i % 2) * (w + gap), y: top + Math.floor(i / 2) * (h + gap), w, h }));
-  }
-  return moves.map((m, i) => ({ i, ...m, x: COL_X, y: top + i * (ROW_H + ROW_GAP), w: COL_W, h: ROW_H }));
+  const cols = small() ? 2 : 1, colGap = 12, w = (COL_W - (cols - 1) * colGap) / cols;
+  const full = small() ? 84 + 12 : ROW_H + ROW_GAP;
+  const end = ROWS_END - (e.polishing ? grow(80, 30) : 0);
+  const pitch = Math.min(full, (end - top) / Math.ceil(moves.length / cols)), h = pitch * (small() ? 84 / 96 : ROW_H / full);
+  return moves.map((m, i) => ({ i, ...m, x: COL_X + (i % cols) * (w + colGap), y: top + Math.floor(i / cols) * pitch, w, h }));
 }
 
 export type DetailSource = Pick<LibraryEntry, "id" | "name" | "tagline" | "bundleUrl" | "drawingUrl" | "polishing" | "createdAt">;
