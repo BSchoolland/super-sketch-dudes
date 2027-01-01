@@ -3,7 +3,7 @@ import type { ChosenSettings } from "../../shared/settings";
 import { DISCORD_APP_ID, GAME_VERSION, GOOGLE_CLIENT_ID, SESSION_HEADER, VERSION_HEADER, type CommunityCharacter, type CommunitySort, type SharedCharacter, type MakerPage, type FeaturedCharacter, type CharacterHint, type GeneratorStanding, type LastPlayed, type NameStanding, type News, type Played, type Player, type LibraryEntry, isGuest } from "../../shared/account";
 import { FRESH_MS, releasesSince, type Fresh, type Release } from "../../shared/releases";
 import type { Strokes } from "../../shared/strokes";
-import { sessionTrace } from "./telemetry/events";
+import { everywhere, sessionTrace } from "./telemetry/events";
 
 /**
  * Who's playing, remembered in localStorage: a guest the server made on this browser's first visit, or an account.
@@ -154,7 +154,11 @@ export async function finishSignIn(): Promise<boolean> {
   else {
     const nonce = sessionStorage.getItem(NONCE_KEY);
     sessionStorage.removeItem(NONCE_KEY);
-    if (!nonce) throw new Error("sign-in expired, try again");
+    if (!nonce) {
+      // an old sign-in address opened again (a home screen icon, a reopened tab)
+      if (signedIn() && !playingAsGuest()) { everywhere("warn", "sign-in", "an old Google sign-in address was opened while signed in"); return false; }
+      throw new Error("sign-in expired, try again");
+    }
     await authenticate("google", { idToken, nonce });
   }
   return true;

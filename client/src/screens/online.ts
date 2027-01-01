@@ -15,7 +15,7 @@ import { VIEW_H, VIEW_W } from "../render/camera";
 import { consumeTypedChars, type DeviceId, type MenuInput } from "../input/devices";
 import { touchInUse } from "../input/touch";
 import { sfx } from "../audio/audio";
-import { WebSocketTransport, type PublicRoom, type RelayMessage, type RoomBot, type RoomMember, type Unsubscribe } from "../net/transport";
+import { WebSocketTransport, type CloseCause, type PublicRoom, type RelayMessage, type RoomBot, type RoomMember, type Unsubscribe } from "../net/transport";
 import { allChoices } from "../fighters";
 import { CPU_TIERS, DEFAULT_TIER } from "../../../shared/cpu-skill";
 import { localMatch } from "./localmatch";
@@ -32,6 +32,7 @@ import { bg, card, hint, keyHint, keysInHand, label, title, hover, clicked, butt
 import { TextField } from "./textfield";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const GONE: Record<CloseCause, string> = { lost: "CONNECTION LOST", elsewhere: "OPENED IN ANOTHER TAB" };
 /** JOIN ROOM's list of public lobbies and the code under it; a small screen has fewer, taller rows. */
 const LIST_Y = 170;
 const joinLayout = (): { rowH: number; rows: number; codeY: number } => {
@@ -140,10 +141,22 @@ export class OnlineScreen implements Screen {
         const host = context.room?.host === context.id;
         // a guest quitting mid-match leaves the relay: the others see them drop instead of waiting on inputs that never come
         if (reason === "quit" && !host) { context.mesh?.close(); context.transport.close(); return onExit(); }
-        if (host) context.transport.sendLobby({ t: "end" });
-        return new OnlineScreen(onExit, null, null, context);
+        return OnlineScreen.reopenRoom(onExit, context, host);
       },
     });
+  }
+
+  /**
+   * Back to the room a match was played from. The relay can be gone by then, unnoticed in a match against bots: VS BOTS
+   * and SAME KEYBOARD get a new room, any other room says so.
+   */
+  private static reopenRoom(onExit: () => Screen, context: OnlineContext, host: boolean, fighter: FighterChoice | null = null): Screen {
+    if (context.transport.lost === "lost" && context.hidden) {
+      context.mesh?.close();
+      return new OnlineScreen(onExit, context.hidden, fighter, undefined, context.map);
+    }
+    if (host && !context.transport.lost) context.transport.sendLobby({ t: "end" });
+    return new OnlineScreen(onExit, null, null, context);
   }
 
   /** `fighter` is the one to bring into the room; a room that's resumed keeps whatever was picked there. */
@@ -165,8 +178,10 @@ export class OnlineScreen implements Screen {
       this.context.mesh = roomMesh(this.context.transport, () => this.context.id);
     }
     // before the way in: a page that names its player takes over from their other tabs, which leave their rooms first
-    if (account.session) this.context.transport.sendLobby({ t: "name", session: account.session });
-    if (this.context.room) this.phase = "lobby";
+    const { lost } = this.context.transport;
+    if (account.session && !lost) this.context.transport.sendLobby({ t: "name", session: account.session });
+    if (lost) { this.error = GONE[lost]; this.phase = "error"; }
+    else if (this.context.room) this.phase = "lobby";
     else if (typeof entry === "object" && entry) { this.context.transport.sendLobby({ t: "join", code: entry.join }); this.phase = "waiting"; }
     else if (entry === "private") { this.context.transport.sendLobby({ t: "create", public: false }); this.phase = "waiting"; }
     else if (entry === "call") {
@@ -180,7 +195,7 @@ export class OnlineScreen implements Screen {
     else throw new Error("online screen with neither a room nor a way in");
     this.unsubscribers.push(
       this.context.transport.onLobby((message) => this.onMessage(message)),
-      this.context.transport.onClose((cause) => { this.error = cause === "elsewhere" ? "OPENED IN ANOTHER TAB" : "CONNECTION LOST"; this.phase = "error"; }),
+      this.context.transport.onClose((cause) => { this.error = GONE[cause]; this.phase = "error"; }),
     );
     this.context.transport.ready.catch((error) => {
       console.error(error);
@@ -556,10 +571,7 @@ export class OnlineScreen implements Screen {
     this.context.transport.sendLobby({ t: "local" });
     sfx.go();
     const context = this.context, onExit = this.onExit;
-    this.nextScreen = localMatch([{ fighter: mine, source: { device: this.device, cpu: 0 }, team: me.team }, ...bots], setup, () => {
-      context.transport.sendLobby({ t: "end" });
-      return new OnlineScreen(onExit, null, null, context);
-    }, room.teams);
+    this.nextScreen = localMatch([{ fighter: mine, source: { device: this.device, cpu: 0 }, team: me.team }, ...bots], setup, () => OnlineScreen.reopenRoom(onExit, context, true, mine), room.teams);
   }
 
   /** Follows the room onto and off the stage screen; the host's own picker is the one being mirrored. */
